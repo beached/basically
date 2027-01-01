@@ -10,6 +10,7 @@
 - [Calendar](#calendar)
 - [Patterns for Dates and Times](#patterns-for-dates-and-times)
 - [Time Zones](#time-zones)
+  - [RFC 9557](#rfc-9557)
 
 ---
 
@@ -185,7 +186,7 @@ endfunction
   * Numbers can have fewer digits than when written.  A width, as in `%5Y`, is the most to read
   * Decimals that the type cannot hold are left.  Smaller units that it cannot hold, such as the time of day for a `SysDays`, are dropped
   * With `%z`, a `SystemClock`'s time is changed to UTC and a `LocalClock`'s is not.  The result has the `offset( )`, and the `zone( )` that `%Z` read
-* `std.time.parse_iso8601( text, value mutable )` reads all of `text` as an ISO 8601 date, or date and time, and is faster
+* `std.time.parse_iso8601( text, value mutable )` reads all of `text` as an ISO 8601 date, or date and time, and is faster.  `std.time.parse( text, value mutable )`, with no pattern, is the same
   * Both are with separators, `2024-02-29T12:34:56.789+01:00`, or both without, `20240229T123456Z`.  The seconds, their decimals after a `.` or `,`, and the offset can be left out
   * `24:00` is the end of the day, and second `60` is the start of the next minute, except for a `UtcClock`
   * Dates by week or day of the year, and lengths of time such as `PT1H`, are not read
@@ -219,3 +220,21 @@ endfunction
 * `ZonedSeconds` and `ZonedTime` are the types with whole seconds and with nanoseconds.  A coarser time, such as a `SysDays`, becomes seconds
 * Any class with a constructor that takes nothing, a `name( ) as String` and an `info( time as std.time.SysSeconds ) as std.time_zone.ZoneInfo` can be used as the zone of a `zoned_time`
 * The zones are the system's, so they are updated with it.  Each is read when it is first used, and a program that does not use them has nothing of this in it.  A system without them, such as a small container, needs its package for them, often called `tzdata`
+
+### RFC 9557
+
+`std.time_zone.format_rfc9557( zoned )` gives the text of a `zoned_time` that keeps its zone, and `std.time_zone.parse_rfc9557( text, zoned mutable )` reads it into one of a `TimeZone`:
+
+```basic
+var text = std.time_zone.format_rfc9557( meeting )      ' 2024-07-05T09:00:00-04:00[America/New_York]
+var again as std.time_zone.ZonedSeconds
+var parsed = std.time_zone.parse_rfc9557( text, again )
+```
+
+* Writing: offsets have no seconds in this form. A zone whose offset had some, as most did before standard time, is written with the nearest minute and the local time that goes with it, so the time is not changed. A year before 0 or after 9999 throws an `std.ErrorType`
+* Reading takes all of the text: a date, a time with seconds and any decimals, then `Z` or an offset, then the zone in brackets, which there has to be
+  * The offset has to be the one that the zone has at that time, to the minute. It can differ when the zone's rules change after a future time was written, and then the text is not read
+  * `Z` and `-00:00` give the time in UTC, and the zone gives the offset
+  * Tags after the zone, such as `[u-ca=hebrew]`, are passed over. One marked `!` is not, so the text is not read, unless it is `u-ca` with `iso8601` or `gregory`. A tag whose key starts with `_` is not read
+  * An offset in place of the zone, `[+01:00]`, is not read
+* The text can also be given as its bytes, a `View( of Byte[] )`

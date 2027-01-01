@@ -17,9 +17,14 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeBlock : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Block;
+		}
+
 		daw::vector<ASTNodePtr> body{ };
 
-		explicit ASTNodeBlock( ) = default;
+		explicit ASTNodeBlock( )
+		  : ASTNode( NodeKind::Block ) {}
 
 		constexpr void append( ASTNodePtr node ) {
 			daw_fail_if( not node, "WTF" );

@@ -199,7 +199,7 @@ namespace daw::basically::ast {
 		  ast::is_system( f.file ) and
 		  ( f.name == "__Malloc" or f.name == "__Realloc" or f.name == "__Free" );
 		if( state.evaluating and not for_text ) {
-			auto const why = std::format( "it calls the LIB function {} from \"{}\"",
+			auto const why = std::format( "it calls the lib function {} from \"{}\"",
 			                              f.foreign_name,
 			                              f.foreign_library );
 			state.stop_evaluation( why, true, true );
@@ -259,7 +259,7 @@ namespace daw::basically::ast {
 		    : nullptr;
 		auto unsupported_target = [&]( std::string_view what ) {
 			impl::do_error( std::format(
-			  "DECLARE FUNCTION {}: {} by value is not supported for {} "
+			  "declare function {}: {} by value is not supported for {} "
 			  "yet",
 			  f.name,
 			  what,
@@ -312,14 +312,14 @@ namespace daw::basically::ast {
 				auto const &adapter = *user;
 				if( state.can_throw( *user ) ) {
 					impl::do_error( std::format(
-					  "DECLARE FUNCTION {}: the {} given for the CFUNCTION {} can "
+					  "declare function {}: the {} given for the cfunction {} can "
 					  "throw, and an error cannot pass through C.  Catch its errors "
 					  "in the callable",
 					  f.name,
 					  p->checked_type->display_name( ),
 					  p->name ) );
 				}
-				auto *fn = state.functions.at( user );
+				auto *fn = state.get_function( *user );
 				// C extends narrow integers, and expects them extended
 				if( auto const r = adapter.checked_result_type; r ) {
 					if( auto const e = extend( r ); e != llvm::Attribute::None ) {
@@ -399,6 +399,7 @@ namespace daw::basically::ast {
 				  state.create_local( state.llvm_type( units_t ), "written" );
 				b.CreateStore(
 				  llvm::Constant::getNullValue( state.llvm_type( units_t ) ), units );
+				state.ensure_object_functions_declared( units_t );
 				b.CreateCall( state.resize_functions.at( units_t ),
 				              { units, capacity } );
 				written.push_back( { p.get( ), units, capacity } );
@@ -535,7 +536,7 @@ namespace daw::basically::ast {
 		/// Gives C's memory to the FREE function, unless it is null
 		auto give_to_free = [&]( llvm::Value *memory ) {
 			auto const *freer =
-			  dynamic_cast<ASTNodeStatementFunctionUser const *>( f.foreign_free );
+			  ast::dyn_cast<ASTNodeStatementFunctionUser>( f.foreign_free );
 			if( not freer ) {
 				return;
 			}
@@ -544,7 +545,7 @@ namespace daw::basically::ast {
 			auto *done = llvm::BasicBlock::Create( state.ctx, "freed", fn );
 			b.CreateCondBr( b.CreateIsNull( memory ), done, give );
 			b.SetInsertPoint( give );
-			b.CreateCall( state.functions.at( freer ), { memory } );
+			b.CreateCall( state.get_function( *freer ), { memory } );
 			b.CreateBr( done );
 			b.SetInsertPoint( done );
 		};
@@ -643,11 +644,11 @@ namespace daw::basically::ast {
 		auto const &layout = state.module->getDataLayout( );
 		auto const triple = llvm::Triple( state.module->getTargetTriple( ) );
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
-		auto *inner = state.functions.at( &f );
+		auto *inner = state.get_function( f );
 
 		auto unsupported_target = [&]( std::string_view what ) {
 			impl::do_error( std::format(
-			  "EXPORT FUNCTION {}: {} by value is not supported for {} yet",
+			  "export function {}: {} by value is not supported for {} yet",
 			  f.name,
 			  what,
 			  triple.str( ) ) );
@@ -1106,18 +1107,17 @@ namespace daw::basically::compile {
 		auto unwrap_const = []( ast::ASTNodeExpression const *e ) {
 			while( e ) {
 				if( auto const *br =
-				      dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e );
+				      ast::dyn_cast<ast::ASTNodeExpressionBracketed>( e );
 				    br ) {
 					e = br->expression.get( );
 				} else if( auto const *cv =
-				             dynamic_cast<ast::ASTNodeExpressionConvert const *>( e );
+				             ast::dyn_cast<ast::ASTNodeExpressionConvert>( e );
 				           cv ) {
 					e = cv->expression.get( );
-				} else if( auto const *id =
-				             dynamic_cast<ast::ASTNodeIdentifier const *>( e );
+				} else if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( e );
 				           id ) {
-					if( auto const *kc = dynamic_cast<ast::ASTNodeStatementConst const *>(
-					      id->declaration );
+					if( auto const *kc =
+					      ast::dyn_cast<ast::ASTNodeStatementConst>( id->declaration );
 					    kc ) {
 						e = kc->value.get( );
 					} else {
@@ -1135,14 +1135,12 @@ namespace daw::basically::compile {
 			auto const ctype = c_scalar_type( t );
 			auto const *val_node = unwrap_const( k->value.get( ) );
 			if( auto const *bv =
-			      dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>(
-			        val_node );
+			      ast::dyn_cast<ast::ASTNodeExpressionValueBoolean>( val_node );
 			    bv ) {
 				out +=
 				  std::format( "#define {} {}\n", cname, bv->value ? "true" : "false" );
 			} else if( auto const *fv =
-			             dynamic_cast<ast::ASTNodeExpressionValueFloat const *>(
-			               val_node );
+			             ast::dyn_cast<ast::ASTNodeExpressionValueFloat>( val_node );
 			           fv ) {
 				auto const info = check::get_type_info( t );
 				if( info.bits == 32U ) {
@@ -1163,15 +1161,14 @@ namespace daw::basically::compile {
 					out += std::format( "#define {} ((double){})\n", cname, text );
 				}
 			} else if( auto const *ev =
-			             dynamic_cast<ast::ASTNodeExpressionValueEnum const *>(
-			               val_node );
+			             ast::dyn_cast<ast::ASTNodeExpressionValueEnum>( val_node );
 			           ev ) {
 				auto const val = ev->decl->values[ev->index].number;
 				auto const suffix = check::lane_is_signed( t ) ? "LL" : "ULL";
 				out += std::format(
 				  "#define {} (({}){}{})\n", cname, ctype, format_i128( val ), suffix );
 			} else if( auto const *iv =
-			             dynamic_cast<ast::ASTNodeExpressionValueInteger const *>(
+			             ast::dyn_cast<ast::ASTNodeExpressionValueInteger>(
 			               val_node );
 			           iv ) {
 				auto const info = check::get_type_info( t );

@@ -2552,7 +2552,7 @@ namespace std
 
 		' Room on the heap for capacity limbs, of an object that has none there
 		private unsafe function __Allocate( capacity as Int64 ) as Handle
-			Pre( capacity <= Int32.Max as Int64, "the BigInt is too large" )
+			pre( capacity <= Int32.Max as Int64, "the BigInt is too large" )
 			readonly var data = __Malloc( capacity as UInt64 * 8u )
 			if is_null( data ) then
 				precondition_violation( "out of memory" )
@@ -2598,7 +2598,7 @@ namespace std
 		' It grows by at least half, so that adding to a total over and over does
 		' not move it each time
 		private unsafe function __Reserve( capacity as Int64 )
-			Pre( capacity <= Int32.Max as Int64, "the BigInt is too large" )
+			pre( capacity <= Int32.Max as Int64, "the BigInt is too large" )
 			if capacity <= room then
 				return
 			endif
@@ -2609,7 +2609,7 @@ namespace std
 			__Free( old )
 		endfunction
 
-		' The in place forms of add, subtract and multiply.  Each is FALSE, having
+		' The in place forms of add, subtract and multiply.  Each is false, having
 		' changed nothing, when the result has to be a new number.  other is never
 		' self: the compiler gives an operator a copy when both sides are the same
 
@@ -2698,7 +2698,7 @@ namespace std
 
 		' To the power of exponent, which is not negative.  0 ** 0 is 1
 		function pow( exponent as Int64 ) as std.BigInt
-			Pre( exponent >= 0, "negative exponent" )
+			pre( exponent >= 0, "negative exponent" )
 			var result = std.BigInt( 1 )
 			var power = std.BigInt( self )
 			var remaining = exponent
@@ -2725,7 +2725,7 @@ namespace std
 		' Division that rounds so that the remainder is not negative.  Dividing by
 		' zero is a precondition violation
 		unsafe function div_euclid( readonly other as std.BigInt ) as std.BigInt
-			Pre( other.signum( ) <> 0, "division by zero" )
+			pre( other.signum( ) <> 0, "division by zero" )
 			var quotient as std.BigInt
 			var remainder as std.BigInt
 			__DivideInto( other, quotient, remainder )
@@ -2739,7 +2739,7 @@ namespace std
 		endfunction
 
 		unsafe function rem_euclid( readonly other as std.BigInt ) as std.BigInt
-			Pre( other.signum( ) <> 0, "division by zero" )
+			pre( other.signum( ) <> 0, "division by zero" )
 			readonly var remainder = __Remainder( other )
 			if remainder.is_negative( ) then
 				if other.is_negative( ) then
@@ -2752,7 +2752,7 @@ namespace std
 
 		' The quotient of /, and the remainder of %, from one division
 		unsafe function div_rem( readonly other as std.BigInt ) as std.DivRem( of std.BigInt )
-			Pre( other.count <> 0, "division by zero" )
+			pre( other.count <> 0, "division by zero" )
 			var result as std.DivRem( of std.BigInt )
 			__DivideInto( other, result.quotient, result.remainder )
 			return result
@@ -2821,7 +2821,7 @@ namespace std
 		' How many bits are 1.  A negative number has them without end, so it is a
 		' precondition violation
 		unsafe function count_ones( ) as Int64
-			Pre( count >= 0, "a negative BigInt has 1 bits without end" )
+			pre( count >= 0, "a negative BigInt has 1 bits without end" )
 			var total = 0
 			for i = 0 to __Size( )
 				total += __Limb( i ).count_ones( ) as Int64
@@ -2832,7 +2832,7 @@ namespace std
 		' How many bits are 0 below the lowest 1.  Zero has no 1, so it is a
 		' precondition violation
 		unsafe function count_trailing_zeros( ) as Int64
-			Pre( count <> 0, "zero has 0 bits without end" )
+			pre( count <> 0, "zero has 0 bits without end" )
 			var at = 0
 			while __Limb( at ) = 0u
 				at += 1
@@ -2844,7 +2844,7 @@ namespace std
 		' highest 1 bit.  A number that is not more than 0 is a precondition
 		' violation
 		unsafe function ilog2( ) as Int64
-			Pre( count > 0, "ilog2 needs a number more than 0" )
+			pre( count > 0, "ilog2 needs a number more than 0" )
 			readonly var top = __Size( ) - 1
 			return top * 64 + 63 - __Limb( top ).count_leading_zeros( ) as Int64
 		endfunction
@@ -2884,7 +2884,7 @@ namespace std
 		endfunction
 
 		unsafe function __ShiftLeft( bits as Int64 ) as std.BigInt
-			Pre( bits >= 0, "negative shift count" )
+			pre( bits >= 0, "negative shift count" )
 			var result as std.BigInt
 			if count = 0 then
 				return result
@@ -2899,7 +2899,7 @@ namespace std
 
 		' Rounds down, as for the other integers
 		unsafe function __ShiftRight( bits as Int64 ) as std.BigInt
-			Pre( bits >= 0, "negative shift count" )
+			pre( bits >= 0, "negative shift count" )
 			var lost = false
 			var result as std.BigInt
 			var scratch as UInt64[const __BigScratch]
@@ -2956,8 +2956,8 @@ namespace std
 		' ( self ** exponent ) rem_euclid modulus, without making the whole power.
 		' exponent cannot be negative, and modulus has to be more than zero
 		unsafe function pow_mod( readonly exponent as std.BigInt, readonly modulus as std.BigInt ) as std.BigInt
-			Pre( not exponent.is_negative( ), "negative exponent" )
-			Pre( modulus.is_positive( ), "the modulus must be more than zero" )
+			pre( not exponent.is_negative( ), "negative exponent" )
+			pre( modulus.is_positive( ), "the modulus must be more than zero" )
 			if ( modulus.__Limb( 0 ) & 1u ) <> 0u and exponent.count <> 0 then
 				return __PowModOdd( exponent, modulus )
 			endif
@@ -3113,7 +3113,7 @@ namespace std
 		endfunction
 
 		unsafe function __Divide( readonly other as std.BigInt ) as std.BigInt
-			Pre( other.count <> 0, "division by zero" )
+			pre( other.count <> 0, "division by zero" )
 			if other.__Size( ) <= 2 then
 				return __DivideByShort( other.__Low( ), other.count < 0 )
 			endif
@@ -3126,7 +3126,7 @@ namespace std
 		' By a number of one or two limbs, given as its magnitude and sign, which
 		' needs no BigInt to be made of an integer
 		unsafe function __DivideByShort( divisor as UInt128, minus as Boolean ) as std.BigInt
-			Pre( divisor <> UInt128( 0 ), "division by zero" )
+			pre( divisor <> UInt128( 0 ), "division by zero" )
 			readonly var size = __Size( )
 			var result as std.BigInt
 			var scratch as UInt64[const __BigScratch]
@@ -3156,7 +3156,7 @@ namespace std
 
 		' No quotient is worked out to be thrown away
 		unsafe function __RemainderByShort( divisor as UInt128 ) as std.BigInt
-			Pre( divisor <> UInt128( 0 ), "division by zero" )
+			pre( divisor <> UInt128( 0 ), "division by zero" )
 			var rest = 0 as UInt128
 			if divisor.is_power_of_two( ) then
 				' The lowest bits, however long the number is
@@ -3183,7 +3183,7 @@ namespace std
 		endfunction
 
 		unsafe function __Remainder( readonly other as std.BigInt ) as std.BigInt
-			Pre( other.count <> 0, "division by zero" )
+			pre( other.count <> 0, "division by zero" )
 			if other.__Size( ) <= 2 then
 				return __RemainderByShort( other.__Low( ) )
 			endif
@@ -3246,7 +3246,7 @@ namespace std
 		' max_digits digits is out_of_range, as reading takes time that grows
 		' faster than their number.  self is only changed when the number is parsed
 		unsafe function from_chars( readonly units, start as Int64 = 0, max_digits as Int64 = 100000 ) as std.numeric.ParseResult
-			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
+			pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 			var first = start
 			var minus = false
 			if first < units.size( ) then
@@ -3325,7 +3325,7 @@ namespace std
 		' Into an array the digits are written where they go, with no String in
 		' between
 		unsafe function to_chars( units mutable, start as Int64 = 0 ) as std.numeric.FormatResult
-			Pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
+			pre( start >= 0 and start <= units.size( ), "start {} out of range for size {}", start, units.size( ) )
 			' Up to two limbs are written as the built in integers are, which
 			' allocates nothing
 			if __Size( ) <= 2 then
@@ -3551,52 +3551,52 @@ namespace std
 
 		' A number that the type cannot hold is a precondition violation
 		operator as Int8
-			Pre( __Fits( Int8 ), "the BigInt does not fit in an Int8" )
+			pre( __Fits( Int8 ), "the BigInt does not fit in an Int8" )
 			return __Value( Int8 )
 		endoperator
 
 		operator as Int16
-			Pre( __Fits( Int16 ), "the BigInt does not fit in an Int16" )
+			pre( __Fits( Int16 ), "the BigInt does not fit in an Int16" )
 			return __Value( Int16 )
 		endoperator
 
 		operator as Int32
-			Pre( __Fits( Int32 ), "the BigInt does not fit in an Int32" )
+			pre( __Fits( Int32 ), "the BigInt does not fit in an Int32" )
 			return __Value( Int32 )
 		endoperator
 
 		operator as Int64
-			Pre( __Fits( Int64 ), "the BigInt does not fit in an Int64" )
+			pre( __Fits( Int64 ), "the BigInt does not fit in an Int64" )
 			return __Value( Int64 )
 		endoperator
 
 		operator as Int128
-			Pre( __Fits( Int128 ), "the BigInt does not fit in an Int128" )
+			pre( __Fits( Int128 ), "the BigInt does not fit in an Int128" )
 			return __Value( Int128 )
 		endoperator
 
 		operator as UInt8
-			Pre( __Fits( UInt8 ), "the BigInt does not fit in a UInt8" )
+			pre( __Fits( UInt8 ), "the BigInt does not fit in a UInt8" )
 			return __Value( UInt8 )
 		endoperator
 
 		operator as UInt16
-			Pre( __Fits( UInt16 ), "the BigInt does not fit in a UInt16" )
+			pre( __Fits( UInt16 ), "the BigInt does not fit in a UInt16" )
 			return __Value( UInt16 )
 		endoperator
 
 		operator as UInt32
-			Pre( __Fits( UInt32 ), "the BigInt does not fit in a UInt32" )
+			pre( __Fits( UInt32 ), "the BigInt does not fit in a UInt32" )
 			return __Value( UInt32 )
 		endoperator
 
 		operator as UInt64
-			Pre( __Fits( UInt64 ), "the BigInt does not fit in a UInt64" )
+			pre( __Fits( UInt64 ), "the BigInt does not fit in a UInt64" )
 			return __Value( UInt64 )
 		endoperator
 
 		operator as UInt128
-			Pre( __Fits( UInt128 ), "the BigInt does not fit in a UInt128" )
+			pre( __Fits( UInt128 ), "the BigInt does not fit in a UInt128" )
 			return __Value( UInt128 )
 		endoperator
 

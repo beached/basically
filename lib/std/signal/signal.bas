@@ -504,7 +504,7 @@ namespace std.signal
 
 	' A bit for each signal
 	function __Mask( readonly signals as std.signal.Signal[] ) as Int64
-		Pre( signals.size( ) > 0, "no signals" )
+		pre( signals.size( ) > 0, "no signals" )
 		var mask = 0
 		foreach signal in signals
 			if not std.signal.is_supported( signal ) then

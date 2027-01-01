@@ -17,7 +17,12 @@
 namespace daw::basically::ast {
 	/// CONTINUE starts the next iteration of the innermost loop
 	struct ASTNodeStatementContinue : ASTNode {
-		explicit ASTNodeStatementContinue( ) = default;
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementContinue;
+		}
+
+		explicit ASTNodeStatementContinue( )
+		  : ASTNode( NodeKind::StatementContinue ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return R"json({"type":"continue"})json";

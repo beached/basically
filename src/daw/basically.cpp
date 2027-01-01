@@ -107,7 +107,7 @@ namespace {
 		     "                      -O0 and to wrap otherwise.  -fno-trapv is "
 		     "-fwrapv\n"
 		     "  --check-std-post, --no-check-std-post\n"
-		     "                      whether Post conditions in prelude/std "
+		     "                      whether post conditions in prelude/std "
 		     "functions\n"
 		     "                      are checked inside the callee; the default is "
 		     "to\n"
@@ -140,7 +140,7 @@ namespace {
 		     "65536,\n"
 		     "                      and 0 is no limit\n"
 		     "  --const-eval-limit=seconds\n"
-		     "                      the longest working out one CONST while "
+		     "                      the longest working out one const while "
 		     "compiling\n"
 		     "                      can take; more is a compile error.  The "
 		     "default\n"
@@ -163,7 +163,7 @@ namespace {
 		     "                      checks the program as it runs with "
 		     "AddressSanitizer\n"
 		     "                      or ThreadSanitizer\n"
-		     "  -L dir              also searches dir for LIB libraries\n"
+		     "  -L dir              also searches dir for lib libraries\n"
 		     "  -l name             also links with a library\n"
 		     "  -Wl,args, -Xlinker arg\n"
 		     "                      passes arguments to the linker, as with cc\n"
@@ -857,7 +857,7 @@ int main( int argc, char **argv ) {
 			  report( "warning", message, where, files );
 		  };
 		if( not daw::basically::compile::emit(
-		      daw::basically::compile::compile( *program, compile_options ),
+		      daw::basically::compile::compile_module( *program, compile_options ),
 		      options ) ) {
 			return 1;
 		}

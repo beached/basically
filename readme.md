@@ -30,7 +30,8 @@ See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugge
 ## Why Basically?
 
 ### Familiar and approachable (especially if you know BASIC)
-* **Reads like BASIC** — Line-oriented statements, case-insensitive keywords (`if`/`then`/`endif`, `for`/`to`/`next`, `while`/`wend`, `function`/`endfunction`), and `' ` or `rem` comments, with no line numbers, `GOTO`, or global variables.
+
+* **Reads like BASIC** — Line-oriented statements, lower case keywords (`if`/`then`/`endif`, `for`/`to`/`next`, `while`/`wend`, `function`/`endfunction`), and `' ` or `rem` comments, with no line numbers, `GOTO`, or global variables.
 * **Simple to start, batteries included** — Type inference with `var`, UTF-8 `String`s, dynamic arrays, `HashMap`/`HashSet`, `Optional`, `std.time`/`std.calendar`/`std.time_zone`, compile-time checked `std.format` and `$"..."` string interpolation, and file/memory-mapped I/O out of the box.
 * **Grows with you** — Write straightforward scripts and tools using just `var`, functions, and arrays, and reach for generics, concurrency, SIMD, or C FFI only when you need them.
 
@@ -44,7 +45,7 @@ See [Compiling and Installing](doc/compiling.md) for all compiler flags, debugge
 
 ### Everyday BASIC, Modernized
 
-Clean, readable code with value classes, `foreach`, `Pre` contracts, and compile-time checked formatting—no header files or manual memory management:
+Clean, readable code with value classes, `foreach`, `pre` contracts, and compile-time checked formatting—no header files or manual memory management:
 
 ```basic
 class Item
@@ -52,7 +53,7 @@ class Item
 	var price as Float64
 
 	function Item( name as String, price as Float64 )
-		Pre( price >= 0.0 )
+		pre( price >= 0.0 )
 		self.name = name
 		self.price = price
 	endfunction
@@ -185,6 +186,7 @@ More complete programs (including parallel SIMD/FMA Mandelbrot renderers) live i
 * **[Functions, Operators, and Callables](doc/functions-and-operators.md)** — [Functions](doc/functions-and-operators.md#functions), [Operators & precedence](doc/functions-and-operators.md#operators), [Parameters, contracts & packs](doc/functions-and-operators.md#parameters), [Indexing](doc/functions-and-operators.md#indexing), [Callable objects](doc/functions-and-operators.md#callable-objects), [Lambdas](doc/functions-and-operators.md#lambdas), and [std.Function](doc/functions-and-operators.md#stdfunction)
 * **[Classes, Namespaces, and Libraries](doc/classes-and-modules.md)** — [Classes](doc/classes-and-modules.md#classes), [Identifier aliases](doc/classes-and-modules.md#identifier-aliases), [Namespaces](doc/classes-and-modules.md#namespaces), and [Libraries & Standard Library](doc/classes-and-modules.md#libraries)
 * **[Compile-Time Evaluation, Generics, and Reflection](doc/compile-time-and-generics.md)** — [Compile-time evaluation](doc/compile-time-and-generics.md#compile-time-evaluation), [Embedding files](doc/compile-time-and-generics.md#embedding-files), [Type parameters & `where`](doc/compile-time-and-generics.md#type-parameters), [Generic classes](doc/compile-time-and-generics.md#generic-classes), [Static reflection & annotations](doc/compile-time-and-generics.md#static-reflection), and [Customization points](doc/compile-time-and-generics.md#customization-points)
+* **[JSON](doc/json.md)** — [Reading and writing](doc/json.md#reading-and-writing), [Classes](doc/json.md#classes), [Member annotations](doc/json.md#member-annotations), [Variants](doc/json.md#variants), and [Your own mappings](doc/json.md#your-own-mappings)
 * **[Error Handling](doc/errors.md)** — [Errors](doc/errors.md#errors), [Rules](doc/errors.md#rules), [`std.ErrorType`](doc/errors.md#errortype), [Stack traces](doc/errors.md#stack-traces), and [Implementation](doc/errors.md#implementation)
 
 ### Standard Library & Concurrency

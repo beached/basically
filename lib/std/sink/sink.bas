@@ -12,6 +12,12 @@ namespace std
 			out.write( bytes )
 		endfunction
 
+		' The same, of bytes that the caller knows are UTF-8, such as those of a
+		' String.  A sink for text can take them without checking them
+		unsafe function write_utf8( out as T mutable, readonly bytes as View( of Byte[] ), _ as std.optimization.PromiseValidData )
+			write( out, bytes )
+		endfunction
+
 		' A hint that about count more bytes are coming
 		function reserve( _ as T mutable, _ as Int64 )
 		endfunction
@@ -36,6 +42,10 @@ namespace std
 			var copy = Byte[0]
 			__AppendBytes( copy, bytes )
 			out.append( std.try_decode_utf8( copy ).value_or_throw( std.Utf8Error( ) ) )
+		endfunction
+
+		unsafe function write_utf8( out as String mutable, readonly bytes as View( of Byte[] ), _ as std.optimization.PromiseValidData )
+			out.__AppendUtf8( bytes )
 		endfunction
 	endcustomize
 

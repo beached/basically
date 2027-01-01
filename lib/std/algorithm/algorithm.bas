@@ -666,7 +666,7 @@ namespace std.algorithm
 	' ------------------------------------------------------------------------
 
 	function find( readonly r, readonly value, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( value ) )
-		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
+		pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		alias R = std.refl.typeof( r )
 		alias E = std.refl.typeof( r[0] )
 		if std.refl.typeof( value ) is E then
@@ -731,7 +731,7 @@ namespace std.algorithm
 	endfunction
 
 	function find_if( of F )( readonly r, pred as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
-		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
+		pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		for i = start to r.size( )
 			if pred( r[i] ) then
 				return std.some( i )
@@ -741,7 +741,7 @@ namespace std.algorithm
 	endfunction
 
 	function find_if_not( of F )( readonly r, pred as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __tests( F, std.refl.typeof( r[0] ) )
-		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
+		pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		for i = start to r.size( )
 			if not pred( r[i] ) then
 				return std.some( i )
@@ -773,7 +773,7 @@ namespace std.algorithm
 	endfunction
 
 	function find_first_of( readonly r, readonly needles, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and __AlgoCanEq( std.refl.typeof( r[0] ), std.refl.typeof( needles[0] ) )
-		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
+		pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		var nlen = needles.size( )
 		if nlen = 0 then
 			return Optional( of Int64 )( )
@@ -844,7 +844,7 @@ namespace std.algorithm
 	endfunction
 
 	function find_first_of( of F )( readonly r, readonly needles, eq as F, start as Int64 = 0 ) as Optional( of Int64 ) where __AlgoIsReadable( std.refl.typeof( r ) ) and __AlgoIsReadable( std.refl.typeof( needles ) ) and std.refl.is_valid( not std.refl.value( F )( r[0], needles[0] ) )
-		Pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
+		pre( start >= 0, "start {} out of range for size {}", start, r.size( ) )
 		var nlen = needles.size( )
 		if nlen = 0 then
 			return Optional( of Int64 )( )
@@ -1201,7 +1201,7 @@ namespace std.algorithm
 	endfunction
 
 	function clamp( of T )( readonly value as T, readonly lo as T, readonly hi as T ) as T where __has_less( T )
-		Pre( not ( hi < lo ), "clamp high bound is less than low bound" )
+		pre( not ( hi < lo ), "clamp high bound is less than low bound" )
 		if value < lo then
 			return lo
 		elseif hi < value then
@@ -1211,7 +1211,7 @@ namespace std.algorithm
 	endfunction
 
 	function clamp( of T, F )( readonly value as T, readonly lo as T, readonly hi as T, before as F ) as T where __orders( F, T )
-		Pre( not before( hi, lo ), "clamp high bound is less than low bound" )
+		pre( not before( hi, lo ), "clamp high bound is less than low bound" )
 		if before( value, lo ) then
 			return lo
 		elseif before( hi, value ) then
@@ -1410,7 +1410,7 @@ namespace std.algorithm
 	endfunction
 
 	function transform( of T, F )( readonly src, dest as MutableView( of T ), fn as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and __AlgoTransforms( F, std.refl.typeof( src[0] ) )
-		Pre( dest.size( ) >= src.size( ), "transform destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "transform destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		for i = 0 to n
 			dest[i] = fn( src[i] )
@@ -1423,7 +1423,7 @@ namespace std.algorithm
 	endfunction
 
 	function copy( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = src[0] )
-		Pre( dest.size( ) >= src.size( ), "copy destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "copy destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		for i = 0 to n
 			dest[i] = src[i]
@@ -1436,7 +1436,7 @@ namespace std.algorithm
 	endfunction
 
 	function copy_backward( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = src[0] )
-		Pre( dest.size( ) >= src.size( ), "copy_backward destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "copy_backward destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		var offset = dest.size( ) - n
 		for i = n - 1 to -1 step -1
@@ -1469,7 +1469,7 @@ namespace std.algorithm
 	endfunction
 
 	function swap_ranges( of A, B )( a as MutableView( of A ), b as MutableView( of B ) ) where std.refl.typeof( a[0] ) is std.refl.typeof( b[0] )
-		Pre( a.size( ) = b.size( ), "swap_ranges sizes {} and {} do not match", a.size( ), b.size( ) )
+		pre( a.size( ) = b.size( ), "swap_ranges sizes {} and {} do not match", a.size( ), b.size( ) )
 		for i = 0 to a.size( )
 			std.swap( a[i], b[i] )
 		next
@@ -1520,7 +1520,7 @@ namespace std.algorithm
 	endfunction
 
 	function rotate_left( of T )( readonly dest as MutableView( of T ), n as Int64 )
-		Pre( n >= 0, "rotate_left count {} is negative", n )
+		pre( n >= 0, "rotate_left count {} is negative", n )
 		var len = dest.size( )
 		if len <= 1 then
 			return
@@ -1539,7 +1539,7 @@ namespace std.algorithm
 	endfunction
 
 	function rotate_right( of T )( readonly dest as MutableView( of T ), n as Int64 )
-		Pre( n >= 0, "rotate_right count {} is negative", n )
+		pre( n >= 0, "rotate_right count {} is negative", n )
 		var len = dest.size( )
 		if len <= 1 then
 			return
@@ -1691,7 +1691,7 @@ namespace std.algorithm
 			for i = 0 to n
 				items[i] = dest[i]
 			next
-			items = __merge_sorted( items, before, TRUE )
+			items = __merge_sorted( items, before, true )
 			for i = 0 to n
 				dest[i] = items[i]
 			next
@@ -1700,7 +1700,7 @@ namespace std.algorithm
 			for i = 0 to n
 				order[i] = i
 			next
-			order = __merge_sorted( order, function( a as Int64, b as Int64 ) before( dest[a], dest[b] ), FALSE )
+			order = __merge_sorted( order, function( a as Int64, b as Int64 ) before( dest[a], dest[b] ), false )
 			for start = 0 to n
 				var at = start
 				while order[at] <> start
@@ -1735,7 +1735,7 @@ namespace std.algorithm
 	' ------------------------------------------------------------------------
 
 	function nth_element( of T, F )( readonly dest as MutableView( of T ), n as Int64, readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
-		Pre( n >= 0 and n <= dest.size( ), "nth_element index {} out of range for size {}", n, dest.size( ) )
+		pre( n >= 0 and n <= dest.size( ), "nth_element index {} out of range for size {}", n, dest.size( ) )
 		var len = dest.size( )
 		if len <= 1 or n = len then
 			return
@@ -1762,7 +1762,7 @@ namespace std.algorithm
 	endfunction
 
 	function partial_sort( of T, F )( dest as MutableView( of T ), middle as Int64, before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
-		Pre( middle >= 0 and middle <= dest.size( ), "partial_sort middle {} out of range for size {}", middle, dest.size( ) )
+		pre( middle >= 0 and middle <= dest.size( ), "partial_sort middle {} out of range for size {}", middle, dest.size( ) )
 		var len = dest.size( )
 		if middle = 0 or len <= 1 then
 			return
@@ -1942,7 +1942,7 @@ namespace std.algorithm
 	endfunction
 
 	function merge( of T, F )( readonly a, readonly b, dest as MutableView( of T ), before as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.is_valid( dest[0] = a[0] ) and std.refl.is_valid( dest[0] = b[0] ) and std.refl.is_valid( not std.refl.value( F )( b[0], a[0] ) )
-		Pre( dest.size( ) >= a.size( ) + b.size( ), "merge destination size {} is smaller than {}", dest.size( ), a.size( ) + b.size( ) )
+		pre( dest.size( ) >= a.size( ) + b.size( ), "merge destination size {} is smaller than {}", dest.size( ), a.size( ) + b.size( ) )
 		var i = 0 as Int64
 		var j = 0 as Int64
 		var out = 0 as Int64
@@ -1984,7 +1984,7 @@ namespace std.algorithm
 	endfunction
 
 	function inplace_merge( of T, F )( readonly dest as MutableView( of T ), middle as Int64, readonly before as F ) where __orders( F, std.refl.typeof( dest[0] ) )
-		Pre( middle >= 0 and middle <= dest.size( ), "inplace_merge middle {} out of range for size {}", middle, dest.size( ) )
+		pre( middle >= 0 and middle <= dest.size( ), "inplace_merge middle {} out of range for size {}", middle, dest.size( ) )
 		__AlgoInplaceMerge( dest, 0, middle, dest.size( ), before )
 	endfunction
 
@@ -2250,7 +2250,7 @@ namespace std.algorithm
 	endfunction
 
 	function inner_product( readonly a, readonly b, readonly init ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and std.refl.is_valid( init + a[0] * b[0] )
-		Pre( a.size( ) = b.size( ), "inner_product sizes {} and {} do not match", a.size( ), b.size( ) )
+		pre( a.size( ) = b.size( ), "inner_product sizes {} and {} do not match", a.size( ), b.size( ) )
 		var acc = init
 		for i = 0 to a.size( )
 			acc = acc + a[i] * b[i]
@@ -2259,7 +2259,7 @@ namespace std.algorithm
 	endfunction
 
 	function inner_product( of F, G )( readonly a, readonly b, readonly init, combine as F, multiply as G ) where __AlgoIsReadable( std.refl.typeof( a ) ) and __AlgoIsReadable( std.refl.typeof( b ) ) and __AlgoCombines( G, std.refl.typeof( a[0] ), std.refl.typeof( b[0] ) ) and std.refl.is_valid( std.refl.value( F )( init, std.refl.value( G )( a[0], b[0] ) ) )
-		Pre( a.size( ) = b.size( ), "inner_product sizes {} and {} do not match", a.size( ), b.size( ) )
+		pre( a.size( ) = b.size( ), "inner_product sizes {} and {} do not match", a.size( ), b.size( ) )
 		var acc = init
 		for i = 0 to a.size( )
 			acc = combine( acc, multiply( a[i], b[i] ) )
@@ -2288,7 +2288,7 @@ namespace std.algorithm
 	endfunction
 
 	function inclusive_scan( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = src[0] ) and std.refl.is_valid( dest[0] + src[0] )
-		Pre( dest.size( ) >= src.size( ), "inclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "inclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
 			return 0
@@ -2305,7 +2305,7 @@ namespace std.algorithm
 	endfunction
 
 	function inclusive_scan( of T, F )( readonly src, dest as MutableView( of T ), op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( dest[0] ), std.refl.typeof( src[0] ) )
-		Pre( dest.size( ) >= src.size( ), "inclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "inclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
 			return 0
@@ -2348,7 +2348,7 @@ namespace std.algorithm
 	endfunction
 
 	function exclusive_scan( of T )( readonly src, dest as MutableView( of T ), readonly init ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = init ) and std.refl.is_valid( init + src[0] )
-		Pre( dest.size( ) >= src.size( ), "exclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "exclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		var acc = init
 		for i = 0 to n
@@ -2363,7 +2363,7 @@ namespace std.algorithm
 	endfunction
 
 	function exclusive_scan( of T, F )( readonly src, dest as MutableView( of T ), readonly init, op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = init ) and __AlgoCombines( F, std.refl.typeof( init ), std.refl.typeof( src[0] ) )
-		Pre( dest.size( ) >= src.size( ), "exclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "exclusive_scan destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		var acc = init
 		for i = 0 to n
@@ -2412,7 +2412,7 @@ namespace std.algorithm
 	endfunction
 
 	function adjacent_difference( of T )( readonly src, dest as MutableView( of T ) ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = src[0] ) and std.refl.is_valid( src[0] - src[0] )
-		Pre( dest.size( ) >= src.size( ), "adjacent_difference destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "adjacent_difference destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
 			return 0
@@ -2429,7 +2429,7 @@ namespace std.algorithm
 	endfunction
 
 	function adjacent_difference( of T, F )( readonly src, dest as MutableView( of T ), op as F ) as Int64 where __AlgoIsReadable( std.refl.typeof( src ) ) and std.refl.is_valid( dest[0] = src[0] ) and __AlgoCombines( F, std.refl.typeof( src[0] ), std.refl.typeof( src[0] ) )
-		Pre( dest.size( ) >= src.size( ), "adjacent_difference destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
+		pre( dest.size( ) >= src.size( ), "adjacent_difference destination size {} is smaller than source size {}", dest.size( ), src.size( ) )
 		var n = src.size( )
 		if n = 0 then
 			return 0
@@ -2567,7 +2567,7 @@ namespace std.algorithm
 	endfunction
 
 	function shift_left( of T )( dest as MutableView( of T ), n as Int64 ) as Int64
-		Pre( n >= 0, "shift_left count {} is negative", n )
+		pre( n >= 0, "shift_left count {} is negative", n )
 		var len = dest.size( )
 		if n = 0 then
 			return len
@@ -2587,7 +2587,7 @@ namespace std.algorithm
 	endfunction
 
 	function shift_right( of T )( dest as MutableView( of T ), n as Int64 ) as Int64
-		Pre( n >= 0, "shift_right count {} is negative", n )
+		pre( n >= 0, "shift_right count {} is negative", n )
 		var len = dest.size( )
 		if n = 0 then
 			return 0

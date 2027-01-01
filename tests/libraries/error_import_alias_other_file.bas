@@ -1,4 +1,4 @@
-' EXPECT: error ALIAS split_alias.A: split_alias.B is an ALIAS in b.bas
+' EXPECT: error alias split_alias.A: split_alias.B is an alias in b.bas
 import split_alias
 
 function Main( ) as Int32

@@ -37,6 +37,10 @@ namespace daw::basically::ast {
 	/// ENUM name {AS Type}, a name for each value, ENDENUM.  Each name is also a
 	/// CONST at the top level, called Enum.name
 	struct ASTNodeStatementEnum : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementEnum;
+		}
+
 		std::string name;
 		/// The integer type that holds it
 		std::string underlying = "Int32";
@@ -50,7 +54,8 @@ namespace daw::basically::ast {
 		daw::vector<ASTNodeExpressionPtr> annotations{ };
 
 		explicit ASTNodeStatementEnum( daw::string_view enum_name )
-		  : name( enum_name ) {}
+		  : ASTNode( NodeKind::StatementEnum )
+		  , name( enum_name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			auto names = std::string( );
@@ -78,6 +83,10 @@ namespace daw::basically::ast {
 
 	/// A value of an ENUM: what the CONST Enum.name is
 	struct ASTNodeExpressionValueEnum : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueEnum;
+		}
+
 		std::string enum_name;
 		/// Which of the ENUM's values it is, in the order they are declared
 		std::size_t index;
@@ -85,7 +94,8 @@ namespace daw::basically::ast {
 		ASTNodeStatementEnum const *decl = nullptr;
 
 		explicit ASTNodeExpressionValueEnum( std::string name, std::size_t which )
-		  : enum_name( std::move( name ) )
+		  : ASTNodeExpression( NodeKind::ValueEnum )
+		  , enum_name( std::move( name ) )
 		  , index( which ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

@@ -6,11 +6,11 @@ Customization points are built. How they work, and why, is in [Customization Poi
 
 ## Contracts
 
-`Pre`, `Post` and `Invariant` are compile errors in a point or a block.  `Post` and `Invariant` are wanted later:
+`pre`, `post` and `invariant` are compile errors in a point or a block.  `post` and `invariant` are wanted later:
 
 * Those in a point apply to every block
 * A block can add its own on top.  It asks nothing more of the library by doing so
-* A block should not add a `Pre`, as the library cannot know to avoid breaking it
+* A block should not add a `pre`, as the library cannot know to avoid breaking it
 
 ## Not Built
 

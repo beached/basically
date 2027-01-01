@@ -1,4 +1,4 @@
-' EXPECT: error Everything in library outside is in a NAMESPACE
+' EXPECT: error Everything in library outside is in a namespace
 import outside
 
 function Main( args as String[] ) as Int32

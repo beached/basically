@@ -14,10 +14,10 @@ namespace daw::basically::check::detail {
 	// ************************************************************
 	/// The type an argument names, or null when it is a value
 	TypePtr checker::type_argument( ASTNodeExpression &arg ) {
-		if( auto *tn = dynamic_cast<ASTNodeExpressionTypeName *>( &arg ); tn ) {
+		if( auto *tn = ast::dyn_cast<ASTNodeExpressionTypeName>( &arg ); tn ) {
 			return resolve_type( *tn );
 		}
-		if( auto *r = dynamic_cast<ASTNodeExpressionReflection *>( &arg );
+		if( auto *r = ast::dyn_cast<ASTNodeExpressionReflection>( &arg );
 		    r and is_one_of( r->query,
 		                     { "typeof",
 		                       "elementtype",
@@ -26,13 +26,12 @@ namespace daw::basically::check::detail {
 		                       "customized_type" } ) ) {
 			return computed_type( *r, 0 );
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &arg );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &arg );
 		    m ) {
 			auto const written = written_type( *m );
 			return written ? resolve_type( *written ) : nullptr;
 		}
-		auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &arg );
+		auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &arg );
 		if( not id or is_me( id->identifier_name ) or
 		    names_a_value( id->identifier_name ) ) {
 			return nullptr;
@@ -59,16 +58,16 @@ namespace daw::basically::check::detail {
 			}
 			auto name = ASTNodeExpressionTypeNamePtr( );
 			if( auto *tn =
-			      dynamic_cast<ASTNodeExpressionTypeName *>( params[n].get( ) );
+			      ast::dyn_cast<ASTNodeExpressionTypeName>( params[n].get( ) );
 			    tn ) {
 				(void)params[n].release( );
 				name = ASTNodeExpressionTypeNamePtr( tn );
 			} else if( auto const *id =
-			             dynamic_cast<ASTNodeIdentifier const *>( params[n].get( ) );
+			             ast::dyn_cast<ASTNodeIdentifier>( params[n].get( ) );
 			           id ) {
 				name =
 				  daw::make_unique<ASTNodeExpressionTypeName>( id->identifier_name );
-			} else if( dynamic_cast<ASTNodeExpressionMemberAccess const *>(
+			} else if( ast::dyn_cast<ASTNodeExpressionMemberAccess>(
 			             params[n].get( ) ) ) {
 				name = written_type( *params[n] );
 			} else {
@@ -156,7 +155,7 @@ namespace daw::basically::check::detail {
 			return it->second;
 		}
 		auto cloned = f.clone( );
-		auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
+		auto *typed = ast::dyn_cast<ASTNodeStatementFunctionUser>( cloned.get( ) );
 		daw_fail_if( not typed, "Unexpected function clone" );
 		(void)cloned.release( );
 		auto copy = daw::unique_ptr<ASTNodeStatementFunctionUser>( typed );
@@ -243,19 +242,17 @@ namespace daw::basically::check::detail {
 	/// Follows statements that types decide to the RETURN they reach, and
 	/// what it returns.  Returns whether to go on to the statement after n
 	bool checker::decide( ASTNode const &n, ASTNodeExpression const *&result ) {
-		if( auto const *b = dynamic_cast<ASTNodeBlock const *>( &n ); b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeBlock>( &n ); b ) {
 			return std::all_of(
 			  b->body.begin( ), b->body.end( ), [&]( auto const &item ) {
 				  return decide( *item, result );
 			  } );
 		}
-		if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( &n );
-		    r ) {
+		if( auto const *r = ast::dyn_cast<ASTNodeStatementReturn>( &n ); r ) {
 			result = r->expression.get( );
 			return false;
 		}
-		if( auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( &n );
-		    i ) {
+		if( auto const *i = ast::dyn_cast<ASTNodeStatementIfElseEndIf>( &n ); i ) {
 			auto const c = constant_condition( *i->condition );
 			if( not c ) {
 				return false;
@@ -265,8 +262,8 @@ namespace daw::basically::check::detail {
 			}
 			return not i->false_block or decide( *i->false_block, result );
 		}
-		return dynamic_cast<ASTNodeStatementAlias const *>( &n ) or
-		       dynamic_cast<ASTNodeStatementConst const *>( &n );
+		return ast::dyn_cast<ASTNodeStatementAlias>( &n ) or
+		       ast::dyn_cast<ASTNodeStatementConst>( &n );
 	}
 	// ************************************************************
 	// WHERE
@@ -298,26 +295,21 @@ namespace daw::basically::check::detail {
 			return result + " )";
 		};
 		auto const no_types = daw::vector<ast::TypeArgument>( );
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			auto const inner = source_text( *b->expression );
 			return inner.empty( ) ? inner : "( " + inner + " )";
 		}
-		if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
+		if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( &e ); i ) {
 			return i->identifier_name;
 		}
-		if( auto const *t = dynamic_cast<ASTNodeExpressionTypeName const *>( &e );
-		    t ) {
+		if( auto const *t = ast::dyn_cast<ASTNodeExpressionTypeName>( &e ); t ) {
 			return t->computed ? source_text( *t->computed ) : t->display_name( );
 		}
-		if( auto const *v =
-		      dynamic_cast<ASTNodeExpressionValueBoolean const *>( &e );
+		if( auto const *v = ast::dyn_cast<ASTNodeExpressionValueBoolean>( &e );
 		    v ) {
 			return v->value ? "true" : "false";
 		}
-		if( auto const *v =
-		      dynamic_cast<ASTNodeExpressionValueString const *>( &e );
-		    v ) {
+		if( auto const *v = ast::dyn_cast<ASTNodeExpressionValueString>( &e ); v ) {
 			if( v->escaped or
 			    v->value.find_first_of( "\\\"" ) == std::string::npos ) {
 				return '"' + v->value + '"';
@@ -329,33 +321,28 @@ namespace daw::basically::check::detail {
 			}
 			return std::format( "R\"{}({}){}\"", tag, v->value, tag );
 		}
-		if( auto const *v =
-		      dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
+		if( auto const *v = ast::dyn_cast<ASTNodeExpressionValueInteger>( &e );
 		    v and v->raw_value( ) <= std::numeric_limits<std::uint64_t>::max( ) ) {
 			return std::to_string( static_cast<std::uint64_t>( v->raw_value( ) ) );
 		}
-		if( auto const *c =
-		      dynamic_cast<ASTNodeExpressionFunctionCall const *>( &e );
+		if( auto const *c = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e );
 		    c ) {
 			auto const args = list( c->params, c->type_args );
 			return args.empty( ) ? args : c->identifier + args;
 		}
-		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
-		    r ) {
+		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &e ); r ) {
 			auto const args = list( r->params, no_types );
 			return args.empty( ) ? args : "std.refl." + r->query + args;
 		}
-		if( auto const *is = dynamic_cast<ASTNodeExpressionIsType const *>( &e );
-		    is ) {
+		if( auto const *is = ast::dyn_cast<ASTNodeExpressionIsType>( &e ); is ) {
 			// A type on the left is held as std.refl.value( T )
-			auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>(
-			  is->expression.get( ) );
+			auto const *r =
+			  ast::dyn_cast<ASTNodeExpressionReflection>( is->expression.get( ) );
 			auto const left = source_text(
 			  r and r->query == "value" ? *r->params[0] : *is->expression );
 			return left.empty( ) ? left : left + " is " + source_text( *is->type );
 		}
-		if( auto const *op =
-		      dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		    op ) {
 			auto name = op->identifier;
 			for( auto &c : name ) {
@@ -372,14 +359,12 @@ namespace daw::basically::check::detail {
 	}
 	/// The part of a FALSE condition that makes it so: the operand of an AND
 	ASTNodeExpression const &checker::false_part( ASTNodeExpression const &e ) {
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return false_part( *b->expression );
 		}
-		if( auto const *op =
-		      dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		    op and op->left and
-		    is_one_of( op->identifier, { "AND", "AND_NSS" } ) ) {
+		    is_one_of( op->identifier, { "and", "and_nss" } ) ) {
 			if( constant_condition( *op->left ) == false ) {
 				return false_part( *op->left );
 			}
@@ -393,13 +378,11 @@ namespace daw::basically::check::detail {
 	/// std.refl.is_valid, in it or in the predicates it calls
 	std::string checker::error_behind( ASTNodeExpression const &e ) {
 		auto const &part = false_part( e );
-		if( auto const *r =
-		      dynamic_cast<ASTNodeExpressionReflection const *>( &part );
+		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &part );
 		    r ) {
 			return r->why;
 		}
-		auto const *call =
-		  dynamic_cast<ASTNodeExpressionFunctionCall const *>( &part );
+		auto const *call = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &part );
 		if( call and call->known_from_types and call->target and
 		    call->target->body ) {
 			ASTNodeExpression const *returned = nullptr;
@@ -433,8 +416,8 @@ namespace daw::basically::check::detail {
 		if( not constraints_in_progress.insert( key ).second ) {
 			constraint_cycle = true;
 			fail(
-			  std::format( "The WHERE of {} depends on itself: working it out needs "
-			               "to know whether {} "
+			  std::format( "The where of {} depends on itself: working it out needs "
+				             "to know whether {} "
 			               "can be called with the same types",
 			               function_label( f ),
 			               function_label( f ) ) );
@@ -483,13 +466,13 @@ namespace daw::basically::check::detail {
 		auto const boolean = prog.types.get( "Boolean" );
 		auto const t = check_expr( *condition, boolean );
 		fail_if( t != boolean,
-		         std::format( "WHERE needs a Boolean, not {}", type_name( t ) ) );
+		         std::format( "where needs a Boolean, not {}", type_name( t ) ) );
 		auto met = constant_condition( e );
 		if( not met ) {
 			// Not decided by types alone, so it is run
-			auto const value = evaluate_value( e, boolean, "The WHERE", false );
+			auto const value = evaluate_value( e, boolean, "The where", false );
 			met = constant_condition( **value );
-			daw_fail_if( not met, "Unexpected value of a WHERE" );
+			daw_fail_if( not met, "Unexpected value of a where" );
 		}
 		auto why = std::string( );
 		if( not *met ) {
@@ -505,8 +488,8 @@ namespace daw::basically::check::detail {
 					                      type_name( p->checked_type ) );
 				}
 			}
-			why = std::format( "needs {}, which is FALSE{}{}",
-			                   text.empty( ) ? "its WHERE to be TRUE" : text,
+			why = std::format( "needs {}, which is false{}{}",
+			                   text.empty( ) ? "its where to be true" : text,
 			                   types.empty( ) ? "" : " for ",
 			                   types );
 			if( auto const error = error_behind( e ); not error.empty( ) ) {
@@ -567,7 +550,7 @@ namespace daw::basically::check::detail {
 		auto expansion = ast::pack_expansion{ pack.name, count };
 		expansion.literals = std::move( literals );
 		auto cloned = copy_body( expansion );
-		auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
+		auto *typed = ast::dyn_cast<ASTNodeStatementFunctionUser>( cloned.get( ) );
 		fail_if( not typed, "Unexpected function clone" );
 		(void)cloned.release( );
 		auto copy = daw::unique_ptr<ASTNodeStatementFunctionUser>( typed );
@@ -642,7 +625,7 @@ namespace daw::basically::check::detail {
 			}
 			fail_if( param.is_mutable,
 			         std::format(
-			           "The MUTABLE parameter {} of {} cannot have a default value",
+			           "The mutable parameter {} of {} cannot have a default value",
 			           param.name,
 			           f.name ) );
 			auto const t = default_type( f, n );
@@ -663,7 +646,7 @@ namespace daw::basically::check::detail {
 			return it->second;
 		}
 		auto cloned = generic.clone( );
-		auto *typed = dynamic_cast<ASTNodeStatementFunctionUser *>( cloned.get( ) );
+		auto *typed = ast::dyn_cast<ASTNodeStatementFunctionUser>( cloned.get( ) );
 		fail_if( not typed, "Unexpected function clone" );
 		(void)cloned.release( );
 		auto copy = daw::unique_ptr<ASTNodeStatementFunctionUser>( typed );
@@ -681,6 +664,7 @@ namespace daw::basically::check::detail {
 				param->type = daw::make_unique<ASTNodeExpressionTypeName>(
 				  arg_types[n]->identifier, arg_types[n]->rank );
 				param->type->extents = arg_types[n]->extents;
+				param->type->known = arg_types[n];
 				// An instance for a Handle can only be called where Handles can be
 				// used, so it can use them too
 				if( is_handle( prog.types.innermost( arg_types[n] ) ) ) {
@@ -747,7 +731,7 @@ namespace daw::basically::check::detail {
 			}
 		}
 		fail( std::format(
-		  "ALIAS {}: there is no type or function {}", alias, target ) );
+		  "alias {}: there is no type or function {}", alias, target ) );
 	}
 	ASTNodeStatementFunctionUser *
 	checker::resolve_call( std::string const &called, bool want_operator,
@@ -777,7 +761,7 @@ namespace daw::basically::check::detail {
 				candidates.push_back( c );
 			}
 		}
-		auto const kind = want_operator ? "OPERATOR" : "FUNCTION";
+		auto const kind = want_operator ? "operator" : "function";
 		auto const count = args.size( ) + type_args.size( );
 		if( candidates.empty( ) ) {
 			explain_type_arguments( name, named, count, type_args );
@@ -913,7 +897,7 @@ namespace daw::basically::check::detail {
 					}
 					continue;
 				}
-				if( kind == "FUNCTION" and chosen and score == best_score and
+				if( kind == "function" and chosen and score == best_score and
 				    in_prelude_file( *c ) != in_prelude_file( *chosen ) ) {
 					// The program's own function is chosen over one of the prelude's
 					if( not in_prelude_file( *c ) ) {
@@ -945,13 +929,13 @@ namespace daw::basically::check::detail {
 				// a variable of exactly the parameter's type
 				auto const *root = lvalue_root( *args[n] );
 				fail_if( not root or constant_root( *args[n] ),
-				         std::format( "Argument {} of {} is passed to the MUTABLE "
+				         std::format( "Argument {} of {} is passed to the mutable "
 				                      "parameter {}, so it must be a variable",
 				                      n + 1,
 				                      name,
 				                      param->name ) );
 				fail_if( param->type and arg_types[n] != param->checked_type,
-				         std::format( "Argument {} of {} is passed to the MUTABLE "
+				         std::format( "Argument {} of {} is passed to the mutable "
 				                      "parameter {}, so it must be a {}, not a {}",
 				                      n + 1,
 				                      name,
@@ -979,8 +963,8 @@ namespace daw::basically::check::detail {
 				  m != n and chosen->params[m]->is_mutable and
 				    lvalue_root( *args[m] ) == root and not through_index( *args[m] ),
 				  std::format( "Argument {} of {} is an element of an array that "
-				               "argument {} also passes to a MUTABLE parameter, "
-				               "which could change the array's size",
+					             "argument {} also passes to a mutable parameter, "
+					             "which could change the array's size",
 				               n + 1,
 				               name,
 				               m + 1 ) );
@@ -989,13 +973,13 @@ namespace daw::basically::check::detail {
 		fail_if(
 		  not chosen->foreign_name.empty( ) and
 		    not( ctx and ctx->function->is_unsafe ),
-		  std::format( "{} is a LIB function.  Calling it is an unsafe operation, "
-		               "so it can only be done in an UNSAFE FUNCTION",
-		               name ) );
+		  std::format( "{} is a lib function.  Calling it is an unsafe operation, "
+			             "so it can only be done in an unsafe function",
+			             name ) );
 		fail_if( chosen->intrinsic == "asm" and
 		           not( ctx and ctx->function->is_unsafe ),
-		         "ASM is an unsafe operation, so it can only be used in an UNSAFE "
-		         "FUNCTION" );
+		         "asm is an unsafe operation, so it can only be used in an unsafe "
+		         "function" );
 		// A system call, or an address, can reach any memory
 		fail_if(
 		  ( is_one_of( chosen->intrinsic, { "syscall", "array_address" } ) or
@@ -1023,7 +1007,7 @@ namespace daw::basically::check::detail {
 		    not( ctx and ctx->function->is_unsafe ),
 		  std::format(
 		    "Calling {} is an unsafe operation, so it can only be done in an "
-		    "UNSAFE FUNCTION",
+		    "unsafe function",
 		    name ) );
 		if( chosen->is_generic( ) ) {
 			return instantiate( *chosen, with_default_types( *chosen, arg_types ) );

@@ -311,7 +311,7 @@ endfunction
 ' not fit means that the result does not either.  A negative exponent is a
 ' precondition violation
 function __integer_pow( readonly base, exponent as Int64 )
-	Pre( exponent >= 0, "negative exponent" )
+	pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
 	var result = Kind( 1 )
 	var power = base
@@ -329,7 +329,7 @@ function __integer_pow( readonly base, exponent as Int64 )
 endfunction
 
 function __integer_pow_checked( readonly base, exponent as Int64 )
-	Pre( exponent >= 0, "negative exponent" )
+	pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
 	var result = Kind( 1 )
 	var power = base
@@ -347,7 +347,7 @@ function __integer_pow_checked( readonly base, exponent as Int64 )
 endfunction
 
 function __integer_pow_wrapped( readonly base, exponent as Int64 )
-	Pre( exponent >= 0, "negative exponent" )
+	pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
 	var result = Kind( 1 )
 	var power = base
@@ -365,7 +365,7 @@ function __integer_pow_wrapped( readonly base, exponent as Int64 )
 endfunction
 
 function __integer_pow_saturated( readonly base, exponent as Int64 )
-	Pre( exponent >= 0, "negative exponent" )
+	pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
 	var result = Kind( 1 )
 	var power = base
@@ -383,7 +383,7 @@ function __integer_pow_saturated( readonly base, exponent as Int64 )
 endfunction
 
 function __integer_pow_overflowing( readonly base, exponent as Int64 )
-	Pre( exponent >= 0, "negative exponent" )
+	pre( exponent >= 0, "negative exponent" )
 	alias Kind = std.refl.typeof( base )
 	var result = Kind( 1 )
 	var power = base

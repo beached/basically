@@ -19,15 +19,21 @@ namespace daw::basically::ast {
 	/// step_body runs at the end of every iteration and is where CONTINUE goes,
 	/// so CONTINUE cannot skip it.  BREAK skips it.  It is empty except for FOR
 	struct ASTNodeStatementLoopLoopEndLoop : ASTNodeStatementLoop {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementLoopLoopEndLoop;
+		}
+
 		ASTNodeBlockPtr loop_body{ };
 		ASTNodeBlockPtr step_body = daw::make_unique<ASTNodeBlock>( );
 
 		explicit constexpr ASTNodeStatementLoopLoopEndLoop( ASTNodeBlockPtr body )
-		  : loop_body( std::move( body ) ) {}
+		  : ASTNodeStatementLoop( NodeKind::StatementLoopLoopEndLoop )
+		  , loop_body( std::move( body ) ) {}
 
 		explicit constexpr ASTNodeStatementLoopLoopEndLoop( ASTNodeBlockPtr body,
 		                                                    ASTNodeBlockPtr step )
-		  : loop_body( std::move( body ) )
+		  : ASTNodeStatementLoop( NodeKind::StatementLoopLoopEndLoop )
+		  , loop_body( std::move( body ) )
 		  , step_body( std::move( step ) ) {
 			daw_fail_if( not step_body, "Loop step block cannot be null" );
 		}

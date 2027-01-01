@@ -27,8 +27,11 @@
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Verifier.h>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace daw::basically::ast {
@@ -90,10 +93,6 @@ namespace daw::basically::compile {
 		bool error_value = false;
 		/// object is the heap block of a large error, which is only freed
 		bool free_block = false;
-		/// For a READONLY VAR local: the token from llvm.invariant.start.p0,
-		/// ended by llvm.invariant.end.p0 before destruction or scope exit
-		llvm::Value *invariant_token = nullptr;
-		std::uint64_t invariant_size = 0;
 	};
 
 	/// Where an error goes in the innermost TRY: its CATCH blocks, once the
@@ -125,10 +124,12 @@ namespace daw::basically::compile {
 	enum class OnOverflow { Trap, Wrap, Saturate };
 
 	struct generate_code_state {
-		llvm::LLVMContext ctx{ };
+		std::unique_ptr<llvm::LLVMContext> owned_ctx =
+		  std::make_unique<llvm::LLVMContext>( );
+		llvm::LLVMContext &ctx = *owned_ctx;
 		llvm::IRBuilder<> builder{ ctx };
-		daw::unique_ptr<llvm::Module> module =
-		  daw::make_unique<llvm::Module>( "basically", ctx );
+		std::unique_ptr<llvm::Module> module =
+		  std::make_unique<llvm::Module>( "basically", ctx );
 
 		/// Debug information, when it is made
 		std::unique_ptr<llvm::DIBuilder> debug{ };
@@ -176,6 +177,35 @@ namespace daw::basically::compile {
 		/// The bodies of the methods that checks_invariant_at_boundary
 		std::map<ast::ASTNodeStatementFunctionUser const *, llvm::Function *>
 		  method_bodies{ };
+		/// For lazy code generation during compile-time evaluation
+		bool no_inline = false;
+		std::unordered_map<llvm::Value const *,
+		                   ast::ASTNodeStatementFunctionUser const *>
+		  waiting_functions{ };
+		std::unordered_set<ast::ASTNodeStatementFunctionUser const *>
+		  known_prog_functions{ };
+		std::unordered_set<check::TypePtr> declared_object_types{ };
+		std::unordered_set<check::TypePtr> defined_object_types{ };
+		std::unordered_map<llvm::Value const *, check::TypePtr>
+		  pending_object_fn_types{ };
+
+		[[nodiscard]] bool
+		has_function( ast::ASTNodeStatementFunctionUser const *f ) const {
+			return evaluating ? known_prog_functions.contains( f )
+			                  : functions.contains( f );
+		}
+		/// Declares f (and its method_body if needed) if not already declared
+		llvm::Function *
+		declare_function( ast::ASTNodeStatementFunctionUser const &f );
+		[[nodiscard]] llvm::Function *
+		get_function( ast::ASTNodeStatementFunctionUser const &f );
+		[[nodiscard]] llvm::Function *
+		get_method_body( ast::ASTNodeStatementFunctionUser const &f );
+		/// Declares the object helper functions ($init/$copy/$destroy/etc.) for t
+		/// on demand during compile-time evaluation
+		void ensure_object_functions_declared( check::TypePtr t );
+		/// Defines the object helper function bodies for t
+		void define_object_functions_for( check::TypePtr t );
 		std::vector<loop_targets> loops{ };
 		ast::ASTNodeStatementFunctionUser const *current_function = nullptr;
 		/// Non-null while emitting a contract assumption that reads String.size(),
@@ -432,8 +462,6 @@ namespace daw::basically::compile {
 		[[nodiscard]] bool has_copy_constructor( check::TypePtr t ) const;
 		/// Whether t is a fixed array or has a fixed array member
 		[[nodiscard]] bool has_fixed_array( check::TypePtr t ) const;
-		/// Whether t, or any class inside it, has a PRIVATE CACHE VAR member
-		[[nodiscard]] bool has_cache_member( check::TypePtr t ) const;
 		/// Whether t can carry LLVM's transitive readonly parameter attribute:
 		/// no CACHE VAR, no Handle, no MutableView, and no lambda captures
 		[[nodiscard]] bool is_deeply_readonly_type( check::TypePtr t ) const;
@@ -808,9 +836,6 @@ namespace daw::basically::compile {
 		/// Adds an object to destroy at the end of the current scope
 		void add_cleanup( llvm::Value *object, check::TypePtr t,
 		                  ast::ASTNode const *decl );
-		void add_readonly_cleanup( llvm::Value *object, check::TypePtr t,
-		                           ast::ASTNode const *decl, llvm::Value *token,
-		                           std::uint64_t bytes );
 		/// Destroys the temporaries made since mark
 		void flush_temporaries( std::size_t mark );
 

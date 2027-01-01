@@ -25,7 +25,12 @@ namespace daw::basically::ast {
 
 	struct ASTNodeExpressionTypeId : ASTNodeExpression {
 
-		explicit constexpr ASTNodeExpressionTypeId( ) = default;
+		explicit constexpr ASTNodeExpressionTypeId( NodeKind k ) noexcept
+		  : ASTNodeExpression( k ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::TypeName and n->kind <= NodeKind::TypeOf;
+		}
 
 		[[nodiscard]] virtual constexpr daw::string_view
 		type_identifier( ) const noexcept = 0;
@@ -49,6 +54,10 @@ namespace daw::basically::ast {
 		/// generic class, N AS Int64 CONST: a CONST with its value.  The identifier
 		/// is its text.  It is only ever what such a name stands for, never a type
 		ASTNodeStatementConst const *number = nullptr;
+		/// For a type the checking pass writes itself, the interned type it is.
+		/// The name is not looked up again, as it can mean something else where
+		/// it is written, such as a ( of O ) there when the type is a class O
+		ASTNodeExpressionTypeName const *known = nullptr;
 		/// For an argument in ( of ... ) that can only be a number, its value
 		ASTNodeExpressionPtr value{ };
 		/// A type that a reflection query gives, std.refl.typeof( x ) or
@@ -81,10 +90,24 @@ namespace daw::basically::ast {
 		std::vector<bool> signature_mutable{ };
 		daw::unique_ptr<ASTNodeExpressionTypeName> signature_result{ };
 
+		/// Cached element type for interned array / fixed-array types
+		mutable ASTNodeExpressionTypeName const *cached_element_type = nullptr;
+		/// Cached check::type_info fields (populated lazily by get_type_info)
+		mutable std::uint8_t cached_info_valid = 0;
+		mutable std::uint8_t cached_info_kind = 0;
+		mutable std::uint8_t cached_info_element = 0;
+		mutable std::uint16_t cached_info_bits = 0;
+		mutable std::uint16_t cached_info_lanes = 0;
+
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )
-		  : identifier( ident )
+		  : ASTNodeExpressionTypeId( NodeKind::TypeName )
+		  , identifier( ident )
 		  , rank( array_rank ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::TypeName;
+		}
 
 		[[nodiscard]] constexpr daw::string_view
 		type_identifier( ) const noexcept override {

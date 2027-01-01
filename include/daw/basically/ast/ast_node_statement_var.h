@@ -23,6 +23,10 @@
 namespace daw::basically::ast {
 	/// VAR ident = expression, or VAR ident AS Type
 	struct ASTNodeStatementVar : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementVar;
+		}
+
 		ASTNodeIdentifierPtr identifier;
 		ASTNodeExpressionPtr rhs{ };
 		ASTNodeExpressionTypeNamePtr type{ };
@@ -40,7 +44,9 @@ namespace daw::basically::ast {
 		bool is_loop_counter = false;
 		/// True for a unit alternative (no payload type) in a VARIANT declaration
 		bool is_unit_alternative = false;
-		/// For a member line in a CUSTOMIZE block, VAR x with no type, the member
+		/// VAR x AS ...Ts, a member for each type of the class's pack
+		bool is_pack = false;
+		/// For a member line in a CUSTOMIZE block, MEMBER x, the member
 		/// that it names, set by the checking pass
 		ASTNodeStatementVar const *refers_to = nullptr;
 		/// The variable's type, set by the checking pass
@@ -50,12 +56,14 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementVar(
 		  ASTNodeIdentifierPtr ident, ASTNodeExpressionPtr rhs_expression )
-		  : identifier( std::move( ident ) )
+		  : ASTNode( NodeKind::StatementVar )
+		  , identifier( std::move( ident ) )
 		  , rhs( std::move( rhs_expression ) ) {}
 
 		explicit constexpr ASTNodeStatementVar( ASTNodeIdentifierPtr ident,
 		                                        ASTNodeExpressionTypeNamePtr t )
-		  : identifier( std::move( ident ) )
+		  : ASTNode( NodeKind::StatementVar )
+		  , identifier( std::move( ident ) )
 		  , type( std::move( t ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -96,6 +104,7 @@ namespace daw::basically::ast {
 			result->is_readonly = is_readonly;
 			result->is_loop_counter = is_loop_counter;
 			result->is_unit_alternative = is_unit_alternative;
+			result->is_pack = is_pack;
 			for( auto const &a : annotations ) {
 				result->annotations.push_back( clone_node( a ) );
 			}

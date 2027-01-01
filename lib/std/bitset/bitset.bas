@@ -154,15 +154,15 @@ unsafe function __BitFlipAll( data as Handle, off as Int64, count as Int64 )
 endfunction
 
 unsafe function __BitGetFieldLE( data as Handle, off as Int64, total as Int64, first as Int64, count as Int64 ) as UInt64
-	Pre( first >= 0 and count >= 1 and count <= 64 and count <= total - first, "bits out of range" )
+	pre( first >= 0 and count >= 1 and count <= 64 and count <= total - first, "bits out of range" )
 	var abs_start = off + first
 	var d = std.sys.offset( data, abs_start >> 3 )
 	return __BitReadWord( d, abs_start & 7, count, 0 )
 endfunction
 
 unsafe function __BitSetFieldLE( data as Handle, off as Int64, total as Int64, first as Int64, count as Int64, value as UInt64 )
-	Pre( first >= 0 and count >= 1 and count <= 64 and count <= total - first, "bits out of range" )
-	Pre( value <= __BitMask64( count ), "value does not fit in the bits" )
+	pre( first >= 0 and count >= 1 and count <= 64 and count <= total - first, "bits out of range" )
+	pre( value <= __BitMask64( count ), "value does not fit in the bits" )
 	var abs_start = off + first
 	var d = std.sys.offset( data, abs_start >> 3 )
 	__BitWriteWord( d, abs_start & 7, count, 0, value )
@@ -174,8 +174,8 @@ unsafe function __BitGetFieldBE( data as Handle, off as Int64, total as Int64, f
 endfunction
 
 unsafe function __BitSetFieldBE( data as Handle, off as Int64, total as Int64, first as Int64, count as Int64, value as UInt64 )
-	Pre( first >= 0 and count >= 1 and count <= 64 and count <= total - first, "bits out of range" )
-	Pre( value <= __BitMask64( count ), "value does not fit in the bits" )
+	pre( first >= 0 and count >= 1 and count <= 64 and count <= total - first, "bits out of range" )
+	pre( value <= __BitMask64( count ), "value does not fit in the bits" )
 	var rev = value.reverse_bits( ) >> ( 64 - count )
 	var abs_start = off + first
 	var d = std.sys.offset( data, abs_start >> 3 )
@@ -183,7 +183,7 @@ unsafe function __BitSetFieldBE( data as Handle, off as Int64, total as Int64, f
 endfunction
 
 unsafe function __BitFindFirst( data as Handle, off as Int64, count as Int64, wanted as Boolean, start as Int64 ) as Optional( of Int64 )
-	Pre( start >= 0 and start <= count, "start out of range" )
+	pre( start >= 0 and start <= count, "start out of range" )
 	if start = count then
 		return Optional( of Int64 )( )
 	endif
@@ -237,8 +237,8 @@ unsafe function __BitCountLeading( data as Handle, off as Int64, count as Int64,
 endfunction
 
 unsafe function __BitFindRun( data as Handle, off as Int64, count as Int64, length as Int64, wanted as Boolean, start as Int64 ) as Optional( of Int64 )
-	Pre( length >= 0, "run length is negative" )
-	Pre( start >= 0 and start <= count, "start out of range" )
+	pre( length >= 0, "run length is negative" )
+	pre( start >= 0 and start <= count, "start out of range" )
 	if length = 0 then
 		return std.some( start )
 	endif
@@ -376,7 +376,7 @@ unsafe function __BitToString( data as Handle, off as Int64, count as Int64 ) as
 endfunction
 
 unsafe function __BitIsSubsetOf( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 ) as Boolean
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	for i = 0 to words
 		var w1 = __BitReadWord( d1, o1, c1, i )
@@ -389,7 +389,7 @@ unsafe function __BitIsSubsetOf( d1 as Handle, o1 as Int64, c1 as Int64, d2 as H
 endfunction
 
 unsafe function __BitIsProperSubsetOf( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 ) as Boolean
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	var strictly_smaller = false
 	for i = 0 to words
@@ -406,7 +406,7 @@ unsafe function __BitIsProperSubsetOf( d1 as Handle, o1 as Int64, c1 as Int64, d
 endfunction
 
 unsafe function __BitIntersects( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 ) as Boolean
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	for i = 0 to words
 		if ( __BitReadWord( d1, o1, c1, i ) & __BitReadWord( d2, o2, c2, i ) ) <> 0u then
@@ -417,7 +417,7 @@ unsafe function __BitIntersects( d1 as Handle, o1 as Int64, c1 as Int64, d2 as H
 endfunction
 
 unsafe function __BitCountAnd( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 ) as Int64
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	var total = 0
 	for i = 0 to words
@@ -427,7 +427,7 @@ unsafe function __BitCountAnd( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Han
 endfunction
 
 unsafe function __BitCountOr( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 ) as Int64
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	var total = 0
 	for i = 0 to words
@@ -437,7 +437,7 @@ unsafe function __BitCountOr( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Hand
 endfunction
 
 unsafe function __BitCountXor( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 ) as Int64
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	var total = 0
 	for i = 0 to words
@@ -447,7 +447,7 @@ unsafe function __BitCountXor( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Han
 endfunction
 
 unsafe function __BitCountAndNot( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 ) as Int64
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	var total = 0
 	for i = 0 to words
@@ -498,7 +498,7 @@ function __BitSelectOneInWord( x as UInt64, k as Int64 ) as Int64
 endfunction
 
 unsafe function __BitRank( data as Handle, off as Int64, count as Int64, pos as Int64, wanted as Boolean ) as Int64
-	Pre( pos >= 0 and pos <= count, "rank position out of range" )
+	pre( pos >= 0 and pos <= count, "rank position out of range" )
 	var ones = __BitCountOnes( data, off, pos )
 	if wanted then
 		return ones
@@ -507,7 +507,7 @@ unsafe function __BitRank( data as Handle, off as Int64, count as Int64, pos as 
 endfunction
 
 unsafe function __BitSelect( data as Handle, off as Int64, count as Int64, k as Int64, wanted as Boolean ) as Optional( of Int64 )
-	Pre( k >= 0, "select index is negative" )
+	pre( k >= 0, "select index is negative" )
 	var rem_k = k
 	var words = ( count + 63 ) >> 6
 	for i = 0 to words
@@ -526,7 +526,7 @@ unsafe function __BitSelect( data as Handle, off as Int64, count as Int64, k as 
 endfunction
 
 unsafe function __BitFindPattern( data as Handle, off as Int64, count as Int64, pdata as Handle, poff as Int64, pcount as Int64, start as Int64 ) as Optional( of Int64 )
-	Pre( start >= 0 and start <= count, "start out of range" )
+	pre( start >= 0 and start <= count, "start out of range" )
 	if pcount = 0 then
 		return std.some( start )
 	endif
@@ -581,7 +581,7 @@ unsafe function __BitCopyBackward( dst as Handle, doff as Int64, src as Handle, 
 endfunction
 
 unsafe function __BitSwapRanges( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 )
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	for i = 0 to words
 		var w1 = __BitReadWord( d1, o1, c1, i )
@@ -592,7 +592,7 @@ unsafe function __BitSwapRanges( d1 as Handle, o1 as Int64, c1 as Int64, d2 as H
 endfunction
 
 unsafe function __BitAndWith( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 )
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	for i = 0 to words
 		__BitWriteWord( d1, o1, c1, i, __BitReadWord( d1, o1, c1, i ) & __BitReadWord( d2, o2, c2, i ) )
@@ -600,7 +600,7 @@ unsafe function __BitAndWith( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Hand
 endfunction
 
 unsafe function __BitOrWith( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 )
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	for i = 0 to words
 		__BitWriteWord( d1, o1, c1, i, __BitReadWord( d1, o1, c1, i ) | __BitReadWord( d2, o2, c2, i ) )
@@ -608,7 +608,7 @@ unsafe function __BitOrWith( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handl
 endfunction
 
 unsafe function __BitXorWith( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 )
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	for i = 0 to words
 		__BitWriteWord( d1, o1, c1, i, __BitReadWord( d1, o1, c1, i ) ^ __BitReadWord( d2, o2, c2, i ) )
@@ -616,7 +616,7 @@ unsafe function __BitXorWith( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Hand
 endfunction
 
 unsafe function __BitAndNotWith( d1 as Handle, o1 as Int64, c1 as Int64, d2 as Handle, o2 as Int64, c2 as Int64 )
-	Pre( c1 = c2, "bit sizes do not match" )
+	pre( c1 = c2, "bit sizes do not match" )
 	var words = ( c1 + 63 ) >> 6
 	for i = 0 to words
 		__BitWriteWord( d1, o1, c1, i, __BitReadWord( d1, o1, c1, i ) & !__BitReadWord( d2, o2, c2, i ) )
@@ -665,7 +665,7 @@ unsafe function __BitReverseRange( data as Handle, off as Int64, start as Int64,
 endfunction
 
 unsafe function __BitShiftLeft( data as Handle, off as Int64, count as Int64, n as Int64 )
-	Pre( n >= 0, "shift count is negative" )
+	pre( n >= 0, "shift count is negative" )
 	if count = 0 or n = 0 then
 		return
 	endif
@@ -680,7 +680,7 @@ unsafe function __BitShiftLeft( data as Handle, off as Int64, count as Int64, n 
 endfunction
 
 unsafe function __BitShiftRight( data as Handle, off as Int64, count as Int64, n as Int64 )
-	Pre( n >= 0, "shift count is negative" )
+	pre( n >= 0, "shift count is negative" )
 	if count = 0 or n = 0 then
 		return
 	endif
@@ -695,7 +695,7 @@ unsafe function __BitShiftRight( data as Handle, off as Int64, count as Int64, n
 endfunction
 
 unsafe function __BitRotateLeft( data as Handle, off as Int64, count as Int64, n as Int64 )
-	Pre( n >= 0, "rotate count is negative" )
+	pre( n >= 0, "rotate count is negative" )
 	if count <= 1 then
 		return
 	endif
@@ -711,7 +711,7 @@ unsafe function __BitRotateLeft( data as Handle, off as Int64, count as Int64, n
 endfunction
 
 unsafe function __BitRotateRight( data as Handle, off as Int64, count as Int64, n as Int64 )
-	Pre( n >= 0, "rotate count is negative" )
+	pre( n >= 0, "rotate count is negative" )
 	if count <= 1 then
 		return
 	endif
@@ -750,7 +750,7 @@ unsafe function __BitNextCombination( data as Handle, off as Int64, count as Int
 endfunction
 
 unsafe function __BitReverseBytes( data as Handle, off as Int64, count as Int64 )
-	Pre( ( count & 7 ) = 0, "reverse_bytes requires a multiple of 8 bits" )
+	pre( ( count & 7 ) = 0, "reverse_bytes requires a multiple of 8 bits" )
 	var nbytes = count >> 3
 	if nbytes <= 1 then
 		return
@@ -768,7 +768,7 @@ unsafe function __BitReverseBytes( data as Handle, off as Int64, count as Int64 
 endfunction
 
 unsafe function __BitReverseBitsInBytes( data as Handle, off as Int64, count as Int64 )
-	Pre( ( count & 7 ) = 0, "reverse_bits_in_bytes requires a multiple of 8 bits" )
+	pre( ( count & 7 ) = 0, "reverse_bits_in_bytes requires a multiple of 8 bits" )
 	var words = ( count + 63 ) >> 6
 	for i = 0 to words
 		var remaining = std.math.min( 64, count - i * 64 )
@@ -809,12 +809,12 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as Boolean
-			Pre( index >= 0 and index < size( ), "bits out of range" )
+			pre( index >= 0 and index < size( ), "bits out of range" )
 			return ( ( word >> index ) & ( 1 as T ) ) <> ( 0 as T )
 		endoperator
 
 		operator []=( index as Int64, value as Boolean )
-			Pre( index >= 0 and index < size( ), "bits out of range" )
+			pre( index >= 0 and index < size( ), "bits out of range" )
 			if value then
 				word = word | ( ( 1 as T ) << index )
 			else
@@ -831,15 +831,15 @@ namespace std
 
 		' The number in the count bits that start at bit first
 		function get_field( first as Int64, count as Int64 ) as T
-			Pre( first >= 0 and count >= 1 and count <= size( ) - first, "bits out of range" )
+			pre( first >= 0 and count >= 1 and count <= size( ) - first, "bits out of range" )
 			return ( word >> first ) & __mask( count )
 		endfunction
 
 		' Puts a number in the count bits that start at bit first.  One that does
 		' not fit in them is a precondition violation
 		function set_field( first as Int64, count as Int64, readonly value as T )
-			Pre( first >= 0 and count >= 1 and count <= size( ) - first, "bits out of range" )
-			Pre( value <= __mask( count ), "value does not fit in the bits" )
+			pre( first >= 0 and count >= 1 and count <= size( ) - first, "bits out of range" )
+			pre( value <= __mask( count ), "value does not fit in the bits" )
 			word = ( word & !( __mask( count ) << first ) ) | ( value << first )
 		endfunction
 
@@ -865,7 +865,7 @@ namespace std
 		endfunction
 
 		function clear( )
-			Post( none( ) )
+			post( none( ) )
 			word = 0 as T
 		endfunction
 
@@ -921,22 +921,22 @@ namespace std
 		endfunction
 
 		unsafe operator []( index as Int64 ) as Boolean
-			Pre( index >= 0 and index < __bit_count, "BitView index out of range" )
+			pre( index >= 0 and index < __bit_count, "BitView index out of range" )
 			return __BitGet( __data, __bit_offset, index )
 		endoperator
 
 		function front( ) as Boolean
-			Pre( __bit_count > 0, "BitView is empty" )
+			pre( __bit_count > 0, "BitView is empty" )
 			return self[0]
 		endfunction
 
 		function back( ) as Boolean
-			Pre( __bit_count > 0, "BitView is empty" )
+			pre( __bit_count > 0, "BitView is empty" )
 			return self[__bit_count - 1]
 		endfunction
 
 		unsafe function sub_view( pos as Int64 = 0 ) as std.BitView
-			Pre( pos >= 0 and pos <= __bit_count, "BitView sub_view pos {} out of range for size {}", pos, __bit_count )
+			pre( pos >= 0 and pos <= __bit_count, "BitView sub_view pos {} out of range for size {}", pos, __bit_count )
 			var remaining = __bit_count - pos
 			if remaining = 0 then
 				return std.BitView( )
@@ -946,8 +946,8 @@ namespace std
 		endfunction
 
 		unsafe function sub_view( pos as Int64, count as Int64 ) as std.BitView
-			Pre( pos >= 0 and pos <= __bit_count, "BitView sub_view pos {} out of range for size {}", pos, __bit_count )
-			Pre( count >= 0 and count <= __bit_count - pos, "BitView sub_view count out of range" )
+			pre( pos >= 0 and pos <= __bit_count, "BitView sub_view pos {} out of range for size {}", pos, __bit_count )
+			pre( count >= 0 and count <= __bit_count - pos, "BitView sub_view count out of range" )
 			if count = 0 then
 				return std.BitView( )
 			endif
@@ -956,7 +956,7 @@ namespace std
 		endfunction
 
 		unsafe function remove_prefix( n as Int64 = 1 )
-			Pre( n >= 0 and n <= __bit_count, "BitView remove_prefix count out of range" )
+			pre( n >= 0 and n <= __bit_count, "BitView remove_prefix count out of range" )
 			if n = __bit_count then
 				__bit_count = 0
 				__bit_offset = 0
@@ -969,7 +969,7 @@ namespace std
 		endfunction
 
 		function remove_suffix( n as Int64 = 1 )
-			Pre( n >= 0 and n <= __bit_count, "BitView remove_suffix count out of range" )
+			pre( n >= 0 and n <= __bit_count, "BitView remove_suffix count out of range" )
 			__bit_count = __bit_count - n
 			if __bit_count = 0 then
 				__bit_offset = 0
@@ -977,14 +977,14 @@ namespace std
 		endfunction
 
 		function pop_front( ) as Boolean
-			Pre( __bit_count > 0, "BitView is empty" )
+			pre( __bit_count > 0, "BitView is empty" )
 			var val = self[0]
 			remove_prefix( 1 )
 			return val
 		endfunction
 
 		function pop_back( ) as Boolean
-			Pre( __bit_count > 0, "BitView is empty" )
+			pre( __bit_count > 0, "BitView is empty" )
 			var val = self[__bit_count - 1]
 			remove_suffix( 1 )
 			return val
@@ -1306,27 +1306,27 @@ namespace std
 		endfunction
 
 		unsafe operator []( index as Int64 ) as Boolean
-			Pre( index >= 0 and index < __bit_count, "MutableBitView index out of range" )
+			pre( index >= 0 and index < __bit_count, "MutableBitView index out of range" )
 			return __BitGet( __data, __bit_offset, index )
 		endoperator
 
 		unsafe operator []=( index as Int64, value as Boolean )
-			Pre( index >= 0 and index < __bit_count, "MutableBitView index out of range" )
+			pre( index >= 0 and index < __bit_count, "MutableBitView index out of range" )
 			__BitSet( __data, __bit_offset, index, value )
 		endoperator
 
 		function front( ) as Boolean
-			Pre( __bit_count > 0, "MutableBitView is empty" )
+			pre( __bit_count > 0, "MutableBitView is empty" )
 			return self[0]
 		endfunction
 
 		function back( ) as Boolean
-			Pre( __bit_count > 0, "MutableBitView is empty" )
+			pre( __bit_count > 0, "MutableBitView is empty" )
 			return self[__bit_count - 1]
 		endfunction
 
 		unsafe function sub_view( pos as Int64 = 0 ) as std.MutableBitView
-			Pre( pos >= 0 and pos <= __bit_count, "MutableBitView sub_view pos {} out of range for size {}", pos, __bit_count )
+			pre( pos >= 0 and pos <= __bit_count, "MutableBitView sub_view pos {} out of range for size {}", pos, __bit_count )
 			var remaining = __bit_count - pos
 			if remaining = 0 then
 				return std.MutableBitView( )
@@ -1336,8 +1336,8 @@ namespace std
 		endfunction
 
 		unsafe function sub_view( pos as Int64, count as Int64 ) as std.MutableBitView
-			Pre( pos >= 0 and pos <= __bit_count, "MutableBitView sub_view pos {} out of range for size {}", pos, __bit_count )
-			Pre( count >= 0 and count <= __bit_count - pos, "MutableBitView sub_view count out of range" )
+			pre( pos >= 0 and pos <= __bit_count, "MutableBitView sub_view pos {} out of range for size {}", pos, __bit_count )
+			pre( count >= 0 and count <= __bit_count - pos, "MutableBitView sub_view count out of range" )
 			if count = 0 then
 				return std.MutableBitView( )
 			endif
@@ -1346,7 +1346,7 @@ namespace std
 		endfunction
 
 		unsafe function remove_prefix( n as Int64 = 1 )
-			Pre( n >= 0 and n <= __bit_count, "MutableBitView remove_prefix count out of range" )
+			pre( n >= 0 and n <= __bit_count, "MutableBitView remove_prefix count out of range" )
 			if n = __bit_count then
 				__bit_count = 0
 				__bit_offset = 0
@@ -1359,7 +1359,7 @@ namespace std
 		endfunction
 
 		function remove_suffix( n as Int64 = 1 )
-			Pre( n >= 0 and n <= __bit_count, "MutableBitView remove_suffix count out of range" )
+			pre( n >= 0 and n <= __bit_count, "MutableBitView remove_suffix count out of range" )
 			__bit_count = __bit_count - n
 			if __bit_count = 0 then
 				__bit_offset = 0
@@ -1367,14 +1367,14 @@ namespace std
 		endfunction
 
 		function pop_front( ) as Boolean
-			Pre( __bit_count > 0, "MutableBitView is empty" )
+			pre( __bit_count > 0, "MutableBitView is empty" )
 			var val = self[0]
 			remove_prefix( 1 )
 			return val
 		endfunction
 
 		function pop_back( ) as Boolean
-			Pre( __bit_count > 0, "MutableBitView is empty" )
+			pre( __bit_count > 0, "MutableBitView is empty" )
 			var val = self[__bit_count - 1]
 			remove_suffix( 1 )
 			return val
@@ -1499,17 +1499,17 @@ namespace std
 
 		' Sequence & combinatorial mutations
 		unsafe function copy_from( readonly src as std.BitView )
-			Pre( __bit_count = src.size( ), "bit sizes do not match" )
+			pre( __bit_count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( __data, __bit_offset, src.__Data( ), src.__BitOffset( ), __bit_count )
 		endfunction
 
 		unsafe function copy_from( readonly src as std.MutableBitView )
-			Pre( __bit_count = src.size( ), "bit sizes do not match" )
+			pre( __bit_count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( __data, __bit_offset, src.__Data( ), src.__BitOffset( ), __bit_count )
 		endfunction
 
 		unsafe function copy_from( readonly src as std.DynamicBitset )
-			Pre( __bit_count = src.size( ), "bit sizes do not match" )
+			pre( __bit_count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( __data, __bit_offset, src.__Data( ), 0, __bit_count )
 		endfunction
 
@@ -1827,7 +1827,7 @@ namespace std
 		endfunction
 
 		function DynamicBitset( count as Int64, initial as Boolean = false )
-			Pre( count >= 0, "DynamicBitset size is negative" )
+			pre( count >= 0, "DynamicBitset size is negative" )
 			if count > 0 then
 				var nw = ( count + 63 ) >> 6
 				if initial then
@@ -1908,7 +1908,7 @@ namespace std
 		endfunction
 
 		function reserve( bit_count as Int64 )
-			Pre( bit_count >= 0, "DynamicBitset reserve count is negative" )
+			pre( bit_count >= 0, "DynamicBitset reserve count is negative" )
 			var nw = ( bit_count + 63 ) >> 6
 			__words.reserve( nw )
 		endfunction
@@ -1919,7 +1919,7 @@ namespace std
 		endfunction
 
 		unsafe function resize( new_count as Int64, fill_val as Boolean = false )
-			Pre( new_count >= 0, "DynamicBitset resize count is negative" )
+			pre( new_count >= 0, "DynamicBitset resize count is negative" )
 			var old_count = __count
 			if new_count = old_count then
 				return
@@ -1939,12 +1939,12 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as Boolean
-			Pre( index >= 0 and index < __count, "DynamicBitset index out of range" )
+			pre( index >= 0 and index < __count, "DynamicBitset index out of range" )
 			return ( ( __words[index >> 6] >> ( index & 63 ) ) & 1u ) <> 0u
 		endoperator
 
 		operator []=( index as Int64, value as Boolean )
-			Pre( index >= 0 and index < __count, "DynamicBitset index out of range" )
+			pre( index >= 0 and index < __count, "DynamicBitset index out of range" )
 			var wi = index >> 6
 			var mask = 1u << ( index & 63 )
 			if value then
@@ -1955,12 +1955,12 @@ namespace std
 		endoperator
 
 		function front( ) as Boolean
-			Pre( __count > 0, "DynamicBitset is empty" )
+			pre( __count > 0, "DynamicBitset is empty" )
 			return self[0]
 		endfunction
 
 		function back( ) as Boolean
-			Pre( __count > 0, "DynamicBitset is empty" )
+			pre( __count > 0, "DynamicBitset is empty" )
 			return self[__count - 1]
 		endfunction
 
@@ -1977,7 +1977,7 @@ namespace std
 		endfunction
 
 		function pop( ) as Boolean
-			Pre( __count > 0, "DynamicBitset is empty" )
+			pre( __count > 0, "DynamicBitset is empty" )
 			var idx = __count - 1
 			var val = self[idx]
 			var wi = idx >> 6
@@ -2023,15 +2023,15 @@ namespace std
 		endfunction
 
 		function append_field( count as Int64, value as UInt64 )
-			Pre( count >= 1 and count <= 64, "field count out of range" )
-			Pre( value <= __BitMask64( count ), "value does not fit in the bits" )
+			pre( count >= 1 and count <= 64, "field count out of range" )
+			pre( value <= __BitMask64( count ), "value does not fit in the bits" )
 			var old_count = __count
 			resize( old_count + count, false )
 			set_field( old_count, count, value )
 		endfunction
 
 		unsafe function insert( index as Int64, bit as Boolean )
-			Pre( index >= 0 and index <= __count, "DynamicBitset insert index out of range" )
+			pre( index >= 0 and index <= __count, "DynamicBitset insert index out of range" )
 			var old_count = __count
 			resize( old_count + 1, false )
 			if index < old_count then
@@ -2044,7 +2044,7 @@ namespace std
 		endfunction
 
 		unsafe function remove( index as Int64, count as Int64 = 1 )
-			Pre( index >= 0 and count >= 0 and count <= __count - index, "DynamicBitset remove range out of range" )
+			pre( index >= 0 and count >= 0 and count <= __count - index, "DynamicBitset remove range out of range" )
 			if count = 0 then
 				return
 			endif
@@ -2173,7 +2173,7 @@ namespace std
 		endfunction
 
 		function and_with( readonly other as std.DynamicBitset )
-			Pre( __count = other.__count, "bit sizes do not match" )
+			pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] & other.__words[i]
 			next
@@ -2188,7 +2188,7 @@ namespace std
 		endfunction
 
 		function or_with( readonly other as std.DynamicBitset )
-			Pre( __count = other.__count, "bit sizes do not match" )
+			pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] | other.__words[i]
 			next
@@ -2203,7 +2203,7 @@ namespace std
 		endfunction
 
 		function xor_with( readonly other as std.DynamicBitset )
-			Pre( __count = other.__count, "bit sizes do not match" )
+			pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] ^ other.__words[i]
 			next
@@ -2218,7 +2218,7 @@ namespace std
 		endfunction
 
 		function and_not_with( readonly other as std.DynamicBitset )
-			Pre( __count = other.__count, "bit sizes do not match" )
+			pre( __count = other.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = __words[i] & !other.__words[i]
 			next
@@ -2226,17 +2226,17 @@ namespace std
 
 		' Sequence & combinatorial mutations
 		unsafe function copy_from( readonly src as std.BitView )
-			Pre( __count = src.size( ), "bit sizes do not match" )
+			pre( __count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( std.sys.handle_to( __words ), 0, src.__Data( ), src.__BitOffset( ), __count )
 		endfunction
 
 		unsafe function copy_from( readonly src as std.MutableBitView )
-			Pre( __count = src.size( ), "bit sizes do not match" )
+			pre( __count = src.size( ), "bit sizes do not match" )
 			__BitCopyForward( std.sys.handle_to( __words ), 0, src.__Data( ), src.__BitOffset( ), __count )
 		endfunction
 
 		function copy_from( readonly src as std.DynamicBitset )
-			Pre( __count = src.__count, "bit sizes do not match" )
+			pre( __count = src.__count, "bit sizes do not match" )
 			for i = 0 to __words.size( )
 				__words[i] = src.__words[i]
 			next
@@ -2247,7 +2247,7 @@ namespace std
 		endfunction
 
 		function swap_ranges( other as std.DynamicBitset mutable )
-			Pre( __count = other.__count, "bit sizes do not match" )
+			pre( __count = other.__count, "bit sizes do not match" )
 			swap( __words, other.__words )
 		endfunction
 

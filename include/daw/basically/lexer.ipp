@@ -51,99 +51,86 @@ namespace daw::basically::lexer {
 			return c;
 		}
 
-		constexpr bool match_ascii_nc( daw::string_view upper_lhs,
-		                               daw::string_view rhs ) noexcept {
-			if( upper_lhs.size( ) != rhs.size( ) ) {
-				return false;
-			}
-			for( std::size_t n = 0; n < upper_lhs.size( ); ++n ) {
-				if( upper_lhs[n] != to_upper( rhs[n] ) ) {
-					return false;
-				}
-			}
-			return true;
-		}
-
 		struct Keyword {
 			daw::string_view name;
 			LexTypes type;
 		};
 
-		// Keywords are matched as whole words, ignoring case.  The logical
-		// operators, AND, OR, XOR, NOT, AND_NSS and OR_NSS, are identifiers that
+		// Keywords are lower case and matched as whole words.  The logical
+		// operators, and, or, xor, not, and_nss and or_nss, are identifiers that
 		// the parser resolves as operators
 		inline constexpr Keyword keywords[] = {
-		  { "ALIAS", LexTypes::Alias },
-		  { "AS", LexTypes::As },
-		  { "BREAK", LexTypes::Break },
-		  { "CACHE", LexTypes::Cache },
-		  { "CASE", LexTypes::Case },
-		  { "CATCH", LexTypes::Catch },
-		  { "CLASS", LexTypes::Class },
-		  { "CONST", LexTypes::Const },
-		  { "CONTINUE", LexTypes::Continue },
-		  { "DECLARE", LexTypes::Declare },
-		  { "DEFAULT", LexTypes::Default },
-		  { "ELSE", LexTypes::Else },
-		  { "ELSEIF", LexTypes::ElseIf },
-		  { "ENDCLASS", LexTypes::EndClass },
-		  { "ENDENUM", LexTypes::EndEnum },
-		  { "ENDFUNCTION", LexTypes::EndFunction },
-		  { "ENDIF", LexTypes::EndIf },
-		  { "ENDMACRO", LexTypes::EndFunction },
-		  { "ENDLOOP", LexTypes::EndLoop },
-		  { "ENDOPERATOR", LexTypes::EndOperator },
-		  { "ENDSCOPE", LexTypes::EndScope },
-		  { "ENDSWITCH", LexTypes::EndSwitch },
-		  { "ENDVARIANT", LexTypes::EndVariant },
-		  { "ENDTRY", LexTypes::EndTry },
-		  { "ENDNAMESPACE", LexTypes::EndNamespace },
-		  { "NAMESPACE", LexTypes::Namespace },
-		  { "ENUM", LexTypes::Enum },
-		  { "FALSE", LexTypes::False },
-		  { "FINALLY", LexTypes::Finally },
-		  { "FOR", LexTypes::For },
-		  { "FOREACH", LexTypes::ForEach },
-		  { "FUNCTION", LexTypes::Function },
-		  { "IF", LexTypes::If },
-		  { "IN", LexTypes::In },
-		  { "INF", LexTypes::Inf },
-		  { "INTRINSIC", LexTypes::Intrinsic },
-		  { "IS", LexTypes::Is },
-		  { "LET", LexTypes::Let }, // Reserved; VAR declares variables
-		  { "LIB", LexTypes::Lib },
-		  { "LOOP", LexTypes::Loop },
+		  { "alias", LexTypes::Alias },
+		  { "as", LexTypes::As },
+		  { "break", LexTypes::Break },
+		  { "cache", LexTypes::Cache },
+		  { "case", LexTypes::Case },
+		  { "catch", LexTypes::Catch },
+		  { "class", LexTypes::Class },
+		  { "const", LexTypes::Const },
+		  { "continue", LexTypes::Continue },
+		  { "declare", LexTypes::Declare },
+		  { "default", LexTypes::Default },
+		  { "else", LexTypes::Else },
+		  { "elseif", LexTypes::ElseIf },
+		  { "endclass", LexTypes::EndClass },
+		  { "endenum", LexTypes::EndEnum },
+		  { "endfunction", LexTypes::EndFunction },
+		  { "endif", LexTypes::EndIf },
+		  { "endmacro", LexTypes::EndFunction },
+		  { "endloop", LexTypes::EndLoop },
+		  { "endoperator", LexTypes::EndOperator },
+		  { "endscope", LexTypes::EndScope },
+		  { "endswitch", LexTypes::EndSwitch },
+		  { "endvariant", LexTypes::EndVariant },
+		  { "endtry", LexTypes::EndTry },
+		  { "endnamespace", LexTypes::EndNamespace },
+		  { "namespace", LexTypes::Namespace },
+		  { "enum", LexTypes::Enum },
+		  { "false", LexTypes::False },
+		  { "finally", LexTypes::Finally },
+		  { "for", LexTypes::For },
+		  { "foreach", LexTypes::ForEach },
+		  { "function", LexTypes::Function },
+		  { "if", LexTypes::If },
+		  { "in", LexTypes::In },
+		  { "inf", LexTypes::Inf },
+		  { "intrinsic", LexTypes::Intrinsic },
+		  { "is", LexTypes::Is },
+		  { "let", LexTypes::Let }, // Reserved; var declares variables
+		  { "lib", LexTypes::Lib },
+		  { "loop", LexTypes::Loop },
 		  // Share function tokens so declaration scans also handle nested macros.
-		  { "MACRO", LexTypes::Function },
-		  { "MUTABLE", LexTypes::Mutable },
-		  { "NAN", LexTypes::NaN },
-		  { "NEXT", LexTypes::Next },
-		  { "OPERATOR", LexTypes::Operator },
-		  { "PRECEDENCE", LexTypes::OperatorPrecedence },
-		  { "PRIVATE", LexTypes::Private },
-		  { "PUBLIC", LexTypes::Public },
-		  { "READONLY", LexTypes::ReadOnly },
-		  { "REPEAT", LexTypes::Repeat },
-		  { "RETURN", LexTypes::Return },
-		  { "STEP", LexTypes::Step },
-		  { "SWITCH", LexTypes::Switch },
-		  { "TAIL_RETURN", LexTypes::TailReturn },
-		  { "THEN", LexTypes::Then },
-		  { "THROW", LexTypes::Throw },
-		  { "TO", LexTypes::To },
-		  { "TRUE", LexTypes::True },
-		  { "TRY", LexTypes::Try },
-		  { "UNSAFE", LexTypes::Unsafe },
-		  { "UNTIL", LexTypes::Until },
-		  { "VAR", LexTypes::Var },
-		  { "VARIANT", LexTypes::Variant },
-		  { "WEND", LexTypes::WEnd },
-		  { "WHILE", LexTypes::While },
+		  { "macro", LexTypes::Function },
+		  { "mutable", LexTypes::Mutable },
+		  { "nan", LexTypes::NaN },
+		  { "next", LexTypes::Next },
+		  { "operator", LexTypes::Operator },
+		  { "precedence", LexTypes::OperatorPrecedence },
+		  { "private", LexTypes::Private },
+		  { "public", LexTypes::Public },
+		  { "readonly", LexTypes::ReadOnly },
+		  { "repeat", LexTypes::Repeat },
+		  { "return", LexTypes::Return },
+		  { "step", LexTypes::Step },
+		  { "switch", LexTypes::Switch },
+		  { "tail_return", LexTypes::TailReturn },
+		  { "then", LexTypes::Then },
+		  { "throw", LexTypes::Throw },
+		  { "to", LexTypes::To },
+		  { "true", LexTypes::True },
+		  { "try", LexTypes::Try },
+		  { "unsafe", LexTypes::Unsafe },
+		  { "until", LexTypes::Until },
+		  { "var", LexTypes::Var },
+		  { "variant", LexTypes::Variant },
+		  { "wend", LexTypes::WEnd },
+		  { "while", LexTypes::While },
 		};
 
 		constexpr LexTypes find_keyword( daw::string_view word ) noexcept {
 			for( auto const &kw : keywords ) {
-				if( match_ascii_nc( kw.name, word ) ) {
+				if( kw.name == word ) {
 					return kw.type;
 				}
 			}
@@ -158,8 +145,7 @@ namespace daw::basically::lexer {
 		}
 
 		constexpr bool is_rem( daw::string_view source ) {
-			if( source.size( ) < 3 or
-			    not match_ascii_nc( "REM", source.substr( 0, 3 ) ) ) {
+			if( source.size( ) < 3 or source.substr( 0, 3 ) != "rem" ) {
 				return false;
 			}
 			return source.size( ) == 3 or not is_identifier_char( source[3] );
@@ -757,5 +743,9 @@ namespace daw::basically::lexer {
 			append_token( result, *first );
 		}
 		return result;
+	}
+
+	bool is_reserved_word( daw::string_view word ) noexcept {
+		return find_keyword( word ) != LexTypes::Identifier;
 	}
 } // namespace daw::basically::lexer

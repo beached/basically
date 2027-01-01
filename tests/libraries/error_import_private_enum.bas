@@ -1,4 +1,4 @@
-' EXPECT: error hues.Hidden is PRIVATE to namespace hues
+' EXPECT: error hues.Hidden is private to namespace hues
 import hues
 
 function Main( args as String[] ) as Int32

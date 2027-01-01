@@ -13,6 +13,9 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/IR/DataLayout.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/InstIterator.h>
+#include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/Support/raw_ostream.h>
@@ -23,6 +26,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace daw::basically::ast {
 	void generate_export_wrapper( compile::generate_code_state &state,
@@ -269,6 +273,56 @@ namespace daw::basically::compile {
 			}
 			b.CreateRet( exit_code( result ) );
 			state.debug_end_function( );
+		}
+
+		/// Makes the code of every function that roots can reach, with
+		/// generate_body
+		template<typename GenerateBody>
+		void generate_reachable( generate_code_state &state,
+		                         std::vector<std::string> const &roots,
+		                         GenerateBody const &generate_body ) {
+			auto made = std::set<ast::ASTNodeStatementFunctionUser const *>( );
+			auto seen = std::set<llvm::Value const *>( );
+			auto pending = std::vector<llvm::Value *>( );
+			for( auto const &root : roots ) {
+				pending.push_back( state.module->getFunction( root ) );
+			}
+			while( not pending.empty( ) ) {
+				auto *value = pending.back( );
+				pending.pop_back( );
+				if( not seen.insert( value ).second ) {
+					continue;
+				}
+				if( auto const it = state.waiting_functions.find( value );
+				    it != state.waiting_functions.end( ) and
+				    made.insert( it->second ).second ) {
+					if( state.prog->analysed and
+					    not state.prog->analysed->contains( it->second ) ) {
+						state.prog->unanalysed = it->second;
+						return;
+					}
+					generate_body( it->second );
+				} else if( auto const oit = state.pending_object_fn_types.find( value );
+				           oit != state.pending_object_fn_types.end( ) ) {
+					state.define_object_functions_for( oit->second );
+				}
+				if( auto *f = llvm::dyn_cast<llvm::Function>( value ); f ) {
+					for( auto &block : *f ) {
+						for( auto &instruction : block ) {
+							for( auto &operand : instruction.operands( ) ) {
+								if( llvm::isa<llvm::Constant>( operand.get( ) ) ) {
+									pending.push_back( operand.get( ) );
+								}
+							}
+						}
+					}
+				} else if( auto *c = llvm::dyn_cast<llvm::Constant>( value ); c ) {
+					// A table can hold functions
+					for( auto &operand : c->operands( ) ) {
+						pending.push_back( operand.get( ) );
+					}
+				}
+			}
 		}
 
 		/// Removes the functions that main never reaches, such as the parts of the
@@ -648,11 +702,11 @@ namespace daw::basically::compile {
 			for( auto *user : fn.users( ) ) {
 				auto *call = llvm::dyn_cast<llvm::CallBase>( user );
 				if( not call or call->getCalledFunction( ) != &fn ) {
-					impl::do_error( "A MACRO must be called directly: " +
+					impl::do_error( "A macro must be called directly: " +
 					                fn.getName( ).str( ) );
 				}
 				if( call->getFunction( ) == &fn ) {
-					impl::do_error( "Recursive MACRO: " + fn.getName( ).str( ) );
+					impl::do_error( "Recursive macro: " + fn.getName( ).str( ) );
 				}
 			}
 			while( not fn.use_empty( ) ) {
@@ -660,11 +714,98 @@ namespace daw::basically::compile {
 				auto info = llvm::InlineFunctionInfo( );
 				auto result = llvm::InlineFunction( *call, info );
 				if( not result.isSuccess( ) ) {
-					impl::do_error( "Cannot expand MACRO " + fn.getName( ).str( ) + ": " +
+					impl::do_error( "Cannot expand macro " + fn.getName( ).str( ) + ": " +
 					                result.getFailureReason( ) );
 				}
 			}
 			fn.eraseFromParent( );
+		}
+	}
+
+	/// Rewrites each load of a large aggregate that is only stored, as a move or
+	/// a swap is, into a copy of its bytes.  LLVM takes a value loaded whole
+	/// apart into every part it holds, one at a time, which is very slow to
+	/// compile for one with a large array in it
+	static void copy_large_values( llvm::Module &module ) {
+		static constexpr auto largest_as_value = std::uint64_t{ 128 };
+		auto const &layout = module.getDataLayout( );
+		auto const size_of = [&]( llvm::Type *type ) {
+			return layout.getTypeAllocSize( type ).getFixedValue( );
+		};
+		auto const is_only_stored = []( llvm::LoadInst const &load ) {
+			return std::all_of(
+			  load.user_begin( ), load.user_end( ), [&]( llvm::User const *user ) {
+				  auto const *store = llvm::dyn_cast<llvm::StoreInst>( user );
+				  return store and store->isSimple( ) and
+					       store->getValueOperand( ) == &load;
+			  } );
+		};
+		// Whether nothing can change what was loaded before the store
+		auto const is_stored_at_once = []( llvm::LoadInst const &load ) {
+			if( not load.hasOneUse( ) ) {
+				return false;
+			}
+			for( auto const *next = load.getNextNode( ); next;
+			     next = next->getNextNode( ) ) {
+				if( next == load.user_back( ) ) {
+					return true;
+				}
+				if( next->mayWriteToMemory( ) ) {
+					return false;
+				}
+			}
+			return false;
+		};
+		for( auto &function : module ) {
+			auto loads = std::vector<llvm::LoadInst *>( );
+			for( auto &instruction : llvm::instructions( function ) ) {
+				auto *load = llvm::dyn_cast<llvm::LoadInst>( &instruction );
+				if( load and load->isSimple( ) and
+				    load->getType( )->isAggregateType( ) and
+				    size_of( load->getType( ) ) > largest_as_value and
+				    not load->use_empty( ) and is_only_stored( *load ) ) {
+					loads.push_back( load );
+				}
+			}
+			for( auto *load : loads ) {
+				auto const size = size_of( load->getType( ) );
+				auto b = llvm::IRBuilder<>( load );
+				if( is_stored_at_once( *load ) ) {
+					auto *store = llvm::cast<llvm::StoreInst>( load->user_back( ) );
+					b.SetInsertPoint( store );
+					// The two may be the same place, as in p = p
+					b.CreateMemMove( store->getPointerOperand( ),
+					                 store->getAlign( ),
+					                 load->getPointerOperand( ),
+					                 load->getAlign( ),
+					                 size );
+					store->eraseFromParent( );
+					load->eraseFromParent( );
+					continue;
+				}
+				// Something is written in between, as by a swap, so the value is held
+				// until it is stored
+				auto &entry = function.getEntryBlock( );
+				auto top = llvm::IRBuilder<>( &entry, entry.getFirstInsertionPt( ) );
+				auto *held = top.CreateAlloca( load->getType( ), nullptr, "held" );
+				held->setAlignment( std::max( held->getAlign( ), load->getAlign( ) ) );
+				b.CreateMemCpy( held,
+				                held->getAlign( ),
+				                load->getPointerOperand( ),
+				                load->getAlign( ),
+				                size );
+				while( not load->use_empty( ) ) {
+					auto *store = llvm::cast<llvm::StoreInst>( load->user_back( ) );
+					b.SetInsertPoint( store );
+					b.CreateMemCpy( store->getPointerOperand( ),
+					                store->getAlign( ),
+					                held,
+					                held->getAlign( ),
+					                size );
+					store->eraseFromParent( );
+				}
+				load->eraseFromParent( );
+			}
 		}
 	}
 
@@ -750,8 +891,189 @@ namespace daw::basically::compile {
 		  .getFixedValue( );
 	}
 
-	std::string compile( check::program const &prog,
-	                     compile_options const &options ) {
+	compiled_module::compiled_module( std::unique_ptr<llvm::LLVMContext> c,
+	                                  std::unique_ptr<llvm::Module> m )
+	  : context( std::move( c ) )
+	  , module( std::move( m ) ) {}
+	compiled_module::~compiled_module( ) = default;
+	compiled_module::compiled_module( compiled_module && ) noexcept = default;
+	compiled_module &
+	compiled_module::operator=( compiled_module && ) noexcept = default;
+
+	llvm::Function *generate_code_state::declare_function(
+	  ast::ASTNodeStatementFunctionUser const &f ) {
+		if( auto const it = functions.find( &f ); it != functions.end( ) ) {
+			return it->second;
+		}
+		auto *ptr = llvm::PointerType::getUnqual( ctx );
+		auto param_types = std::vector<llvm::Type *>( );
+		// An empty object is not passed, see is_empty_object
+		bool const result_passed = passes_result( f );
+		bool const me_passed = passes_me( f );
+		if( result_passed ) {
+			// A class or array result is built in storage the caller passes
+			param_types.push_back( ptr );
+		}
+		if( me_passed ) {
+			auto const owner_t = prog->types.find( f.owner->name, 0 );
+			param_types.push_back(
+			  passes_me_by_value( f ) ? register_object_type( owner_t ) : ptr );
+		}
+		for( auto const &p : f.params ) {
+			if( not passes_param( *p ) ) {
+				continue;
+			}
+			if( passes_param_by_value( f, *p ) ) {
+				param_types.push_back( register_object_type( p->checked_type ) );
+			} else {
+				// A MUTABLE parameter is a pointer to the argument
+				param_types.push_back(
+				  p->is_mutable ? ptr : llvm_param_type( p->checked_type ) );
+			}
+		}
+		if( can_throw( f ) ) {
+			// Where it puts an error
+			param_types.push_back( ptr );
+		}
+		if( passes_place( f ) ) {
+			// Where the program called the library
+			param_types.push_back( ptr );
+		}
+		auto *result = result_type( f );
+		auto *fn = llvm::Function::Create(
+		  llvm::FunctionType::get( result, param_types, false ),
+		  llvm::Function::InternalLinkage,
+		  generate_code_state::mangled_name( f ),
+		  module.get( ) );
+		functions[&f] = fn;
+		waiting_functions.emplace( fn, &f );
+		if( f.is_macro ) {
+			fn->addFnAttr( "basically.macro" );
+		}
+		if( not evaluating ) {
+			if( f.is_cold ) {
+				fn->addFnAttr( llvm::Attribute::NoInline );
+				fn->addFnAttr( llvm::Attribute::Cold );
+			}
+			if( not f.is_macro and
+			    ( f.is_noinline or
+			      ( no_inline and not ast::is_system( f.file ) ) ) ) {
+				fn->addFnAttr( llvm::Attribute::NoInline );
+			}
+			// No other pointer reaches what these point to during the call, which
+			// lets LLVM keep their values in registers across stores through
+			// other pointers:
+			//   * the result storage, which is always new storage or a temporary
+			//   * a read-only object, which is copied when the same object is also
+			//     a MUTABLE argument or the changed object of a member function
+			//   * an object the function owns, which is its own copy
+			//   * the error slot
+			// MUTABLE parameters and the object of a member function are not
+			// marked noalias: two can refer to the same object, as in swap( a[i],
+			// a[j] )
+			auto const &layout = module->getDataLayout( );
+			auto mark_object_ptr =
+			  [&]( unsigned index, llvm::Type *pointee, bool writable ) {
+				  fn->addParamAttr( index, llvm::Attribute::NonNull );
+				  fn->addParamAttr( index, llvm::Attribute::NoUndef );
+				  fn->addParamAttr( index,
+				                    llvm::Attribute::getWithAlignment(
+				                      ctx, layout.getABITypeAlign( pointee ) ) );
+				  if( auto const bytes =
+				        layout.getTypeAllocSize( pointee ).getFixedValue( );
+				      bytes > 0 ) {
+					  fn->addParamAttr( index,
+					                    llvm::Attribute::getWithDereferenceableBytes( ctx, bytes ) );
+				  }
+				  if( writable ) {
+					  fn->addParamAttr( index, llvm::Attribute::Writable );
+				  }
+			  };
+			bool const safe_body = not f.is_unsafe and f.foreign_name.empty( ) and
+			                       f.asm_template.empty( ) and f.intrinsic.empty( );
+			unsigned arg = 0;
+			if( result_passed ) {
+				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+				mark_object_ptr( arg, llvm_type( f.checked_result_type ), true );
+				++arg;
+			}
+			if( me_passed ) {
+				if( not passes_me_by_value( f ) ) {
+					auto const owner_t = prog->types.find( f.owner->name, 0 );
+					mark_object_ptr( arg, class_type( owner_t ), false );
+					if( safe_body and not f.mutates_me and not f.is_constructor and
+					    not f.is_destructor and is_deeply_readonly_type( owner_t ) ) {
+						fn->addParamAttr( arg, llvm::Attribute::ReadOnly );
+					}
+				}
+				++arg;
+			}
+			for( auto const &p : f.params ) {
+				if( not passes_param( *p ) ) {
+					continue;
+				}
+				if( not passes_param_by_value( f, *p ) ) {
+					if( p->is_mutable ) {
+						mark_object_ptr( arg, llvm_type( p->checked_type ), true );
+					} else if( check::passed_by_pointer( p->checked_type ) ) {
+						fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+						mark_object_ptr( arg, llvm_type( p->checked_type ), false );
+						if( safe_body and not p->is_owned and not p->needs_copy and
+						    is_deeply_readonly_type( p->checked_type ) ) {
+							fn->addParamAttr( arg, llvm::Attribute::ReadOnly );
+						}
+					} else if( auto *pt = fn->getFunctionType( )->getParamType( arg );
+					           pt->isIntegerTy( ) or pt->isFloatingPointTy( ) ) {
+						fn->addParamAttr( arg, llvm::Attribute::NoUndef );
+					}
+				}
+				++arg;
+			}
+			if( can_throw( f ) ) {
+				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
+				mark_object_ptr( arg, error_type( error_payload( f ) ), true );
+			}
+			if( result->isIntegerTy( ) or result->isFloatingPointTy( ) ) {
+				fn->addRetAttr( llvm::Attribute::NoUndef );
+			}
+		}
+		if( has_invariant_boundary( f ) ) {
+			auto *body = llvm::Function::Create( fn->getFunctionType( ),
+			                                     llvm::Function::InternalLinkage,
+			                                     fn->getName( ) + ".body",
+			                                     module.get( ) );
+			body->setAttributes( fn->getAttributes( ) );
+			method_bodies[&f] = body;
+			waiting_functions.emplace( body, &f );
+		}
+		return fn;
+	}
+
+	llvm::Function *generate_code_state::get_function(
+	  ast::ASTNodeStatementFunctionUser const &f ) {
+		if( auto const it = functions.find( &f ); it != functions.end( ) ) {
+			return it->second;
+		}
+		if( evaluating ) {
+			return declare_function( f );
+		}
+		return functions.at( &f );
+	}
+
+	llvm::Function *generate_code_state::get_method_body(
+	  ast::ASTNodeStatementFunctionUser const &f ) {
+		if( auto const it = method_bodies.find( &f ); it != method_bodies.end( ) ) {
+			return it->second;
+		}
+		if( evaluating ) {
+			(void)declare_function( f );
+			return method_bodies.at( &f );
+		}
+		return method_bodies.at( &f );
+	}
+
+	compiled_module compile_module( check::program const &prog,
+	                                compile_options const &options ) {
 		auto state = generate_code_state( );
 		state.prog = &prog;
 		state.stack_limit = options.stack_limit;
@@ -767,21 +1089,28 @@ namespace daw::basically::compile {
 		  options.check_std_post or not options.evaluate.empty( );
 		state.trap_messages = options.trap_messages;
 		state.source_paths = options.source_paths;
-		for( auto const *f : prog.functions ) {
-			for( auto const &p : f->params ) {
-				state.called_directly.insert(
-				  static_cast<ast::ASTNodeStatementFunctionUser const *>(
-				    p->callback_adapter ) );
-			}
-			state.called_directly.insert(
-			  dynamic_cast<ast::ASTNodeStatementFunctionUser const *>(
-			    f->foreign_free ) );
-		}
-		for( auto const &[t, ci] : prog.classes ) {
-			state.called_directly.insert( ci.copy_constructor );
-			state.called_directly.insert( ci.destructor );
-		}
+		state.no_inline = options.no_inline;
 		state.evaluating = not options.evaluate.empty( );
+		if( not state.evaluating ) {
+			for( auto const *f : prog.functions ) {
+				for( auto const &p : f->params ) {
+					state.called_directly.insert(
+					  static_cast<ast::ASTNodeStatementFunctionUser const *>(
+					    p->callback_adapter ) );
+				}
+				state.called_directly.insert(
+				  ast::dyn_cast<ast::ASTNodeStatementFunctionUser>( f->foreign_free ) );
+			}
+			for( auto const &[t, ci] : prog.classes ) {
+				state.called_directly.insert( ci.copy_constructor );
+				state.called_directly.insert( ci.destructor );
+			}
+		} else {
+			state.known_prog_functions.reserve( prog.functions.size( ) );
+			for( auto const *f : prog.functions ) {
+				state.known_prog_functions.insert( f );
+			}
+		}
 		if( not options.triple.empty( ) ) {
 			state.module->setTargetTriple( llvm::Triple( options.triple ) );
 		}
@@ -791,178 +1120,59 @@ namespace daw::basically::compile {
 		if( options.debug or options.debug_locations ) {
 			state.debug_begin( options.source_paths, not options.debug );
 		}
-		// Declare every function first, so that calls can come before
-		// definitions and functions can be recursive
-		for( auto const *f : prog.functions ) {
-			auto *ptr = llvm::PointerType::getUnqual( state.ctx );
-			auto param_types = std::vector<llvm::Type *>( );
-			// An empty object is not passed, see is_empty_object
-			bool const result_passed = state.passes_result( *f );
-			bool const me_passed = state.passes_me( *f );
-			if( result_passed ) {
-				// A class or array result is built in storage the caller passes
-				param_types.push_back( ptr );
+		if( not state.evaluating ) {
+			// Declare every function first, so that calls can come before
+			// definitions and functions can be recursive
+			for( auto const *f : prog.functions ) {
+				(void)state.declare_function( *f );
 			}
-			if( me_passed ) {
-				auto const owner_t = prog.types.find( f->owner->name, 0 );
-				param_types.push_back( state.passes_me_by_value( *f )
-				                         ? state.register_object_type( owner_t )
-				                         : ptr );
-			}
-			for( auto const &p : f->params ) {
-				if( not state.passes_param( *p ) ) {
-					continue;
-				}
-				if( state.passes_param_by_value( *f, *p ) ) {
-					param_types.push_back(
-					  state.register_object_type( p->checked_type ) );
-				} else {
-					// A MUTABLE parameter is a pointer to the argument
-					param_types.push_back(
-					  p->is_mutable ? ptr : state.llvm_param_type( p->checked_type ) );
-				}
-			}
-			if( state.can_throw( *f ) ) {
-				// Where it puts an error
-				param_types.push_back( ptr );
-			}
-			if( state.passes_place( *f ) ) {
-				// Where the program called the library
-				param_types.push_back( ptr );
-			}
-			auto *result = state.result_type( *f );
-			auto *fn = llvm::Function::Create(
-			  llvm::FunctionType::get( result, param_types, false ),
-			  llvm::Function::InternalLinkage,
-			  generate_code_state::mangled_name( *f ),
-			  state.module.get( ) );
-			state.functions[f] = fn;
-			if( f->is_cold ) {
-				fn->addFnAttr( llvm::Attribute::NoInline );
-				fn->addFnAttr( llvm::Attribute::Cold );
-			}
-			if( f->is_macro ) {
-				fn->addFnAttr( "basically.macro" );
-			} else if( f->is_noinline or
-			           ( options.no_inline and not ast::is_system( f->file ) ) ) {
-				fn->addFnAttr( llvm::Attribute::NoInline );
-			}
-			// No other pointer reaches what these point to during the call, which
-			// lets LLVM keep their values in registers across stores through
-			// other pointers:
-			//   * the result storage, which is always new storage or a temporary
-			//   * a read-only object, which is copied when the same object is also
-			//     a MUTABLE argument or the changed object of a member function
-			//   * an object the function owns, which is its own copy
-			//   * the error slot
-			// MUTABLE parameters and the object of a member function are not
-			// marked noalias: two can refer to the same object, as in swap( a[i],
-			// a[j] )
-			auto const &layout = state.module->getDataLayout( );
-			auto mark_object_ptr =
-			  [&]( unsigned index, llvm::Type *pointee, bool writable ) {
-				  fn->addParamAttr( index, llvm::Attribute::NonNull );
-				  fn->addParamAttr( index, llvm::Attribute::NoUndef );
-				  fn->addParamAttr( index,
-				                    llvm::Attribute::getWithAlignment(
-				                      state.ctx, layout.getABITypeAlign( pointee ) ) );
-				  if( auto const bytes =
-				        layout.getTypeAllocSize( pointee ).getFixedValue( );
-				      bytes > 0 ) {
-					  fn->addParamAttr( index,
-					                    llvm::Attribute::getWithDereferenceableBytes(
-					                      state.ctx, bytes ) );
-				  }
-				  if( writable ) {
-					  fn->addParamAttr( index, llvm::Attribute::Writable );
+			state.generate_object_functions( );
+		}
+		auto const generate_body =
+		  [&]( ast::ASTNodeStatementFunctionUser const *f ) {
+			  if( prog.incomplete.empty( ) ) {
+				  (void)f->generate_code( state );
+				  return;
+			  }
+			  // A function that uses a class that is still being checked cannot be
+			  // part of what is worked out now
+			  auto leave_out = [&] {
+				  auto const trap_body = [&]( llvm::Function *fn ) {
+					  fn->deleteBody( );
+					  fn->setLinkage( llvm::Function::InternalLinkage );
+					  state.builder.SetInsertPoint(
+					    llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
+					  state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+					  state.builder.CreateUnreachable( );
+				  };
+				  trap_body( state.get_function( *f ) );
+				  if( auto it = state.method_bodies.find( f );
+					    it != state.method_bodies.end( ) ) {
+					  trap_body( it->second );
 				  }
 			  };
-			bool const safe_body = not f->is_unsafe and f->foreign_name.empty( ) and
-			                       f->asm_template.empty( ) and f->intrinsic.empty( );
-			unsigned arg = 0;
-			if( result_passed ) {
-				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
-				mark_object_ptr( arg, state.llvm_type( f->checked_result_type ), true );
-				++arg;
+			  try {
+				  (void)f->generate_code( state );
+			  } catch( std::out_of_range const & ) {
+				  leave_out( );
+			  } catch( impl::compile_error const & ) { leave_out( ); }
+		  };
+		auto roots = std::vector<std::string>( );
+		if( state.evaluating ) {
+			// An evaluation runs only what it can reach, and there are many of them,
+			// so a function's code is made when something reachable refers to it
+			for( std::size_t n = 0; n < options.evaluate.size( ); ++n ) {
+				state.generate_evaluation( *options.evaluate[n], n );
+				roots.push_back( std::format( "basically_ctfe_entry_{}", n ) );
 			}
-			if( me_passed ) {
-				if( not state.passes_me_by_value( *f ) ) {
-					auto const owner_t = prog.types.find( f->owner->name, 0 );
-					mark_object_ptr( arg, state.class_type( owner_t ), false );
-					if( safe_body and not f->mutates_me and not f->is_constructor and
-					    not f->is_destructor and
-					    state.is_deeply_readonly_type( owner_t ) ) {
-						fn->addParamAttr( arg, llvm::Attribute::ReadOnly );
-					}
-				}
-				++arg;
+			generate_reachable( state, roots, generate_body );
+			if( prog.unanalysed ) {
+				return { };
 			}
-			for( auto const &p : f->params ) {
-				if( not state.passes_param( *p ) ) {
-					continue;
-				}
-				if( not state.passes_param_by_value( *f, *p ) ) {
-					if( p->is_mutable ) {
-						mark_object_ptr( arg, state.llvm_type( p->checked_type ), true );
-					} else if( check::passed_by_pointer( p->checked_type ) ) {
-						fn->addParamAttr( arg, llvm::Attribute::NoAlias );
-						mark_object_ptr( arg, state.llvm_type( p->checked_type ), false );
-						if( safe_body and not p->is_owned and not p->needs_copy and
-						    state.is_deeply_readonly_type( p->checked_type ) ) {
-							fn->addParamAttr( arg, llvm::Attribute::ReadOnly );
-						}
-					} else if( auto *pt = fn->getFunctionType( )->getParamType( arg );
-					           pt->isIntegerTy( ) or pt->isFloatingPointTy( ) ) {
-						fn->addParamAttr( arg, llvm::Attribute::NoUndef );
-					}
-				}
-				++arg;
+		} else {
+			for( auto const *f : prog.functions ) {
+				generate_body( f );
 			}
-			if( state.can_throw( *f ) ) {
-				fn->addParamAttr( arg, llvm::Attribute::NoAlias );
-				mark_object_ptr(
-				  arg, state.error_type( state.error_payload( *f ) ), true );
-			}
-			if( result->isIntegerTy( ) or result->isFloatingPointTy( ) ) {
-				fn->addRetAttr( llvm::Attribute::NoUndef );
-			}
-			if( state.has_invariant_boundary( *f ) ) {
-				auto *body = llvm::Function::Create( fn->getFunctionType( ),
-				                                     llvm::Function::InternalLinkage,
-				                                     fn->getName( ) + ".body",
-				                                     state.module.get( ) );
-				body->setAttributes( fn->getAttributes( ) );
-				state.method_bodies[f] = body;
-			}
-		}
-		state.generate_object_functions( );
-		for( auto const *f : prog.functions ) {
-			if( prog.incomplete.empty( ) ) {
-				(void)f->generate_code( state );
-				continue;
-			}
-			// A function that uses a class that is still being checked cannot be
-			// part of what is worked out now
-			auto leave_out = [&] {
-				auto const trap_body = [&]( llvm::Function *fn ) {
-					fn->deleteBody( );
-					fn->setLinkage( llvm::Function::InternalLinkage );
-					state.builder.SetInsertPoint(
-					  llvm::BasicBlock::Create( fn->getContext( ), "entry", fn ) );
-					state.builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
-					state.builder.CreateUnreachable( );
-				};
-				trap_body( state.functions.at( f ) );
-				if( auto it = state.method_bodies.find( f );
-				    it != state.method_bodies.end( ) ) {
-					trap_body( it->second );
-				}
-			};
-			try {
-				(void)f->generate_code( state );
-			} catch( std::out_of_range const & ) {
-				leave_out( );
-			} catch( impl::compile_error const & ) { leave_out( ); }
 		}
 		// The function of an ASM statement that is not called, such as one in a
 		// branch for another target, is not kept, as its assembly could be
@@ -974,28 +1184,26 @@ namespace daw::basically::compile {
 		}
 		// Nor are the functions of the declarations of intrinsics whose calls are
 		// made where they are used
-		for( auto const *f : prog.functions ) {
-			if( f->intrinsic.starts_with( "llvm." ) or
-			    f->intrinsic.starts_with( "atomic_" ) or
-			    f->intrinsic == "target_has" or f->intrinsic == "compile_read_file" or
-			    f->intrinsic == "assert" or f->intrinsic == "ensure" ) {
-				if( auto it = state.functions.find( f );
-				    it != state.functions.end( ) and it->second->use_empty( ) ) {
-					it->second->eraseFromParent( );
-					state.functions.erase( it );
+		if( not state.evaluating ) {
+			for( auto const *f : prog.functions ) {
+				if( f->intrinsic.starts_with( "llvm." ) or
+				    f->intrinsic.starts_with( "atomic_" ) or
+				    f->intrinsic == "target_has" or
+				    f->intrinsic == "compile_read_file" or f->intrinsic == "assert" or
+				    f->intrinsic == "likely" or f->intrinsic == "unlikely" or
+				    f->intrinsic == "ensure" ) {
+					if( auto it = state.functions.find( f );
+					    it != state.functions.end( ) and it->second->use_empty( ) ) {
+						it->second->eraseFromParent( );
+						state.functions.erase( it );
+					}
 				}
 			}
 		}
 		if( state.evaluating ) {
-			auto roots = std::vector<std::string>( );
-			for( std::size_t n = 0; n < options.evaluate.size( ); ++n ) {
-				state.generate_evaluation( *options.evaluate[n], n );
-				roots.push_back( std::format( "basically_ctfe_entry_{}", n ) );
-			}
 			state.instrument_evaluation( );
 			remove_unused_functions( *state.module, roots );
 		} else if( prog.main or not prog.exported_functions.empty( ) ) {
-			auto roots = std::vector<std::string>( );
 			if( prog.main ) {
 				generate_c_main( state, *prog.main );
 				roots.push_back( "main" );
@@ -1026,35 +1234,51 @@ namespace daw::basically::compile {
 			}
 		}
 		// The libraries that are needed, for the linker
-		auto libraries = std::set<std::string>( );
-		for( auto const &[name, library] : state.foreign_libraries ) {
-			if( state.module->getFunction( name ) ) {
-				libraries.insert( library );
+		if( not state.evaluating ) {
+			auto libraries = std::set<std::string>( );
+			for( auto const &[name, library] : state.foreign_libraries ) {
+				if( state.module->getFunction( name ) ) {
+					libraries.insert( library );
+				}
 			}
-		}
-		// The prelude's __utf8proc intrinsics call utf8proc
-		for( auto const &f : *state.module ) {
-			if( f.isDeclaration( ) and f.getName( ).starts_with( "utf8proc_" ) ) {
-				libraries.insert( "utf8proc" );
-				break;
+			// The prelude's __utf8proc intrinsics call utf8proc
+			for( auto const &f : *state.module ) {
+				if( f.isDeclaration( ) and f.getName( ).starts_with( "utf8proc_" ) ) {
+					libraries.insert( "utf8proc" );
+					break;
+				}
 			}
-		}
-		for( auto const &library : libraries ) {
-			state.module->getOrInsertNamedMetadata( "llvm.dependent-libraries" )
-			  ->addOperand( llvm::MDNode::get(
-			    state.ctx, llvm::MDString::get( state.ctx, library ) ) );
+			for( auto const &library : libraries ) {
+				state.module->getOrInsertNamedMetadata( "llvm.dependent-libraries" )
+				  ->addOperand( llvm::MDNode::get(
+				    state.ctx, llvm::MDString::get( state.ctx, library ) ) );
+			}
 		}
 		state.debug_finish( );
 		expand_macros( *state.module );
 		lower_dispatch_tables( *state.module );
-		auto result = std::string( );
-		auto os = llvm::raw_string_ostream( result );
-		state.module->print( os, nullptr );
+		copy_large_values( *state.module );
 		auto errors = std::string( );
 		auto es = llvm::raw_string_ostream( errors );
 		if( llvm::verifyModule( *state.module, &es ) ) {
-			impl::do_error( "Generated invalid IR:\n" + errors + "\n" + result );
+			auto ir_text = std::string( );
+			auto os = llvm::raw_string_ostream( ir_text );
+			state.module->print( os, nullptr );
+			impl::do_error( "Generated invalid IR:\n" + errors + "\n" + ir_text );
 		}
+		return compiled_module( std::move( state.owned_ctx ),
+		                        std::move( state.module ) );
+	}
+
+	std::string compile( check::program const &prog,
+	                     compile_options const &options ) {
+		auto mod = compile_module( prog, options );
+		if( not mod.module ) {
+			return { };
+		}
+		auto result = std::string( );
+		auto os = llvm::raw_string_ostream( result );
+		mod.module->print( os, nullptr );
 		return result;
 	}
 } // namespace daw::basically::compile

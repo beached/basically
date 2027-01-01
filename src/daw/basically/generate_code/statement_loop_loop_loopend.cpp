@@ -22,20 +22,18 @@ namespace daw::basically::ast {
 		[[nodiscard]] ASTNodeExpressionMethodCall const *
 		find_dispatch_call( ASTNode const *n ) {
 			while( n ) {
-				if( auto const *b =
-				      dynamic_cast<ASTNodeExpressionBracketed const *>( n );
+				if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( n );
 				    b ) {
 					n = b->expression.get( );
 				} else if( auto const *fc =
-				             dynamic_cast<ASTNodeExpressionFunctionCall const *>( n );
+				             ast::dyn_cast<ASTNodeExpressionFunctionCall>( n );
 				           fc and fc->object_call ) {
 					n = fc->object_call.get( );
-				} else if( auto const *c =
-				             dynamic_cast<ASTNodeExpressionCall const *>( n );
+				} else if( auto const *c = ast::dyn_cast<ASTNodeExpressionCall>( n );
 				           c and c->object_call ) {
 					n = c->object_call.get( );
 				} else if( auto const *mc =
-				             dynamic_cast<ASTNodeExpressionMethodCall const *>( n );
+				             ast::dyn_cast<ASTNodeExpressionMethodCall>( n );
 				           mc ) {
 					if( mc->object_call ) {
 						n = mc->object_call.get( );
@@ -51,13 +49,13 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] ASTNodeExpression const *
 		break_if_condition( ASTNode const *n ) {
-			auto const *i = dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n );
+			auto const *i = ast::dyn_cast<ASTNodeStatementIfElseEndIf>( n );
 			if( not i or i->static_condition or not i->true_block or
 			    i->true_block->body.size( ) != 1U or
 			    ( i->false_block and not i->false_block->body.empty( ) ) ) {
 				return nullptr;
 			}
-			if( not dynamic_cast<ASTNodeStatementBreak const *>(
+			if( not ast::dyn_cast<ASTNodeStatementBreak>(
 			      i->true_block->body[0].get( ) ) ) {
 				return nullptr;
 			}
@@ -85,8 +83,8 @@ namespace daw::basically::ast {
 				if( auto const *bc = break_if_condition( loop_body->body[0].get( ) );
 				    bc ) {
 					if( auto const *op =
-					      dynamic_cast<ASTNodeExpressionOperatorCall const *>( bc );
-					    op and not op->left and op->identifier == "NOT" ) {
+					      ast::dyn_cast<ASTNodeExpressionOperatorCall>( bc );
+					    op and not op->left and op->identifier == "not" ) {
 						if( auto const *dc = find_dispatch_call( op->right.get( ) ); dc ) {
 							state.emit_dispatch_loop( *dc, nullptr, true );
 							return nullptr;

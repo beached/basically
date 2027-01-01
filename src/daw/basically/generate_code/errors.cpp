@@ -44,12 +44,12 @@ namespace daw::basically::compile {
 
 			[[nodiscard]] static ast::ASTNode const *peel( ast::ASTNode const *n ) {
 				while( auto const *b =
-				         dynamic_cast<ast::ASTNodeExpressionBracketed const *>( n ) ) {
+				         ast::dyn_cast<ast::ASTNodeExpressionBracketed>( n ) ) {
 					n = b->expression.get( );
 				}
 				// The conversion to the type of a FOR's counter
 				if( auto const *c =
-				      dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( n );
+				      ast::dyn_cast<ast::ASTNodeExpressionFunctionCall>( n );
 				    c and c->identifier == "$Counter" and c->params.size( ) == 1 ) {
 					return peel( c->params[0].get( ) );
 				}
@@ -59,21 +59,19 @@ namespace daw::basically::compile {
 			[[nodiscard]] static std::optional<daw::uint128_t>
 			literal( ast::ASTNode const *n ) {
 				auto const *i =
-				  dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( peel( n ) );
+				  ast::dyn_cast<ast::ASTNodeExpressionValueInteger>( peel( n ) );
 				return i ? std::optional( i->raw_value( ) ) : std::nullopt;
 			}
 
 			[[nodiscard]] ast::ASTNodeStatementVar const *
 			member( ast::ASTNode const *n ) const {
 				ast::ASTNode const *declaration = nullptr;
-				if( auto const *id =
-				      dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+				if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( n ) ) {
 					declaration = id->declaration;
 				} else if( auto const *ma =
-				             dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>(
-				               n ) ) {
+				             ast::dyn_cast<ast::ASTNodeExpressionMemberAccess>( n ) ) {
 					auto const *self =
-					  dynamic_cast<ast::ASTNodeIdentifier const *>( ma->object.get( ) );
+					  ast::dyn_cast<ast::ASTNodeIdentifier>( ma->object.get( ) );
 					declaration = self and self->identifier_name == "self"
 					                ? ma->declaration
 					                : nullptr;
@@ -86,26 +84,23 @@ namespace daw::basically::compile {
 			[[nodiscard]] static bool is_simple( ast::ASTNode const *n,
 			                                     ast::ASTNode const *counter ) {
 				n = peel( n );
-				if( dynamic_cast<ast::ASTNodeExpressionValueInteger const *>( n ) or
-				    dynamic_cast<ast::ASTNodeExpressionValueFloat const *>( n ) or
-				    dynamic_cast<ast::ASTNodeExpressionValueBoolean const *>( n ) ) {
+				if( ast::dyn_cast<ast::ASTNodeExpressionValueInteger>( n ) or
+				    ast::dyn_cast<ast::ASTNodeExpressionValueFloat>( n ) or
+				    ast::dyn_cast<ast::ASTNodeExpressionValueBoolean>( n ) ) {
 					return true;
 				}
-				auto const *e = dynamic_cast<ast::ASTNodeExpression const *>( n );
+				auto const *e = ast::dyn_cast<ast::ASTNodeExpression>( n );
 				if( not e or not is_plain( e->checked_type ) ) {
 					return false;
 				}
-				if( auto const *id =
-				      dynamic_cast<ast::ASTNodeIdentifier const *>( n ) ) {
+				if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( n ) ) {
 					return ( counter and id->declaration == counter ) or
-					       dynamic_cast<ast::ASTNodeStatementFunctionParam const *>(
+					       ast::dyn_cast<ast::ASTNodeStatementFunctionParam>(
 					         id->declaration ) or
-					       dynamic_cast<ast::ASTNodeStatementConst const *>(
-					         id->declaration );
+					       ast::dyn_cast<ast::ASTNodeStatementConst>( id->declaration );
 				}
 				if( auto const *op =
-				      dynamic_cast<ast::ASTNodeExpressionOperatorBuiltin const *>(
-				        n ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionOperatorBuiltin>( n ) ) {
 					return ( op->identifier == "+" or op->identifier == "-" or
 					         op->identifier == "*" ) and
 					       op->left and is_simple( op->left.get( ), counter ) and
@@ -113,7 +108,7 @@ namespace daw::basically::compile {
 				}
 				// An operator that is built in, or the standard library's
 				if( auto const *op =
-				      dynamic_cast<ast::ASTNodeExpressionOperatorCall const *>( n ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionOperatorCall>( n ) ) {
 					return ( op->identifier == "+" or op->identifier == "-" or
 					         op->identifier == "*" ) and
 					       ( not op->target or ast::is_system( op->target->file ) ) and
@@ -121,7 +116,7 @@ namespace daw::basically::compile {
 					       op->right and is_simple( op->right.get( ), counter );
 				}
 				if( auto const *c =
-				      dynamic_cast<ast::ASTNodeExpressionConvert const *>( n ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionConvert>( n ) ) {
 					return not c->target and not c->function and not c->constructor and
 					       is_simple( c->expression.get( ), counter );
 				}
@@ -132,23 +127,20 @@ namespace daw::basically::compile {
 			/// but member[i] = value in it
 			[[nodiscard]] ast::ASTNodeStatementVar const *
 			filled_by( ast::ASTNode const *n ) const {
-				auto const *scope = dynamic_cast<ast::ASTNodeBlock const *>( n );
+				auto const *scope = ast::dyn_cast<ast::ASTNodeBlock>( n );
 				if( not scope or scope->body.empty( ) ) {
 					return nullptr;
 				}
-				auto const *entry =
-				  dynamic_cast<ast::ASTNodeStatementIfElseEndIf const *>(
-				    scope->body.back( ).get( ) );
+				auto const *entry = ast::dyn_cast<ast::ASTNodeStatementIfElseEndIf>(
+				  scope->body.back( ).get( ) );
 				if( not entry or entry->false_block or not entry->true_block or
 				    entry->true_block->body.size( ) != 1 ) {
 					return nullptr;
 				}
-				auto const *loop =
-				  dynamic_cast<ast::ASTNodeStatementLoopLoopEndLoop const *>(
-				    entry->true_block->body[0].get( ) );
-				auto const *within =
-				  dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>(
-				    entry->condition.get( ) );
+				auto const *loop = ast::dyn_cast<ast::ASTNodeStatementLoopLoopEndLoop>(
+				  entry->true_block->body[0].get( ) );
+				auto const *within = ast::dyn_cast<ast::ASTNodeExpressionFunctionCall>(
+				  entry->condition.get( ) );
 				if( not loop or not within or
 				    within->identifier != "__WithinBoundary" or
 				    within->params.size( ) != 3 ) {
@@ -158,8 +150,8 @@ namespace daw::basically::compile {
 				ast::ASTNode const *last = within->params[1].get( );
 				ast::ASTNode const *step = within->params[2].get( );
 				for( std::size_t k = 0; k + 1 < scope->body.size( ); ++k ) {
-					auto const *v = dynamic_cast<ast::ASTNodeStatementVar const *>(
-					  scope->body[k].get( ) );
+					auto const *v =
+					  ast::dyn_cast<ast::ASTNodeStatementVar>( scope->body[k].get( ) );
 					if( not v ) {
 						continue;
 					}
@@ -185,34 +177,30 @@ namespace daw::basically::compile {
 					ast::ASTNode const *statement = item.get( );
 					ast::ASTNodeStatementVar const *index = nullptr;
 					// The checking pass may put the index in a VAR before the write
-					if( auto const *block =
-					      dynamic_cast<ast::ASTNodeBlock const *>( statement );
+					if( auto const *block = ast::dyn_cast<ast::ASTNodeBlock>( statement );
 					    block and block->body.size( ) == 2 ) {
-						index = dynamic_cast<ast::ASTNodeStatementVar const *>(
-						  block->body[0].get( ) );
-						auto const *from = index
-						                     ? dynamic_cast<ast::ASTNodeIdentifier const *>(
-						                         index->rhs.get( ) )
+						index =
+						  ast::dyn_cast<ast::ASTNodeStatementVar>( block->body[0].get( ) );
+						auto const *from = index ? ast::dyn_cast<ast::ASTNodeIdentifier>( index->rhs.get( ) )
 						                     : nullptr;
 						if( not from or from->declaration != counter ) {
 							return nullptr;
 						}
 						statement = block->body[1].get( );
 					}
-					auto const *a = dynamic_cast<
-					  ast::ASTNodeExpressionOperatorBuiltinAssignment const *>(
-					  statement );
+					auto const *a =
+					  ast::dyn_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+					    statement );
 					auto const *ix =
-					  a ? dynamic_cast<ast::ASTNodeExpressionIndex const *>(
-					        a->left.get( ) )
+					  a ? ast::dyn_cast<ast::ASTNodeExpressionIndex>( a->left.get( ) )
 					    : nullptr;
 					if( not ix or ix->indices.size( ) != 1 or ix->created_element or
 					    not is_simple( a->right.get( ), counter ) ) {
 						return nullptr;
 					}
 					auto const *m = member( ix->target.get( ) );
-					auto const *at = dynamic_cast<ast::ASTNodeIdentifier const *>(
-					  ix->indices[0].get( ) );
+					auto const *at =
+					  ast::dyn_cast<ast::ASTNodeIdentifier>( ix->indices[0].get( ) );
 					if( not m or ( result and m != result ) or not at or
 					    at->declaration !=
 					      ( index ? static_cast<ast::ASTNode const *>( index )
@@ -231,8 +219,7 @@ namespace daw::basically::compile {
 			is_count_of( ast::ASTNode const *n,
 			             ast::ASTNodeStatementVar const *m ) const {
 				if( auto const *call =
-				      dynamic_cast<ast::ASTNodeExpressionMethodCall const *>(
-				        peel( n ) ) ) {
+				      ast::dyn_cast<ast::ASTNodeExpressionMethodCall>( peel( n ) ) ) {
 					return call->method == "size" and call->params.empty( ) and
 					       member( call->object.get( ) ) == m;
 				}
@@ -254,9 +241,9 @@ namespace daw::basically::compile {
 						}
 						continue;
 					}
-					auto const *a = dynamic_cast<
-					  ast::ASTNodeExpressionOperatorBuiltinAssignment const *>(
-					  statement.get( ) );
+					auto const *a =
+					  ast::dyn_cast<ast::ASTNodeExpressionOperatorBuiltinAssignment>(
+					    statement.get( ) );
 					if( not a or not member( a->left.get( ) ) or
 					    not is_simple( a->right.get( ), nullptr ) ) {
 						return false;
@@ -389,7 +376,7 @@ namespace daw::basically::compile {
 		builder.SetInsertPoint( handler );
 		trap_if( builder.getTrue( ),
 		         "constant.threw",
-		         std::format( "CONST {} threw an error", c.name ) );
+		         std::format( "const {} threw an error", c.name ) );
 		builder.CreateUnreachable( );
 		builder.restoreIP( saved );
 	}
@@ -629,23 +616,6 @@ namespace daw::basically::compile {
 		}
 	}
 
-	void generate_code_state::add_readonly_cleanup( llvm::Value *object,
-	                                                check::TypePtr t,
-	                                                ast::ASTNode const *decl,
-	                                                llvm::Value *token,
-	                                                std::uint64_t bytes ) {
-		auto c = cleanup{ object, needs_destroy( t ) ? t : nullptr, decl };
-		c.invariant_token = token;
-		c.invariant_size = bytes;
-		if( c.type ) {
-			if( auto it = drop_flags.find( decl );
-			    decl and it != drop_flags.end( ) ) {
-				c.flag = it->second;
-			}
-		}
-		scopes.back( ).push_back( std::move( c ) );
-	}
-
 	void generate_code_state::flush_temporaries( std::size_t mark ) {
 		if( not block_terminated( ) ) {
 			// Most recent first: an element is written back before the object it
@@ -686,6 +656,313 @@ namespace daw::basically::compile {
 			temporaries.push_back( { slot, t, nullptr, setter, me, indices } );
 		}
 		return slot;
+	}
+
+	void
+	generate_code_state::ensure_object_functions_declared( check::TypePtr t ) {
+		if( not evaluating ) {
+			return;
+		}
+		if( not declared_object_types.insert( t ).second ) {
+			return;
+		}
+		if( t->number ) {
+			return;
+		}
+		auto inner = t;
+		while( check::is_array( inner ) or check::is_fixed_array( inner ) ) {
+			inner = element_of( inner );
+		}
+		if( prog->incomplete.contains( inner ) ) {
+			return;
+		}
+		auto *ptr = llvm::PointerType::getUnqual( ctx );
+		auto *void_t = llvm::Type::getVoidTy( ctx );
+		auto declare = [&]( std::string const &name, unsigned params ) {
+			auto *fn = llvm::Function::Create(
+			  llvm::FunctionType::get(
+			    void_t, std::vector<llvm::Type *>( params, ptr ), false ),
+			  llvm::Function::InternalLinkage,
+			  name,
+			  module.get( ) );
+			pending_object_fn_types.emplace( fn, t );
+			return fn;
+		};
+		if( t->rank > 0 ) {
+			auto const name = t->display_name( );
+			copy_functions[t] = declare( name + ".$copy", 2 );
+			destroy_functions[t] = declare( name + ".$destroy", 1 );
+			auto *reserve_fn = llvm::Function::Create(
+			  llvm::FunctionType::get(
+			    void_t,
+			    { ptr, llvm::Type::getInt64Ty( ctx ), llvm::Type::getInt64Ty( ctx ) },
+			    false ),
+			  llvm::Function::InternalLinkage,
+			  name + ".$reserve",
+			  module.get( ) );
+			reserve_functions[t] = reserve_fn;
+			pending_object_fn_types.emplace( reserve_fn, t );
+			auto resize_params = std::vector<llvm::Type *>(
+			  t->rank + 1U, llvm::Type::getInt64Ty( ctx ) );
+			resize_params[0] = ptr;
+			auto *resize_fn = llvm::Function::Create(
+			  llvm::FunctionType::get( void_t, resize_params, false ),
+			  llvm::Function::InternalLinkage,
+			  name + ".$resize",
+			  module.get( ) );
+			resize_functions[t] = resize_fn;
+			pending_object_fn_types.emplace( resize_fn, t );
+		} else if( check::is_fixed_array( t ) ) {
+			auto const name = t->display_name( );
+			auto const element = element_of( t );
+			if( check::is_object( element ) ) {
+				init_functions[t] = declare( name + ".$init", 1 );
+			}
+			copy_functions[t] = declare( name + ".$copy", 2 );
+			if( needs_destroy( element ) ) {
+				destroy_functions[t] = declare( name + ".$destroy", 1 );
+			}
+		} else if( auto const it = prog->classes.find( t );
+		           it != prog->classes.end( ) ) {
+			auto const &ci = it->second;
+			auto const &name = ci.decl->name;
+			init_functions[t] = declare( name + ".$init", 1 );
+			copy_functions[t] = declare( name + ".$copy", 2 );
+			if( ci.is_lambda and not ci.captures.empty( ) ) {
+				leave_functions[t] = declare( name + ".$leave", 2 );
+			}
+			if( ci.needs_destroy ) {
+				destroy_functions[t] = declare( name + ".$destroy", 1 );
+			}
+		}
+	}
+
+	void generate_code_state::define_object_functions_for( check::TypePtr t ) {
+		if( not defined_object_types.insert( t ).second ) {
+			return;
+		}
+		if( t->rank > 0 ) {
+			define_array_functions( t );
+			scopes.clear( );
+			return;
+		}
+		if( check::is_fixed_array( t ) ) {
+			define_fixed_functions( t );
+			scopes.clear( );
+			return;
+		}
+		auto const it = prog->classes.find( t );
+		if( it == prog->classes.end( ) ) {
+			return;
+		}
+		auto const &ci = it->second;
+		auto begin = [&]( llvm::Function *f ) {
+			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
+			current_function = nullptr;
+			current_me = nullptr;
+			error_slot = nullptr;
+			try_targets.clear( );
+			scopes.clear( );
+			push_scope( );
+		};
+		if( ci.is_lambda and not ci.captures.empty( ) ) {
+			// Only the lambda expression makes one
+			begin( init_functions.at( t ) );
+			builder.CreateRetVoid( );
+			define_lambda_functions( t );
+			scopes.clear( );
+			return;
+		}
+		// Member initializers, in declaration order
+		auto *init = init_functions.at( t );
+		begin( init );
+		bool const is_union =
+		  not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Union;
+		bool const is_variant =
+		  not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Variant;
+		if( is_union ) {
+			(void)mark_number(
+			  builder.CreateStore( default_value( t ), init->getArg( 0 ) ) );
+		}
+		if( is_variant ) {
+			// The first alternative, when it has a default value
+			builder.CreateMemSet( init->getArg( 0 ),
+			                      builder.getInt8( 0 ),
+			                      object_size( t ),
+			                      llvm::MaybeAlign( ) );
+			auto const *first = ci.alternatives.front( );
+			if( ci.has_default_constructor and not first->is_unit_alternative ) {
+				auto *field = member_address( init->getArg( 0 ), first );
+				if( check::is_object( first->checked_type ) ) {
+					construct_default( first->checked_type, field );
+				} else {
+					builder.CreateStore( default_value( first->checked_type ), field );
+				}
+				flush_temporaries( 0 );
+			}
+		}
+		for( auto const *m : ci.members ) {
+			if( is_union or is_variant ) {
+				break;
+			}
+			if( m == ci.maybe ) {
+				// Made when it is assigned
+				if( ci.is_boxed ) {
+					clear_boxed( ci, init->getArg( 0 ) );
+				}
+				continue;
+			}
+			auto const mt = m->checked_type;
+			// Constant evaluation never sees memory that was not written
+			if( not evaluating and not ci.is_lambda and not m->rhs and
+			    check::is_fixed_array( mt ) and
+			    is_plain_element( prog->types.element_of( mt ) ) and
+			    constructor_writes( ci ).every_constructor_fills( m ) ) {
+				continue;
+			}
+			auto *field = member_address( init->getArg( 0 ), m );
+			if( check::is_object( mt ) ) {
+				if( m->rhs ) {
+					generate_into( *m->rhs, field );
+				} else {
+					construct_default( mt, field );
+				}
+			} else {
+				builder.CreateStore(
+				  m->rhs ? generate_as( *m->rhs, mt ) : default_value( mt ), field );
+			}
+			flush_temporaries( 0 );
+		}
+		builder.CreateRetVoid( );
+
+		// Goes on only when there is a value, which returns otherwise
+		auto when_present = [&]( llvm::Value *object ) {
+			auto *f = builder.GetInsertBlock( )->getParent( );
+			auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
+			auto *empty = llvm::BasicBlock::Create( ctx, "empty", f );
+			builder.CreateCondBr( has_maybe( ci, object ), has_value, empty );
+			builder.SetInsertPoint( empty );
+			builder.CreateRetVoid( );
+			builder.SetInsertPoint( has_value );
+		};
+
+		// A copy copies each member.  A class that cannot be copied is never
+		// copied, and one with a copy constructor runs it
+		auto *copy = copy_functions.at( t );
+		begin( copy );
+		auto *dest = copy->getArg( 0 );
+		auto *src = copy->getArg( 1 );
+		if( ci.copy_constructor ) {
+			auto copy_args = std::vector<llvm::Value *>{ src };
+			builder.CreateCall( init_functions.at( t ), { dest } );
+			emit_contracts( *ci.copy_constructor, false, nullptr, &copy_args, dest );
+			auto const saved_old =
+			  capture_contract_old( *ci.copy_constructor, &copy_args, dest );
+			builder.CreateCall( get_function( *ci.copy_constructor ), { dest, src } );
+			emit_contracts( *ci.copy_constructor, true, nullptr, &copy_args, dest );
+			restore_contract_old( saved_old );
+			if( ci.decl->invariant_fn ) {
+				emit_invariants( *ci.decl, dest, true, true );
+			}
+			builder.CreateRetVoid( );
+		} else if( not ci.copyable ) {
+			builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+			builder.CreateUnreachable( );
+		} else if( is_union ) {
+			// The bytes, whatever they are
+			(void)mark_number( builder.CreateStore(
+			  mark_number( builder.CreateLoad( class_type( t ), src ) ), dest ) );
+			builder.CreateRetVoid( );
+		} else if( is_variant ) {
+			// The bytes, then a copy of its own of the payload that is held
+			builder.CreateMemCpy(
+			  dest, llvm::MaybeAlign( ), src, llvm::MaybeAlign( ), object_size( t ) );
+			for_held_payload(
+			  ci,
+			  src,
+			  []( auto const &alt ) {
+				  return check::is_object( alt.checked_type );
+			  },
+			  [&]( auto const &alt ) {
+				  copy_object( alt.checked_type,
+					             member_address( dest, &alt ),
+					             member_address( src, &alt ) );
+			  } );
+			builder.CreateRetVoid( );
+		}
+		for( auto const *m : ci.members ) {
+			if( block_terminated( ) ) {
+				break;
+			}
+			auto const mt = m->checked_type;
+			if( m == ci.maybe ) {
+				if( ci.is_boxed ) {
+					clear_boxed( ci, dest );
+				}
+				when_present( src );
+			}
+			auto *to =
+			  ci.is_boxed ? make_boxed( ci, dest ) : member_address( dest, m );
+			auto *from = member_address( src, m );
+			if( check::is_object( mt ) ) {
+				copy_object( mt, to, from );
+			} else {
+				builder.CreateStore( builder.CreateLoad( llvm_type( mt ), from ), to );
+			}
+		}
+		if( not block_terminated( ) ) {
+			builder.CreateRetVoid( );
+		}
+
+		if( not ci.needs_destroy ) {
+			scopes.clear( );
+			return;
+		}
+		// The destructor, then the members in reverse order of declaration
+		auto *destroy = destroy_functions.at( t );
+		begin( destroy );
+		auto *object = destroy->getArg( 0 );
+		if( ci.destructor ) {
+			if( not has_function( ci.destructor ) ) {
+				// A CONST worked out before the destructor is checked cannot
+				// destroy the object
+				daw_fail_if( prog->incomplete.empty( ),
+				             "A destructor was not declared" );
+				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+				builder.CreateUnreachable( );
+				scopes.clear( );
+				return;
+			}
+			builder.CreateCall( get_function( *ci.destructor ), { object } );
+		}
+		if( ci.maybe ) {
+			when_present( object );
+		}
+		if( is_variant ) {
+			for_held_payload(
+			  ci,
+			  object,
+			  [&]( auto const &alt ) {
+				  return needs_destroy( alt.checked_type );
+			  },
+			  [&]( auto const &alt ) {
+				  destroy_object( alt.checked_type, member_address( object, &alt ) );
+			  } );
+			builder.CreateRetVoid( );
+			scopes.clear( );
+			return;
+		}
+		for( auto rit = ci.members.rbegin( ); rit != ci.members.rend( ); ++rit ) {
+			if( check::is_object( ( *rit )->checked_type ) ) {
+				destroy_object( ( *rit )->checked_type,
+				                member_address( object, *rit ) );
+			}
+		}
+		if( ci.is_boxed ) {
+			free_boxed( member_address( object, ci.maybe ) );
+		}
+		builder.CreateRetVoid( );
+		scopes.clear( );
 	}
 
 	void generate_code_state::generate_object_functions( ) {
@@ -801,226 +1078,17 @@ namespace daw::basically::compile {
 			  module.get( ) );
 			mark_ptr( resize_functions[t], 0, pointee, true );
 		}
-		auto begin = [&]( llvm::Function *f ) {
-			builder.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", f ) );
-			current_function = nullptr;
-			current_me = nullptr;
-			error_slot = nullptr;
-			try_targets.clear( );
-			scopes.clear( );
-			push_scope( );
-		};
 		for( auto const &[t, ci] : prog->classes ) {
 			if( skipped( t ) ) {
 				continue;
 			}
-			if( ci.is_lambda and not ci.captures.empty( ) ) {
-				// Only the lambda expression makes one
-				begin( init_functions.at( t ) );
-				builder.CreateRetVoid( );
-				define_lambda_functions( t );
-				continue;
-			}
-			// Member initializers, in declaration order
-			auto *init = init_functions.at( t );
-			begin( init );
-			bool const is_union =
-			  not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Union;
-			bool const is_variant =
-			  not ci.is_lambda and ci.decl->layout == ast::ClassLayout::Variant;
-			if( is_union ) {
-				(void)mark_number(
-				  builder.CreateStore( default_value( t ), init->getArg( 0 ) ) );
-			}
-			if( is_variant ) {
-				// The first alternative, when it has a default value
-				builder.CreateMemSet( init->getArg( 0 ),
-				                      builder.getInt8( 0 ),
-				                      object_size( t ),
-				                      llvm::MaybeAlign( ) );
-				auto const *first = ci.alternatives.front( );
-				if( ci.has_default_constructor and not first->is_unit_alternative ) {
-					auto *field = member_address( init->getArg( 0 ), first );
-					if( check::is_object( first->checked_type ) ) {
-						construct_default( first->checked_type, field );
-					} else {
-						builder.CreateStore( default_value( first->checked_type ), field );
-					}
-					flush_temporaries( 0 );
-				}
-			}
-			for( auto const *m : ci.members ) {
-				if( is_union or is_variant ) {
-					break;
-				}
-				if( m == ci.maybe ) {
-					// Made when it is assigned
-					if( ci.is_boxed ) {
-						clear_boxed( ci, init->getArg( 0 ) );
-					}
-					continue;
-				}
-				auto const mt = m->checked_type;
-				// Constant evaluation never sees memory that was not written
-				if( not evaluating and not ci.is_lambda and not m->rhs and
-				    check::is_fixed_array( mt ) and
-				    is_plain_element( prog->types.element_of( mt ) ) and
-				    constructor_writes( ci ).every_constructor_fills( m ) ) {
-					continue;
-				}
-				auto *field = member_address( init->getArg( 0 ), m );
-				if( check::is_object( mt ) ) {
-					if( m->rhs ) {
-						generate_into( *m->rhs, field );
-					} else {
-						construct_default( mt, field );
-					}
-				} else {
-					builder.CreateStore(
-					  m->rhs ? generate_as( *m->rhs, mt ) : default_value( mt ), field );
-				}
-				flush_temporaries( 0 );
-			}
-			builder.CreateRetVoid( );
-
-			// Goes on only when there is a value, which returns otherwise
-			auto when_present = [&]( llvm::Value *object ) {
-				auto *f = builder.GetInsertBlock( )->getParent( );
-				auto *has_value = llvm::BasicBlock::Create( ctx, "has_value", f );
-				auto *empty = llvm::BasicBlock::Create( ctx, "empty", f );
-				builder.CreateCondBr( has_maybe( ci, object ), has_value, empty );
-				builder.SetInsertPoint( empty );
-				builder.CreateRetVoid( );
-				builder.SetInsertPoint( has_value );
-			};
-
-			// A copy copies each member.  A class that cannot be copied is never
-			// copied, and one with a copy constructor runs it
-			auto *copy = copy_functions.at( t );
-			begin( copy );
-			auto *dest = copy->getArg( 0 );
-			auto *src = copy->getArg( 1 );
-			if( ci.copy_constructor ) {
-				auto copy_args = std::vector<llvm::Value *>{ src };
-				builder.CreateCall( init_functions.at( t ), { dest } );
-				emit_contracts(
-				  *ci.copy_constructor, false, nullptr, &copy_args, dest );
-				auto const saved_old =
-				  capture_contract_old( *ci.copy_constructor, &copy_args, dest );
-				builder.CreateCall( functions.at( ci.copy_constructor ),
-				                    { dest, src } );
-				emit_contracts( *ci.copy_constructor, true, nullptr, &copy_args, dest );
-				restore_contract_old( saved_old );
-				if( ci.decl->invariant_fn ) {
-					emit_invariants( *ci.decl, dest, true, true );
-				}
-				builder.CreateRetVoid( );
-			} else if( not ci.copyable ) {
-				builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
-				builder.CreateUnreachable( );
-			} else if( is_union ) {
-				// The bytes, whatever they are
-				(void)mark_number( builder.CreateStore(
-				  mark_number( builder.CreateLoad( class_type( t ), src ) ), dest ) );
-				builder.CreateRetVoid( );
-			} else if( is_variant ) {
-				// The bytes, then a copy of its own of the payload that is held
-				builder.CreateMemCpy( dest,
-				                      llvm::MaybeAlign( ),
-				                      src,
-				                      llvm::MaybeAlign( ),
-				                      object_size( t ) );
-				for_held_payload(
-				  ci,
-				  src,
-				  []( auto const &alt ) {
-					  return check::is_object( alt.checked_type );
-				  },
-				  [&]( auto const &alt ) {
-					  copy_object( alt.checked_type,
-					               member_address( dest, &alt ),
-					               member_address( src, &alt ) );
-				  } );
-				builder.CreateRetVoid( );
-			}
-			for( auto const *m : ci.members ) {
-				if( block_terminated( ) ) {
-					break;
-				}
-				auto const mt = m->checked_type;
-				if( m == ci.maybe ) {
-					if( ci.is_boxed ) {
-						clear_boxed( ci, dest );
-					}
-					when_present( src );
-				}
-				auto *to =
-				  ci.is_boxed ? make_boxed( ci, dest ) : member_address( dest, m );
-				auto *from = member_address( src, m );
-				if( check::is_object( mt ) ) {
-					copy_object( mt, to, from );
-				} else {
-					builder.CreateStore( builder.CreateLoad( llvm_type( mt ), from ),
-					                     to );
-				}
-			}
-			if( not block_terminated( ) ) {
-				builder.CreateRetVoid( );
-			}
-
-			if( not ci.needs_destroy ) {
-				continue;
-			}
-			// The destructor, then the members in reverse order of declaration
-			auto *destroy = destroy_functions.at( t );
-			begin( destroy );
-			auto *object = destroy->getArg( 0 );
-			if( ci.destructor ) {
-				auto const found = functions.find( ci.destructor );
-				if( found == functions.end( ) ) {
-					// A CONST worked out before the destructor is checked cannot
-					// destroy the object
-					daw_fail_if( prog->incomplete.empty( ),
-					             "A destructor was not declared" );
-					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
-					builder.CreateUnreachable( );
-					continue;
-				}
-				builder.CreateCall( found->second, { object } );
-			}
-			if( ci.maybe ) {
-				when_present( object );
-			}
-			if( is_variant ) {
-				for_held_payload(
-				  ci,
-				  object,
-				  [&]( auto const &alt ) {
-					  return needs_destroy( alt.checked_type );
-				  },
-				  [&]( auto const &alt ) {
-					  destroy_object( alt.checked_type, member_address( object, &alt ) );
-				  } );
-				builder.CreateRetVoid( );
-				continue;
-			}
-			for( auto it = ci.members.rbegin( ); it != ci.members.rend( ); ++it ) {
-				if( check::is_object( ( *it )->checked_type ) ) {
-					destroy_object( ( *it )->checked_type,
-					                member_address( object, *it ) );
-				}
-			}
-			if( ci.is_boxed ) {
-				free_boxed( member_address( object, ci.maybe ) );
-			}
-			builder.CreateRetVoid( );
+			define_object_functions_for( t );
 		}
 		for( auto const t : array_types ) {
-			define_array_functions( t );
+			define_object_functions_for( t );
 		}
 		for( auto const t : fixed_types ) {
-			define_fixed_functions( t );
+			define_object_functions_for( t );
 		}
-		scopes.clear( );
 	}
 } // namespace daw::basically::compile

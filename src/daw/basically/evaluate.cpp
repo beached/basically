@@ -11,20 +11,26 @@
 #include "daw/basically/compile/emit.h"
 #include "daw/basically/errors.h"
 
+#include <llvm/ADT/SmallVector.h>
+#include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/ExecutionEngine/Orc/ExecutionUtils.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
-#include <llvm/IRReader/IRReader.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
 #include <llvm/Support/DynamicLibrary.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/MemoryBuffer.h>
-#include <llvm/Support/SourceMgr.h>
 #include <llvm/Support/TargetSelect.h>
+#include <llvm/Support/raw_ostream.h>
 
 #include <csignal>
 #include <cstdint>
 #include <cstring>
 #include <format>
 #include <poll.h>
+#include <set>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -34,14 +40,44 @@ namespace daw::basically::compile {
 		std::string result{ };
 		int result_fd = -1;
 
-		void write_all( std::string_view data ) {
+		void write_all( int fd, std::string_view data ) {
 			while( not data.empty( ) ) {
-				auto const written = ::write( result_fd, data.data( ), data.size( ) );
+				auto const written = ::write( fd, data.data( ), data.size( ) );
 				if( written <= 0 ) {
 					return;
 				}
 				data.remove_prefix( static_cast<std::size_t>( written ) );
 			}
+		}
+
+		void write_all( std::string_view data ) {
+			write_all( result_fd, data );
+		}
+
+		bool send_all( int fd, void const *buf, std::size_t len ) {
+			auto const *p = static_cast<char const *>( buf );
+			while( len > 0 ) {
+				auto const written = ::send( fd, p, len, MSG_NOSIGNAL );
+				if( written <= 0 ) {
+					return false;
+				}
+				p += written;
+				len -= static_cast<std::size_t>( written );
+			}
+			return true;
+		}
+
+		bool read_exact( int fd, void *buf, std::size_t len ) {
+			auto *p = static_cast<char *>( buf );
+			while( len > 0 ) {
+				auto const n = ::read( fd, p, len );
+				if( n <= 0 ) {
+					return false;
+				}
+				p += n;
+				len -= static_cast<std::size_t>( n );
+			}
+			return true;
 		}
 
 		[[noreturn]] void fail( std::string const &why, bool cannot = false ) {
@@ -118,9 +154,13 @@ namespace daw::basically::compile {
 		}
 
 		/// Loads the libraries the IR can call, from the first of dirs that has
-		/// each
-		void load_libraries( std::vector<std::string> const &dirs ) {
+		/// each, once per process so forked children inherit them
+		void load_libraries_once( std::vector<std::string> const &dirs ) {
+			static auto loaded_dirs = std::set<std::string>( );
 			for( auto const &dir : dirs ) {
+				if( not loaded_dirs.insert( dir ).second ) {
+					continue;
+				}
 				for( auto const *extension : { ".so", ".dylib" } ) {
 					auto const path = std::format( "{}/libutf8proc{}", dir, extension );
 					if( llvm::sys::fs::exists( path ) ) {
@@ -131,20 +171,21 @@ namespace daw::basically::compile {
 			}
 		}
 
-		[[noreturn]] void
-		run_child( std::string const &ir, std::size_t count,
-		           std::vector<std::string> const &library_dirs ) {
-			llvm::InitializeNativeTarget( );
-			llvm::InitializeNativeTargetAsmPrinter( );
-			auto context = std::make_unique<llvm::LLVMContext>( );
-			auto diagnostic = llvm::SMDiagnostic( );
-			auto module = llvm::parseIR(
-			  llvm::MemoryBufferRef( ir, "evaluation" ), diagnostic, *context );
-			if( not module ) {
-				fail( "its IR could not be read: " + diagnostic.getMessage( ).str( ) );
+		void init_jit_host_once( std::vector<std::string> const &library_dirs ) {
+			static bool initialized = false;
+			if( not initialized ) {
+				llvm::InitializeNativeTarget( );
+				llvm::InitializeNativeTargetAsmPrinter( );
+				initialized = true;
 			}
-			load_libraries( library_dirs );
-			// The code runs once, so it is compiled as quickly as can be
+			load_libraries_once( library_dirs );
+		}
+
+		/// Persistent child worker: initializes LLJIT once, then evaluates each
+		/// bitcode module in a fresh JITDylib so evaluations stay isolated while
+		/// avoiding per-evaluation fork() and LLJIT startup overhead
+		[[noreturn]] void run_worker( int sock_fd ) {
+			result_fd = sock_fd;
 			auto machine = llvm::orc::JITTargetMachineBuilder::detectHost( );
 			if( not machine ) {
 				fail( "LLVM's JIT could not start: " +
@@ -158,13 +199,13 @@ namespace daw::basically::compile {
 				fail( "LLVM's JIT could not start: " +
 				      llvm::toString( jit.takeError( ) ) );
 			}
-			auto &dylib = ( *jit )->getMainJITDylib( );
+			auto &main_dylib = ( *jit )->getMainJITDylib( );
 			auto const prefix = ( *jit )->getDataLayout( ).getGlobalPrefix( );
 			if( auto generator =
 			      llvm::orc::DynamicLibrarySearchGenerator::GetForCurrentProcess(
 			        prefix );
 			    generator ) {
-				dylib.addGenerator( std::move( *generator ) );
+				main_dylib.addGenerator( std::move( *generator ) );
 			}
 			auto symbols = llvm::orc::SymbolMap( );
 			auto add = [&]( char const *name, auto *function ) {
@@ -184,31 +225,123 @@ namespace daw::basically::compile {
 			add( "basically_ctfe_violation", &basically_ctfe_violation );
 			add( "basically_ctfe_violation_prefixed",
 			     &basically_ctfe_violation_prefixed );
-			if( auto error = dylib.define(
+			if( auto error = main_dylib.define(
 			      llvm::orc::absoluteSymbols( std::move( symbols ) ) ) ) {
 				fail( llvm::toString( std::move( error ) ) );
 			}
-			if( auto error = ( *jit )->addIRModule( llvm::orc::ThreadSafeModule(
-			      std::move( module ), std::move( context ) ) ) ) {
-				fail( "its IR could not be compiled: " +
-				      llvm::toString( std::move( error ) ) );
-			}
-			// Each value, as O, its length, and it
-			for( std::size_t n = 0; n < count; ++n ) {
-				auto entry =
-				  ( *jit )->lookup( std::format( "basically_ctfe_entry_{}", n ) );
-				if( not entry ) {
-					fail( llvm::toString( entry.takeError( ) ) );
+
+			auto bc_buf = std::string( );
+			for( std::uint64_t eval_id = 0;; ++eval_id ) {
+				std::uint64_t header[2] = { 0, 0 };
+				if( not read_exact( sock_fd, header, sizeof( header ) ) ) {
+					::_exit( 0 );
 				}
-				result.clear( );
-				entry->toPtr<void( )>( )( );
-				auto const size = static_cast<std::uint64_t>( result.size( ) );
-				write_all( "O" );
-				write_all( std::string_view( reinterpret_cast<char const *>( &size ),
-				                             sizeof( size ) ) );
-				write_all( result );
+				auto const count = static_cast<std::size_t>( header[0] );
+				auto const bc_size = static_cast<std::size_t>( header[1] );
+				bc_buf.resize( bc_size );
+				if( bc_size > 0 and
+				    not read_exact( sock_fd, bc_buf.data( ), bc_size ) ) {
+					::_exit( 0 );
+				}
+				auto context = std::make_unique<llvm::LLVMContext>( );
+				auto module = llvm::parseBitcodeFile(
+				  llvm::MemoryBufferRef( bc_buf, "evaluation" ), *context );
+				if( not module ) {
+					fail( "its IR could not be read: " +
+					      llvm::toString( module.takeError( ) ) );
+				}
+				auto dylib =
+				  ( *jit )->createJITDylib( std::format( "eval_{}", eval_id ) );
+				if( not dylib ) {
+					fail( "LLVM's JIT could not start: " +
+					      llvm::toString( dylib.takeError( ) ) );
+				}
+				dylib->addToLinkOrder( main_dylib );
+				if( auto error = ( *jit )->addIRModule(
+				      *dylib,
+				      llvm::orc::ThreadSafeModule( std::move( *module ),
+							                             std::move( context ) ) ) ) {
+					fail( "its IR could not be compiled: " +
+					      llvm::toString( std::move( error ) ) );
+				}
+				// Each value, as O, its length, and it
+				for( std::size_t n = 0; n < count; ++n ) {
+					auto entry = ( *jit )->lookup(
+					  *dylib, std::format( "basically_ctfe_entry_{}", n ) );
+					if( not entry ) {
+						fail( llvm::toString( entry.takeError( ) ) );
+					}
+					result.clear( );
+					entry->toPtr<void( )>( )( );
+					auto const size = static_cast<std::uint64_t>( result.size( ) );
+					auto frame = std::string( );
+					frame.reserve( 9 + result.size( ) );
+					frame.push_back( 'O' );
+					frame.append( reinterpret_cast<char const *>( &size ),
+					              sizeof( size ) );
+					frame.append( result );
+					write_all( frame );
+				}
+				if( auto error =
+				      ( *jit )->getExecutionSession( ).removeJITDylib( *dylib ) ) {
+					llvm::consumeError( std::move( error ) );
+				}
 			}
-			::_exit( 0 );
+		}
+
+		struct ctfe_worker {
+			pid_t pid = -1;
+			int sock = -1;
+
+			~ctfe_worker( ) {
+				stop( false );
+			}
+
+			int stop( bool force_kill ) {
+				int status = 0;
+				if( sock >= 0 ) {
+					::close( sock );
+					sock = -1;
+				}
+				if( pid > 0 ) {
+					if( force_kill ) {
+						::kill( pid, SIGKILL );
+					}
+					::waitpid( pid, &status, 0 );
+					pid = -1;
+				}
+				return status;
+			}
+
+			bool ensure_started( std::vector<std::string> const &library_dirs ) {
+				if( pid > 0 and sock >= 0 ) {
+					return true;
+				}
+				init_jit_host_once( library_dirs );
+				int sv[2];
+				if( ::socketpair( AF_UNIX, SOCK_STREAM, 0, sv ) != 0 ) {
+					return false;
+				}
+				auto const child = ::fork( );
+				if( child < 0 ) {
+					::close( sv[0] );
+					::close( sv[1] );
+					return false;
+				}
+				if( child == 0 ) {
+					::close( sv[0] );
+					run_worker( sv[1] );
+				}
+				::close( sv[1] );
+				pid = child;
+				sock = sv[0];
+				return true;
+			}
+		};
+
+		ctfe_worker &persistent_worker( ) {
+			static auto worker = ctfe_worker( );
+			return worker;
 		}
 	} // namespace
 
@@ -229,29 +362,41 @@ namespace daw::basically::compile {
 			options.evaluate.push_back( e );
 		}
 		options.stack_limit = 0;
-		// For this machine, where it runs
-		if( not target_layout(
-		      emit_options( ), options.triple, options.data_layout ) ) {
+		// For this machine, where it runs (cached once per process)
+		static auto const host_layout = [&] {
+			auto triple = std::string( );
+			auto layout = std::string( );
+			bool const ok = target_layout( emit_options( ), triple, layout );
+			return std::tuple{ ok, std::move( triple ), std::move( layout ) };
+		}( );
+		if( not std::get<0>( host_layout ) ) {
 			return failed(
 			  "the compiler's own machine is not one LLVM can compile for" );
 		}
-		auto const ir = compile( prog, options );
-		int fds[2];
-		if( ::pipe( fds ) != 0 ) {
-			return failed( "a pipe could not be made" );
+		options.triple = std::get<1>( host_layout );
+		options.data_layout = std::get<2>( host_layout );
+		auto mod = compile_module( prog, options );
+		if( prog.unanalysed ) {
+			return { };
 		}
-		auto const child = ::fork( );
-		if( child < 0 ) {
-			::close( fds[0] );
-			::close( fds[1] );
+		auto bc = llvm::SmallVector<char, 0>( );
+		{
+			auto os = llvm::raw_svector_ostream( bc );
+			llvm::WriteBitcodeToFile( *mod.module, os );
+		}
+		auto &worker = persistent_worker( );
+		if( not worker.ensure_started( library_dirs ) ) {
 			return failed( "a process could not be started" );
 		}
-		if( child == 0 ) {
-			::close( fds[0] );
-			result_fd = fds[1];
-			run_child( ir, expressions.size( ), library_dirs );
+		std::uint64_t const header[2] = {
+		  static_cast<std::uint64_t>( expressions.size( ) ),
+		  static_cast<std::uint64_t>( bc.size( ) ) };
+		if( not send_all( worker.sock, header, sizeof( header ) ) or
+		    ( not bc.empty( ) and
+		      not send_all( worker.sock, bc.data( ), bc.size( ) ) ) ) {
+			(void)worker.stop( true );
+			return failed( "could not send evaluation to worker" );
 		}
-		::close( fds[1] );
 		// The values as they come, each with limit to finish
 		auto results = std::vector<check::evaluation>( );
 		auto output = std::string( );
@@ -270,34 +415,31 @@ namespace daw::basically::compile {
 				deadline = std::chrono::steady_clock::now( ) + limit;
 			}
 		};
-		while( true ) {
+		while( results.size( ) < expressions.size( ) ) {
 			auto const left = std::chrono::duration_cast<std::chrono::milliseconds>(
 			  deadline - std::chrono::steady_clock::now( ) );
 			if( left.count( ) <= 0 ) {
 				timed_out = true;
 				break;
 			}
-			auto p = pollfd{ fds[0], POLLIN, 0 };
+			auto p = pollfd{ worker.sock, POLLIN, 0 };
 			if( ::poll( &p, 1, static_cast<int>( left.count( ) ) ) <= 0 ) {
 				continue;
 			}
 			char buffer[4096];
-			auto const n = ::read( fds[0], buffer, sizeof( buffer ) );
+			auto const n = ::read( worker.sock, buffer, sizeof( buffer ) );
 			if( n <= 0 ) {
 				break;
 			}
 			output.append( buffer, static_cast<std::size_t>( n ) );
 			take_values( );
 		}
-		::close( fds[0] );
-		if( timed_out ) {
-			::kill( child, SIGKILL );
-		}
-		int status = 0;
-		::waitpid( child, &status, 0 );
 		if( results.size( ) == expressions.size( ) ) {
 			return results;
 		}
+		// An error, crash, or timeout ends the worker so the next evaluation
+		// starts cleanly
+		int const status = worker.stop( timed_out );
 		// Why the next did not finish
 		auto why = check::evaluation{ };
 		if( timed_out ) {

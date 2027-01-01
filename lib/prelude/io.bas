@@ -35,7 +35,8 @@ namespace std
 			next
 			text.append( "}" )
 			return text
-		elseif std.refl.is_valid( value.size( ) ) and std.refl.is_valid( value[0] ) then
+		elseif std.refl.is_valid( value.size( ) ) and std.refl.is_valid( value[0] ) and std.refl.is_valid( value[value.size( )] ) then
+			' An index that is not a constant, as a std.Tuple's has to be
 			' A container: a CLASS with size( ) and OPERATOR []
 			var text = "{"
 			for n = 0 to value.size( )
@@ -436,52 +437,78 @@ namespace std
 		return result
 	endfunction
 
+	private function __BytesContain( readonly bytes as View( of Byte[] ), target as UInt8 ) as Boolean
+		for n = 0 to bytes.size( )
+			if ( bytes[n] as UInt8 ) = target then
+				return true
+			endif
+		next
+		return false
+	endfunction
+
 	' What is wrong with a pattern of % and a letter each, as for C's strftime, or
 	' "".  letters are those that can be used, or "*" for any that a time has.
 	' One that is read can have a width, such as %5Y
 	function __PatternProblem( readonly pattern as String, readonly letters as String, reading as Boolean ) as String
-		var units = pattern.code_units( )
-		var shown = letters.code_units( )
-		var known = "aAbBcCdDeFgGhHIjmMnpqQrRStTuUVwWxXyYzZ%".code_units( )
+		var units = std.as_bytes( pattern )
+		var shown = std.as_bytes( letters )
+		var all_letters = letters = "*"
+		var known_text = "aAbBcCdDeFgGhHIjmMnpqQrRStTuUVwWxXyYzZ%"
 		if reading then
-			known = "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ%".code_units( )
+			known_text = "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ%"
 		endif
+		var known = std.as_bytes( known_text )
 		var at = 0
 		while at < units.size( )
-			if units[at] <> 37 as Char8 then
+			if ( units[at] as UInt8 ) <> 37u8 then
 				at = at + 1
 				continue
 			endif
 			var start = at
 			at = at + 1
 			if reading then
-				if std.__FormatNumber( units, at ) = 0 then
+				var width = -1
+				while at < units.size( ) and ( units[at] as UInt8 ) >= 48u8 and ( units[at] as UInt8 ) <= 57u8
+					if width < 0 then
+						width = 0
+					endif
+					width = width * 10 + ( ( units[at] as UInt8 ) - 48u8 ) as Int64
+					at = at + 1
+				wend
+				if width = 0 then
 					return "a width of 0 leaves nothing to read"
 				endif
 			endif
-			var modifier = std.__CharAt( units, at ) as UInt8 as Int64
+			var modifier = 0
+			if at < units.size( ) then
+				modifier = units[at] as UInt8 as Int64
+			endif
 			if modifier = 69 or modifier = 79 then
 				at = at + 1
 			endif
 			if at >= units.size( ) then
 				return "a % is followed by a letter, and %% is a %"
 			endif
-			var letter = units[at]
+			var letter = units[at] as UInt8
 			at = at + 1
-			var allowed = known.contains( letter )
+			var allowed = false
 			if modifier = 79 then
-				allowed = "dDeHImMSuUVwWyz".code_units( ).contains( letter )
+				var mod_o = "dDeHImMSuUVwWyz"
+				allowed = std.__BytesContain( std.as_bytes( mod_o ), letter )
 			elseif modifier = 69 then
-				allowed = "cCxXyYz".code_units( ).contains( letter )
+				var mod_e = "cCxXyYz"
+				allowed = std.__BytesContain( std.as_bytes( mod_e ), letter )
+			else
+				allowed = std.__BytesContain( known, letter )
 			endif
-			var shows = letters = "*" or shown.contains( letter ) or letter = 110 as Char8 or letter = 116 as Char8 or letter = 37 as Char8
+			var shows = all_letters or letter = 110u8 or letter = 116u8 or letter = 37u8 or std.__BytesContain( shown, letter )
 			if allowed and shows then
 				continue
 			endif
-			if letter as UInt8 >= 128 then
+			if letter >= 128u8 then
 				return "a % is followed by a letter, and %% is a %"
 			endif
-			var part = String( units.slice( start, at - start ) )
+			var part = String( pattern.code_units( ).slice( start, at - start ) )
 			if not allowed then
 				return part + " is not one of the letters of a pattern"
 			endif

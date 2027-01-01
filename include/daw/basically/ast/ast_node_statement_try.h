@@ -23,6 +23,10 @@
 namespace daw::basically::ast {
 	/// CATCH{( variable {AS Type} )}.  No type, or AS Any, catches anything
 	struct ASTNodeCatch : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Catch;
+		}
+
 		std::string variable{ };
 		ASTNodeExpressionTypeNamePtr type{ };
 		ASTNodeBlockPtr body{ };
@@ -33,7 +37,8 @@ namespace daw::basically::ast {
 		/// anything.  Set by the checking pass
 		ASTNodeExpressionTypeName const *variable_type = nullptr;
 
-		explicit ASTNodeCatch( ) = default;
+		explicit ASTNodeCatch( )
+		  : ASTNode( NodeKind::Catch ) {}
 
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
 			if( collecting_names ) {
@@ -58,12 +63,17 @@ namespace daw::basically::ast {
 
 	/// TRY ... CATCH ... FINALLY ... ENDTRY
 	struct ASTNodeStatementTry : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementTry;
+		}
+
 		ASTNodeBlockPtr body;
 		daw::vector<ASTNodeCatchPtr> catches{ };
 		ASTNodeBlockPtr finally_body{ };
 
 		explicit constexpr ASTNodeStatementTry( ASTNodeBlockPtr try_body )
-		  : body( std::move( try_body ) ) {}
+		  : ASTNode( NodeKind::StatementTry )
+		  , body( std::move( try_body ) ) {}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
@@ -89,13 +99,18 @@ namespace daw::basically::ast {
 
 	/// THROW value, or THROW alone inside a CATCH to rethrow
 	struct ASTNodeStatementThrow : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementThrow;
+		}
+
 		ASTNodeExpressionPtr value{ };
 		/// For THROW without a value, the CATCH whose error it throws again.  Set
 		/// by the checking pass
 		ASTNodeCatch const *rethrows = nullptr;
 
 		explicit constexpr ASTNodeStatementThrow( ASTNodeExpressionPtr expr )
-		  : value( std::move( expr ) ) {}
+		  : ASTNode( NodeKind::StatementThrow )
+		  , value( std::move( expr ) ) {}
 
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;

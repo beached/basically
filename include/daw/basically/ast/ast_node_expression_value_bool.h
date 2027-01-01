@@ -14,6 +14,10 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueBoolean : ASTNodeExpressionValue {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueBoolean;
+		}
+
 		bool value;
 
 		[[nodiscard]] constexpr ValueType value_type( ) const noexcept override {
@@ -21,11 +25,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueBoolean( bool v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValue( NodeKind::ValueBoolean )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueBoolean(
 		  bool v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValue( constant )
+		  : ASTNodeExpressionValue( NodeKind::ValueBoolean, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

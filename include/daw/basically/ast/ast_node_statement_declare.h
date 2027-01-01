@@ -23,6 +23,10 @@ namespace daw::basically::ast {
 	/// A parameter of a DECLAREd function:
 	/// ident AS Type {MUTABLE} {BYVALUE} {LENGTH ident} {CAPACITY ident}
 	struct ASTNodeDeclareParam : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::DeclareParam;
+		}
+
 		std::string name;
 		ASTNodeExpressionTypeNamePtr type{ };
 		bool is_mutable = false;
@@ -40,7 +44,8 @@ namespace daw::basically::ast {
 		daw::unique_ptr<ASTNode> callback{ };
 
 		explicit constexpr ASTNodeDeclareParam( daw::string_view param_name )
-		  : name( param_name ) {}
+		  : ASTNode( NodeKind::DeclareParam )
+		  , name( param_name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
@@ -60,6 +65,10 @@ namespace daw::basically::ast {
 	/// {LENGTH param} {FREE function}} DECLARE FUNCTION name INTRINSIC
 	/// "intrinsic" ( params ) {AS Type}
 	struct ASTNodeStatementDeclare : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementDeclare;
+		}
+
 		std::string name;
 		DeclareSource source;
 		/// The library for LIB, the intrinsic's name for INTRINSIC
@@ -78,7 +87,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeStatementDeclare( daw::string_view func_name,
 		                                            DeclareSource src,
 		                                            daw::string_view src_name )
-		  : name( func_name )
+		  : ASTNode( NodeKind::StatementDeclare )
+		  , name( func_name )
 		  , source( src )
 		  , source_name( src_name ) {}
 

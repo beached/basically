@@ -18,6 +18,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 namespace daw::basically::check {
 	using TypePtr = ast::ASTNodeExpressionTypeName const *;
@@ -161,29 +162,43 @@ namespace daw::basically::check {
 	/// Information about an interned type
 	[[nodiscard]] inline type_info get_type_info( TypePtr t ) {
 		daw_fail_if( not t, "Unexpected null type" );
+		if( t->cached_info_valid ) {
+			return { static_cast<TypeKind>( t->cached_info_kind ),
+			         t->cached_info_bits,
+			         t->cached_info_lanes,
+			         static_cast<TypeKind>( t->cached_info_element ) };
+		}
+		auto store = [&]( type_info info ) {
+			t->cached_info_kind = static_cast<std::uint8_t>( info.kind );
+			t->cached_info_bits = static_cast<std::uint16_t>( info.bits );
+			t->cached_info_lanes = static_cast<std::uint16_t>( info.lanes );
+			t->cached_info_element = static_cast<std::uint8_t>( info.element );
+			t->cached_info_valid = 1;
+			return info;
+		};
 		if( not t->extents.empty( ) ) {
-			return { TypeKind::FixedArray, 0 };
+			return store( { TypeKind::FixedArray, 0 } );
 		}
 		if( t->rank > 0 ) {
-			return { TypeKind::Array, 0 };
+			return store( { TypeKind::Array, 0 } );
 		}
 		if( t->class_decl ) {
-			return { TypeKind::Class, 0 };
+			return store( { TypeKind::Class, 0 } );
 		}
 		if( t->enum_decl ) {
 			auto held = type_info{ TypeKind::SignedInteger, 0 };
 			daw_fail_if( not builtin_type_info( t->enum_decl->underlying, held ),
 			             "Unknown type " + t->enum_decl->underlying );
-			return { TypeKind::Enum, held.bits, 0, held.kind };
+			return store( { TypeKind::Enum, held.bits, 0, held.kind } );
 		}
 		if( t->is_signature ) {
 			// What std.Function is given, which no value has
-			return { TypeKind::Boolean, 1 };
+			return store( { TypeKind::Boolean, 1 } );
 		}
 		auto result = type_info{ TypeKind::Boolean, 0 };
 		daw_fail_if( not builtin_type_info( t->identifier, result ),
 		             "Unknown type " + t->identifier );
-		return result;
+		return store( result );
 	}
 
 	[[nodiscard]] inline bool is_vector( TypePtr t ) {
@@ -444,7 +459,72 @@ namespace daw::basically::check {
 	/// Owns one type node for each distinct type, so that types can be compared
 	/// by address
 	struct type_registry {
+		struct key_type {
+			std::string_view name;
+			unsigned rank;
+			bool operator==( key_type const & ) const = default;
+		};
+		struct key_hash {
+			std::size_t operator( )( key_type const &k ) const noexcept {
+				auto h = std::hash<std::string_view>{ }( k.name );
+				h ^= static_cast<std::size_t>( k.rank ) + 0x9e3779b97f4a7c15ULL +
+				     ( h << 6U ) + ( h >> 2U );
+				return h;
+			}
+		};
+		struct sv_hash {
+			using is_transparent = void;
+			std::size_t operator( )( std::string_view s ) const noexcept {
+				return std::hash<std::string_view>{ }( s );
+			}
+		};
+		struct sv_eq {
+			using is_transparent = void;
+			bool operator( )( std::string_view a,
+			                  std::string_view b ) const noexcept {
+				return a == b;
+			}
+		};
+
 		daw::vector<ast::ASTNodeExpressionTypeNamePtr> types{ };
+		/// (identifier, rank) -> TypePtr for non-fixed-array types
+		std::unordered_map<key_type, TypePtr, key_hash> by_name_rank{ };
+		/// display_name() -> TypePtr for array and fixed-array types
+		std::unordered_map<std::string, TypePtr, sv_hash, sv_eq> by_array_name{ };
+
+		void index_node( ast::ASTNodeExpressionTypeName const *t ) {
+			if( t->extents.empty( ) ) {
+				by_name_rank.try_emplace(
+				  key_type{ std::string_view( t->identifier ), t->rank }, t );
+			}
+			if( t->rank > 0 or not t->extents.empty( ) ) {
+				by_array_name.try_emplace( t->display_name( ), t );
+			}
+		}
+
+		TypePtr add( ast::ASTNodeExpressionTypeNamePtr node ) {
+			types.push_back( std::move( node ) );
+			auto *ptr = types.back( ).get( );
+			index_node( ptr );
+			return ptr;
+		}
+
+		template<typename Dropped>
+		void drop_by_identifier( std::string_view name, Dropped &dropped ) {
+			auto kept = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
+			kept.reserve( types.size( ) );
+			by_name_rank.clear( );
+			by_array_name.clear( );
+			for( auto &x : types ) {
+				if( x->identifier == name ) {
+					dropped.push_back( std::move( x ) );
+				} else {
+					index_node( x.get( ) );
+					kept.push_back( std::move( x ) );
+				}
+			}
+			types = std::move( kept );
+		}
 
 		/// The type an array of arrays has as its identifier, such as Int32[] or
 		/// Int32[const 3], when it has been interned, or null
@@ -452,11 +532,10 @@ namespace daw::basically::check {
 			if( name.empty( ) or name.back( ) != ']' ) {
 				return nullptr;
 			}
-			for( auto const &t : types ) {
-				if( ( t->rank > 0 or not t->extents.empty( ) ) and
-				    name == t->display_name( ) ) {
-					return t.get( );
-				}
+			auto const sv = std::string_view( name.data( ), name.size( ) );
+			if( auto const it = by_array_name.find( sv );
+			    it != by_array_name.end( ) ) {
+				return it->second;
 			}
 			impl::do_error( "Unknown type " + static_cast<std::string>( name ) );
 		}
@@ -466,19 +545,20 @@ namespace daw::basically::check {
 			if( auto const array = rank == 0 ? find_array( name ) : nullptr; array ) {
 				return array;
 			}
+			TypePtr elem = nullptr;
 			if( rank > 0 ) {
 				// The element type is interned too, so element_of can find it
-				(void)get( name, 0 );
+				elem = get( name, 0 );
 			}
-			for( auto const &t : types ) {
-				if( t->identifier == name and t->rank == rank and
-				    t->extents.empty( ) ) {
-					return t.get( );
-				}
+			auto const sv = std::string_view( name.data( ), name.size( ) );
+			if( auto const it = by_name_rank.find( key_type{ sv, rank } );
+			    it != by_name_rank.end( ) ) {
+				return it->second;
 			}
-			types.push_back(
-			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank ) );
-			return types.back( ).get( );
+			auto node =
+			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name, rank );
+			node->cached_element_type = elem;
+			return add( std::move( node ) );
 		}
 
 		/// A type that has been interned
@@ -487,11 +567,10 @@ namespace daw::basically::check {
 			if( auto const array = rank == 0 ? find_array( name ) : nullptr; array ) {
 				return array;
 			}
-			for( auto const &t : types ) {
-				if( t->identifier == name and t->rank == rank and
-				    t->extents.empty( ) ) {
-					return t.get( );
-				}
+			auto const sv = std::string_view( name.data( ), name.size( ) );
+			if( auto const it = by_name_rank.find( key_type{ sv, rank } );
+			    it != by_name_rank.end( ) ) {
+				return it->second;
 			}
 			impl::do_error( "Unknown type " + static_cast<std::string>( name ) );
 		}
@@ -501,16 +580,26 @@ namespace daw::basically::check {
 		[[nodiscard]] TypePtr
 		get_fixed( daw::string_view name,
 		           std::vector<std::int64_t> const &extents ) {
-			for( auto const &t : types ) {
-				if( t->identifier == name and t->extents == extents ) {
-					return t.get( );
+			auto key = std::string( name.data( ), name.size( ) );
+			key += "[const ";
+			for( std::size_t n = 0; n < extents.size( ); ++n ) {
+				if( n > 0 ) {
+					key += ", ";
 				}
+				key += std::to_string( extents[n] );
+			}
+			key += ']';
+			if( auto const it = by_array_name.find( key );
+			    it != by_array_name.end( ) ) {
+				return it->second;
 			}
 			auto result =
 			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name, 0U );
 			result->extents = extents;
+			auto *ptr = result.get( );
 			types.push_back( std::move( result ) );
-			return types.back( ).get( );
+			by_array_name.try_emplace( std::move( key ), ptr );
+			return ptr;
 		}
 
 		/// Type[] for any type
@@ -545,24 +634,27 @@ namespace daw::basically::check {
 		[[nodiscard]] TypePtr element_of( TypePtr array ) const {
 			daw_fail_if( array->rank == 0 and array->extents.empty( ),
 			             "Expected an array type" );
-			return find( array->identifier );
+			if( array->cached_element_type ) {
+				return array->cached_element_type;
+			}
+			auto const elem = find( array->identifier );
+			array->cached_element_type = elem;
+			return elem;
 		}
 
 		/// Interns the type of a class
 		[[nodiscard]] TypePtr get_class( ast::ASTNodeStatementClass const &decl,
 		                                 daw::string_view name ) {
-			types.push_back(
-			  daw::make_unique<ast::ASTNodeExpressionTypeName>( name ) );
-			types.back( )->class_decl = &decl;
-			return types.back( ).get( );
+			auto node = daw::make_unique<ast::ASTNodeExpressionTypeName>( name );
+			node->class_decl = &decl;
+			return add( std::move( node ) );
 		}
 
 		/// Interns the type of an ENUM
 		[[nodiscard]] TypePtr get_enum( ast::ASTNodeStatementEnum const &decl ) {
-			types.push_back(
-			  daw::make_unique<ast::ASTNodeExpressionTypeName>( decl.name ) );
-			types.back( )->enum_decl = &decl;
-			return types.back( ).get( );
+			auto node = daw::make_unique<ast::ASTNodeExpressionTypeName>( decl.name );
+			node->enum_decl = &decl;
+			return add( std::move( node ) );
 		}
 	};
 } // namespace daw::basically::check

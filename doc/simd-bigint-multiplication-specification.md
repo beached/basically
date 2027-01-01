@@ -544,7 +544,7 @@ Run every test against every tier the machine supports, by forcing the tier. Com
 
 `verify_spec_v4.py` checks the arithmetic claims in this document using exact integers. It is not in the repository.
 
-**What is tested now:** `tests/programs/bigint_multiply.bas`; random and all-ones operands compared with Python, compiled for Tier 2, Tier 1 and Tier 0; squares compared with general products for 1 to 299 limbs; AddressSanitizer, which does not look inside the assembly.  Guard regions and the normalization cases above have not been written as tests.
+**What is tested now:** `tests/programs/std/bigint/bigint_multiply.bas`; random and all-ones operands compared with Python, compiled for Tier 2, Tier 1 and Tier 0; squares compared with general products for 1 to 299 limbs; AddressSanitizer, which does not look inside the assembly. Guard regions and the normalization cases above have not been written as tests.
 
 ### 11.2 Benchmarks
 

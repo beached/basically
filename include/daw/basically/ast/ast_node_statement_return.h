@@ -15,6 +15,10 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementReturn : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementReturn;
+		}
+
 		ASTNodeExpressionPtr expression;
 		/// Set by the checking pass for RETURN Call( ) when the call gives no
 		/// value, in a function that gives none: the call runs, then the
@@ -26,7 +30,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementReturn(
 		  ASTNodeExpressionPtr return_result, bool tail_return = false )
-		  : expression( std::move( return_result ) )
+		  : ASTNode( NodeKind::StatementReturn )
+		  , expression( std::move( return_result ) )
 		  , is_tail_return( tail_return ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

@@ -25,6 +25,10 @@ namespace daw::basically::ast {
 	struct ASTNodeStatementFunctionUser;
 
 	struct ASTNodeExpressionFunctionCall : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::FunctionCall;
+		}
+
 		std::string identifier;
 		daw::vector<ASTNodeExpressionPtr> params{ };
 		/// The arguments that are types, once checked
@@ -72,12 +76,14 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionFunctionCall(
 		  daw::string_view func_name )
-		  : identifier( func_name ) {}
+		  : ASTNodeExpression( NodeKind::FunctionCall )
+		  , identifier( func_name ) {}
 
 		explicit constexpr ASTNodeExpressionFunctionCall(
 		  daw::string_view func_name,
 		  daw::vector<ASTNodeExpressionPtr> func_params )
-		  : identifier( func_name )
+		  : ASTNodeExpression( NodeKind::FunctionCall )
+		  , identifier( func_name )
 		  , params( std::move( func_params ) ) {}
 
 		constexpr void add_param( ASTNodeExpressionPtr param ) {

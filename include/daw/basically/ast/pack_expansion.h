@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <daw/daw_unique_ptr.h>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ namespace daw::basically::ast {
 		unsigned rank = 0;
 		/// For a fixed array member, the size of each dimension
 		std::vector<std::int64_t> extents{ };
+		/// The interned type itself, as its name can mean something else where
+		/// the copy is made
+		ASTNodeExpressionTypeName const *known_type = nullptr;
 		/// For an enumerator, the enum's name and index
 		std::string enum_name{ };
 		std::size_t enum_index = 0;
@@ -55,6 +59,9 @@ namespace daw::basically::ast {
 		bool is_mutable = false;
 		bool is_readonly = false;
 		bool has_default = false;
+		/// For an item from std.refl.block_items, what it is: a member line is
+		/// variables, a function is functions.  It replaces the loop's kind
+		std::optional<member_loop_kind> item_kind{ };
 		/// Underlying declaration for annotation queries
 		annotation_target target{ };
 	};

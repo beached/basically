@@ -907,6 +907,189 @@ function __ZoneProblem( status as Int32, readonly name as String )
 	endif
 endfunction
 
+' ----------------------------------------------------------------------------
+' RFC 9557: a date and time with its offset, and then the zone in brackets
+' ----------------------------------------------------------------------------
+
+' Whether text starts as RFC 3339 has a date and time, with an offset:
+' 2024-02-29T13:14:15+01:00, or with decimals, or Z
+function __IsRfc3339( readonly units ) as Boolean
+	var shape_text = "0000-00-00T00:00:00"
+	var shape = std.as_bytes( shape_text )
+	if units.size( ) <= shape.size( ) then
+		return false
+	endif
+	for n = 0 to shape.size( )
+		var unit = __UnitOf( units, n )
+		var expected = shape[n] as UInt8 as Int64
+		if expected = 48 then
+			if not __IsDigit( unit ) then
+				return false
+			endif
+		elseif unit <> expected then
+			return false
+		endif
+	next
+	var at = shape.size( )
+	if __UnitOf( units, at ) = 46 then
+		at = at + 1
+		if not __IsDigit( __UnitOf( units, at ) ) then
+			return false
+		endif
+		while __IsDigit( __UnitOf( units, at ) )
+			at = at + 1
+		wend
+	endif
+	var sign = __UnitOf( units, at )
+	if sign = 90 then
+		return at + 1 = units.size( )
+	endif
+	if ( sign <> 43 and sign <> 45 ) or at + 6 <> units.size( ) then
+		return false
+	endif
+	return __IsDigit( __UnitOf( units, at + 1 ) ) and __IsDigit( __UnitOf( units, at + 2 ) ) and __UnitOf( units, at + 3 ) = 58 and __IsDigit( __UnitOf( units, at + 4 ) ) and __IsDigit( __UnitOf( units, at + 5 ) )
+endfunction
+
+' A zone's name is parts with / between them.  . and .. are not parts, so a name
+' cannot lead anywhere else in the zone files
+function __IsZoneName( readonly units as View( of Byte[] ) ) as Boolean
+	var length = 0
+	var dots = 0
+	for n = 0 to units.size( ) + 1
+		var unit = 47
+		if n < units.size( ) then
+			unit = __UnitOf( units, n )
+		endif
+		if unit = 47 then
+			if length = 0 or ( length = dots and length <= 2 ) then
+				return false
+			endif
+			length = 0
+			dots = 0
+		else
+			var letter = ( unit >= 65 and unit <= 90 ) or ( unit >= 97 and unit <= 122 )
+			var first = letter or unit = 46 or unit = 95
+			if not first and ( length = 0 or not ( __IsDigit( unit ) or unit = 45 or unit = 43 ) ) then
+				return false
+			endif
+			if unit = 46 then
+				dots = dots + 1
+			endif
+			length = length + 1
+		endif
+	next
+	return true
+endfunction
+
+' A tag's key: lower case letters and _, and after the first, digits and - too
+function __IsTagKey( readonly units as View( of Byte[] ) ) as Boolean
+	for n = 0 to units.size( )
+		var unit = __UnitOf( units, n )
+		var first = ( unit >= 97 and unit <= 122 ) or unit = 95
+		if not first and ( n = 0 or not ( __IsDigit( unit ) or unit = 45 ) ) then
+			return false
+		endif
+	next
+	return not units.is_empty( )
+endfunction
+
+' A tag's value: letters and digits, in parts with - between them
+function __IsTagValue( readonly units as View( of Byte[] ) ) as Boolean
+	var length = 0
+	for n = 0 to units.size( )
+		var unit = __UnitOf( units, n )
+		if unit = 45 then
+			if length = 0 then
+				return false
+			endif
+			length = 0
+		else
+			var letter = ( unit >= 65 and unit <= 90 ) or ( unit >= 97 and unit <= 122 )
+			if not letter and not __IsDigit( unit ) then
+				return false
+			endif
+			length = length + 1
+		endif
+	next
+	return length > 0
+endfunction
+
+' A String of bytes that have been checked to be ASCII
+function __AsciiText( readonly bytes as View( of Byte[] ) ) as String
+	var text = Byte[0]
+	for n = 0 to bytes.size( )
+		text.append( bytes[n] )
+	next
+	return String( text, std.optimization.promise_valid_data )
+endfunction
+
+' The zone that the suffix names, or "" when it is not one that can be used.
+' Tags that are not understood are passed over, unless ! says that they cannot
+' be.  u-ca, the calendar, is understood when it is this one
+function __ReadSuffix( readonly units as View( of Byte[] ), at as Int64 ) as String
+	var zone = ""
+	var calendar = ""
+	var calendar_critical = false
+	var calendars_differ = false
+	var is_first = true
+	while at < units.size( )
+		if __UnitOf( units, at ) <> 91 then
+			return ""
+		endif
+		at = at + 1
+		var critical = __UnitOf( units, at ) = 33
+		if critical then
+			at = at + 1
+		endif
+		var finish = at
+		var equals = -1
+		while finish < units.size( ) and __UnitOf( units, finish ) <> 93
+			if equals < 0 and __UnitOf( units, finish ) = 61 then
+				equals = finish
+			endif
+			finish = finish + 1
+		wend
+		if finish = units.size( ) then
+			return ""
+		endif
+		if equals < 0 then
+			' Only the first can be the zone
+			var name = units.view( at, finish - at )
+			if not is_first or not __IsZoneName( name ) then
+				return ""
+			endif
+			zone = __AsciiText( name )
+		else
+			var key = units.view( at, equals - at )
+			var value = units.view( equals + 1, finish - equals - 1 )
+			' A key that starts with _ is for experiments, which this is not in
+			if not __IsTagKey( key ) or not __IsTagValue( value ) or __UnitOf( key, 0 ) = 95 then
+				return ""
+			endif
+			var text = __AsciiText( value )
+			if __AsciiText( key ) = "u-ca" then
+				if calendar = "" then
+					calendar = text
+				elseif calendar <> text then
+					calendars_differ = true
+				endif
+				calendar_critical = calendar_critical or critical
+				if critical and text <> "iso8601" and text <> "gregory" then
+					return ""
+				endif
+			elseif critical then
+				return ""
+			endif
+		endif
+		is_first = false
+		at = finish + 1
+	wend
+	if calendar_critical and calendars_differ then
+		return ""
+	endif
+	return zone
+endfunction
+
 namespace std.time_zone
 	' Which time to use for a local time that happens twice, as when clocks go
 	' back
@@ -1202,6 +1385,78 @@ namespace std.time_zone
 	function zoned_time( of Zone, D )( readonly zone as Zone, readonly time as std.time.BasicTimePoint( of std.time.LocalClock, D ), choose as std.time_zone.Choose ) as std.time_zone.BasicZonedTime( of std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) ), Zone )
 		alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
 		return std.time_zone.BasicZonedTime( of Result, Zone )( zone, std.time_zone.to_sys( zone, time, choose ) )
+	endfunction
+
+	' As RFC 9557 has it, such as 2024-02-29T13:14:15+01:00[Europe/Paris].
+	' Offsets have no seconds there, which some old ones had.  The offset is then
+	' the nearest minute, and the local time is the one that goes with it, so the
+	' time is not changed.  Throws an ErrorType for a year before 0 or after 9999
+	unsafe function format_rfc9557( of D, Zone )( readonly value as std.time_zone.BasicZonedTime( of D, Zone ) ) as String
+		var offset = value.info( ).offset.count( )
+		var minutes = ( std.math.abs( offset ) + 30 ) / 60
+		var sign = "+"
+		if offset < 0 and minutes <> 0 then
+			sign = "-"
+		endif
+		var rounded = minutes * 60
+		if sign = "-" then
+			rounded = -rounded
+		endif
+		alias Result = std.refl.typeof( std.refl.value( D ) + std.refl.value( std.time.Seconds ) )
+		var local = std.time.BasicTimePoint( of std.time.LocalClock, Result )( value.sys_time( ).time_since_epoch( ) + std.time.Seconds( rounded ) )
+		var text = local.format( "%FT%T" )
+		var units = text.code_units( )
+		if not __IsDigit( __UnitOf( units, 0 ) ) or __UnitOf( units, 4 ) <> 45 then
+			throw std.ErrorType( "RFC 9557 has years from 0 to 9999 only" )
+		endif
+		return text + sign + __Digits( minutes / 60, 2 ) + ":" + __Digits( minutes % 60, 2 ) + "[" + value.zone( ).name( ) + "]"
+	endfunction
+
+	' Reads all of the text as RFC 9557 has it into value, which is only changed
+	' when the result is ok( ).  The zone is the one in brackets, which there has
+	' to be.  The offset has to be the one that the zone has at that time, to the
+	' minute, or be Z or -00:00, which say the time in UTC and nothing of where it
+	' was.  offset( ) and zone( ) of the result are what the text says
+	unsafe function parse_rfc9557( of D )( readonly text as String, value as std.time_zone.BasicZonedTime( of D, std.time_zone.TimeZone ) mutable ) as std.time.ParseResult
+		return std.time_zone.parse_rfc9557( std.as_bytes( text ), value )
+	endfunction
+
+	' The same of the bytes of the text
+	unsafe function parse_rfc9557( of D )( readonly bytes as View( of Byte[] ), value as std.time_zone.BasicZonedTime( of D, std.time_zone.TimeZone ) mutable ) as std.time.ParseResult
+		var suffix = 0
+		while suffix < bytes.size( ) and ( bytes[suffix] as UInt8 ) <> 91u8
+			suffix = suffix + 1
+		wend
+		var head = bytes.view( 0, suffix )
+		if not __IsRfc3339( head ) then
+			return std.time.ParseResult( )
+		endif
+		var name = __ReadSuffix( bytes, suffix )
+		if name = "" then
+			return std.time.ParseResult( )
+		endif
+		var time as std.time.BasicTimePoint( of std.time.SystemClock, D )
+		var parsed = std.time.parse_iso8601( head, time )
+		if not parsed.ok( ) then
+			return std.time.ParseResult( )
+		endif
+		var zone as std.time_zone.TimeZone
+		try
+			zone = std.time_zone.locate_zone( name )
+		catch( e as std.ErrorType )
+			_ = e
+			return std.time.ParseResult( )
+		endtry
+		var hlen = head.size( )
+		var unknown_place = ( head[hlen - 1] as UInt8 ) = 90u8 or ( hlen >= 6 and ( head[hlen - 6] as UInt8 ) = 45u8 and ( head[hlen - 5] as UInt8 ) = 48u8 and ( head[hlen - 4] as UInt8 ) = 48u8 and ( head[hlen - 3] as UInt8 ) = 58u8 and ( head[hlen - 2] as UInt8 ) = 48u8 and ( head[hlen - 1] as UInt8 ) = 48u8 )
+		if not unknown_place then
+			var actual = zone.info( time.floor( std.time.Seconds ) ).offset.count( )
+			if std.math.abs( actual - parsed.offset( ).count( ) * 60 ) >= 60 then
+				return std.time.ParseResult( )
+			endif
+		endif
+		value = std.time_zone.BasicZonedTime( of D, std.time_zone.TimeZone )( zone, time )
+		return std.time.ParseResult( true, bytes.size( ), parsed.offset( ).count( ), name )
 	endfunction
 endnamespace
 

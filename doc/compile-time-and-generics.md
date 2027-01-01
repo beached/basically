@@ -67,7 +67,7 @@ function Main( args as String[] ) as Int32
 endfunction
 ```
 * `const` parameters must have a type, and cannot be `mutable` or a pack.  Member functions, constructors and `operator ()` can have them too.  Other operators always use the shared version
-* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `TRUE` when it can: it uses no variables, and does nothing that cannot be done while compiling.  A precondition violation or `std.compile_error` in it is still a compile error
+* `std.refl.evaluate( expression )` works out an expression's value while compiling, where it is used; it is an error when it cannot be.  `std.refl.can_evaluate( expression )` is `true` when it can: it uses no variables, and does nothing that cannot be done while compiling. A precondition violation or `std.compile_error` in it is still a compile error
 * This is how `std.format`, `std.io.print` and `std.io.println`, and a `File`'s `print` and `println`, check a constant format: the prelude parses it while compiling, checks it against the arguments' types, and the program uses the parsed format without parsing it again
 
 ### When
@@ -96,7 +96,7 @@ endfunction
 * The other branches have to parse, but their names and types are not checked
 * It can be in a function, a lambda or a `class`.  It cannot be at the top level or in a `namespace` yet, or in a `variant` or `enum`
 * In a generic function or class it is decided for each set of types and numbers it is made for
-* In a `class` it can hold `var`s, `function`s and `operator`s, but not yet `const`s, `alias`es or an `Invariant`.  Members keep their places among the others, which matters for `layout c`
+* In a `class` it can hold `var`s, `function`s and `operator`s, but not yet `const`s, `alias`es or an `invariant`. Members keep their places among the others, which matters for `layout c`
 * A condition in a class cannot need the class's own members, such as with `std.refl.sizeof`
 * A class that is not generic and is used by a signature or a `const` before functions can be run cannot call one in its conditions
 * Statements after a `return`, `break` or `continue` that a `when` put there are checked, and then left out
@@ -291,13 +291,14 @@ endfunction
 | `std.refl.parameters( c )`                                                          | The parameters of a function `c` from `std.refl.constructors` or `std.refl.overloads`, in order, for use in `foreach`.  `std.refl.parameter_count( c )` is how many there are                                                                                                                                                                                                                                                                                                              |
 | `std.refl.has_result( c )`, `std.refl.result_type( c )`                             | Whether the function `c` has a result, and its type, used where a type is written                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `std.refl.has_type( p )`, `std.refl.is_mutable( p )`, `std.refl.has_default( p )`   | `Boolean` constants about a parameter `p`: whether it has a type, which a generic one does not, is `mutable`, and has a default value                                                                                                                                                                                                                                                                                                                                                      |
-| `std.refl.member( value, m )`                                                       | In a `foreach` over `std.refl.members` or `std.refl.all_members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable`                                                                                                                                                                                                                                                                                                                          |
+| `std.refl.member( value, m )`                                                       | In a `foreach` over `std.refl.members` or `std.refl.all_members`, the member of `value` that `m` stands for.  It can be read, assigned to and passed as `mutable`.  When `m` is from `std.refl.member_functions`, `std.refl.member( value, m )( args )` calls that function of `value`                                                                                                                                                                                                     |
 | `std.refl.member_count( T )`                                                        | The number of visible member variables of a class or `layout union` `T`, as an `Int64` constant (respecting `private` visibility like `std.refl.members`)                                                                                                                                                                                                                                                                                                                                  |
 | `std.refl.all_member_count( T )`                                                    | The total number of member variables of a class or `layout union` `T` (including `private` members), as an `Int64` constant                                                                                                                                                                                                                                                                                                                                                                |
+| `std.refl.member_line_count( M )`                                                   | The number of member lines of the block `M`, as an `Int64` constant.  It is 0 for a class that has none                                                                                                                                                                                                                                                                                                                                                                                    |
 | `std.refl.enumerators( E )`                                                         | The values of an `enum` `E`, in declaration order, for use in `foreach`.  In each copy, `e.name` is the enumerator's name as a `String` constant, `e.value` is its `E` constant value, and `e.index` is its 0-based `Int64` constant index                                                                                                                                                                                                                                                 |
 | `std.refl.underlying_type( E )`                                                     | The underlying integer type of an `enum` `E`, used where a type is written                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `std.refl.annotations( target )`, `std.refl.annotations( target, T )`               | The `@` annotations on a class, enum, reflected member, reflected member function, or reflected enumerator, in declaration order, for use in `foreach`.  With a second type argument `T`, yields only annotations of type `T`                                                                                                                                                                                                                                                              |
-| `std.refl.has_annotation( target, T )`                                              | A `Boolean` constant: `true` if `target` has at least one annotation of type `T`                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `std.refl.has_annotation( target, T )`                                              | A `Boolean` constant: `true` if `target` has at least one annotation of type `T`.  When `T` is a generic class named without its types, such as `Range`, any class made from it counts                                                                                                                                                                                                                                                                                                     |
 | `std.refl.annotation( target, T )`                                                  | The single annotation value of type `T` on `target` (compile error if absent or if more than one exists)                                                                                                                                                                                                                                                                                                                                                                                   |
 | `std.refl.elementtype( T )`                                                         | The element type of an array type, used where a type is written                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `std.refl.rank( T )`                                                                | The number of dimensions of an array type, as an `Int64` constant                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -526,7 +527,7 @@ A generic block cannot be named yet
 
 ### Member Lines and Annotations
 
-A **member line**, `var x` with no type, refers to the member `x` of the point's first type and carries annotations. It adds no storage. This is how a library is told about a type that cannot be changed
+A **member line**, `member x`, names the member `x` of the point's first type and carries annotations. It declares no variable and adds no storage; a `var` in a block declares a field of the block itself. `member` is only a keyword at the start of such a line, so it can still be a name. This is how a library is told about a type that cannot be changed
 
 ```basic
 class note
@@ -542,7 +543,7 @@ class Size
 endclass
 
 customize Names( of Size )
-	@note( "w" ) var width
+	@note( "w" ) member width
 endcustomize
 
 function print_lines( of T )( value as T )
@@ -556,9 +557,24 @@ endfunction
 ```
 
 * Naming a member that the type does not have is an error
+* `std.refl.member_lines( M )` has only the lines.  `std.refl.block_items( M )` has the lines and the block's functions, in the order written, for use in `foreach`:
+
+```basic
+foreach item in std.refl.block_items( Names( of T ) )
+	when std.refl.is_member_line( item ) then
+		std.io.println( std.refl.member( value, item ) )
+	else
+		std.io.println( std.refl.member( block, item )( value ) )      ' block is a Names( of T )
+	endwhen
+next
+```
+
+* After the block, `block_items` takes any number of `std.refl.Items`, which are `lines` and `functions`, for only those kinds. With none it gives both.  `std.refl.block_items( M, std.refl.Items.functions )` has only the functions, without the point's defaults that `member_functions` gives
+* An item that is a line works as one from `member_lines`, and a function as one from `member_functions`: its overloads are one item, where the first is written, and `private` ones are given only inside the block. The point's defaults that the block does not write are not items
+* The body is copied for every item, and what suits a line is often an error for a function. When a `when` condition is `std.refl.is_member_line( item )`, or `not` of it, only the branch taken is copied. An `if`, or a condition that joins it with `and` or `or`, copies both
 * A line reaches a private member, and only the one it names
 * A block and its members can have annotations. A `customizable class` and its members cannot, so what a library reads always came from the user
 
 A library can also ask `std.refl.is_customized( Describe( of T ) )` whether there is a block, which an alternative does not count towards, and `std.refl.customized_type( M )` which type an alternative is for
 
-`Pre`, `Post`, `Invariant`, `when`, constructors and destructors cannot be used in a point or block
+`pre`, `post`, `invariant`, `when`, constructors and destructors cannot be used in a point or block

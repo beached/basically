@@ -54,6 +54,14 @@ namespace daw::basically::compile {
 			// are constants
 			return llvm_intrinsic( f, arguments );
 		}
+		if( f.intrinsic == "likely" or f.intrinsic == "unlikely" ) {
+			// Where it is used, as the hint has to be beside the branch when LLVM
+			// reads it, which is before it inlines anything
+			return builder.CreateIntrinsic(
+			  llvm::Intrinsic::expect,
+			  { builder.getInt1Ty( ) },
+			  { arguments.at( 0 ), builder.getInt1( f.intrinsic == "likely" ) } );
+		}
 		if( std::string_view( f.intrinsic ).starts_with( "atomic_" ) ) {
 			// Where it is used, so that its memory order is a constant
 			return atomic_intrinsic( f, arguments );
@@ -158,7 +166,7 @@ namespace daw::basically::compile {
 		if( passes_place( f ) ) {
 			values.push_back( place( &f ) );
 		}
-		if( evaluating and not functions.contains( &f ) ) {
+		if( evaluating and not has_function( &f ) ) {
 			// A function that is still being checked, as it has the CONST
 			forbidden(
 			  std::format( "it uses {}, which is still being checked", f.name ) );
@@ -172,9 +180,8 @@ namespace daw::basically::compile {
 		// the Invariant is not a contract with
 		bool const inside = me and me == current_me and current_function and
 		                    current_function->owner == f.owner;
-		auto *callee = inside and has_invariant_boundary( f )
-		                 ? method_bodies.at( &f )
-		                 : functions.at( &f );
+		auto *callee = inside and has_invariant_boundary( f ) ? get_method_body( f )
+		                                                      : get_function( f );
 		if( must_tail ) {
 			auto *made = builder.CreateCall( callee, values );
 			made->setTailCallKind( llvm::CallInst::TCK_MustTail );
@@ -489,6 +496,7 @@ namespace daw::basically::compile {
 		       f.foreign_name.empty( ) and
 		       not std::string_view( f.intrinsic ).starts_with( "llvm." ) and
 		       not std::string_view( f.intrinsic ).starts_with( "atomic_" ) and
+		       f.intrinsic != "likely" and f.intrinsic != "unlikely" and
 		       not called_directly.contains( &f );
 	}
 
@@ -913,7 +921,7 @@ namespace daw::basically::compile {
 	std::string generate_code_state::mangled_name(
 	  ast::ASTNodeStatementFunctionUser const &f ) {
 		auto result = ( f.owner ? f.owner->name + "." : std::string( ) ) + f.name;
-		if( f.name == "AS" ) {
+		if( f.name == "as" ) {
 			// Conversions differ only by the type they convert to
 			result += ' ' + f.checked_result_type->display_name( );
 		}

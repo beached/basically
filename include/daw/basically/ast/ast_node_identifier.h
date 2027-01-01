@@ -17,13 +17,18 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeIdentifier : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Identifier;
+		}
+
 		std::string identifier_name;
 		/// What the name refers to, set by the checking pass: a VAR, a function
 		/// parameter or a CONST
 		ASTNode const *declaration = nullptr;
 
 		explicit constexpr ASTNodeIdentifier( daw::string_view name ) noexcept
-		  : identifier_name( name ) {}
+		  : ASTNodeExpression( NodeKind::Identifier )
+		  , identifier_name( name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"Identifier","name":"{}"}})",

@@ -19,10 +19,10 @@ namespace daw::basically::ast {
 		auto const t = left->checked_type;
 		auto const *place = left.get( );
 		while( auto const *b =
-		         dynamic_cast<ASTNodeExpressionBracketed const *>( place ) ) {
+		         ast::dyn_cast<ASTNodeExpressionBracketed>( place ) ) {
 			place = b->expression.get( );
 		}
-		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( place );
+		if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( place );
 		    ix and ix->assigned ) {
 			// An element of a class: its OPERATOR []=
 			auto args = std::vector<ASTNodeExpression const *>( );
@@ -36,8 +36,7 @@ namespace daw::basically::ast {
 			                   nullptr,
 			                   state.root_of( *ix->target ) );
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( place );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( place );
 		    m ) {
 			auto const it = state.prog->classes.find( m->object->checked_type );
 			if( it != state.prog->classes.end( ) and it->second.maybe and
@@ -119,7 +118,7 @@ namespace daw::basically::ast {
 			if( check::is_array( t ) ) {
 				state.require_matching_array_alignment( t, target, value );
 			}
-			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( place );
+			auto const *id = ast::dyn_cast<ASTNodeIdentifier>( place );
 			auto const flag =
 			  id ? state.drop_flags.find( id->declaration ) : state.drop_flags.end( );
 			if( flag != state.drop_flags.end( ) ) {

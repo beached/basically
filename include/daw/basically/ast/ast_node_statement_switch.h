@@ -24,6 +24,10 @@ namespace daw::basically::ast {
 
 	/// A value, or a range with TO, in a CASE.  In a SWITCH on types, a type
 	struct ASTNodeSwitchCaseValue : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::SwitchCaseValue;
+		}
+
 		ASTNodeExpressionPtr first;
 		ASTNodeExpressionPtr last{ };
 		/// Set by the checking pass.  When the SWITCH's value is not a number or
@@ -38,11 +42,13 @@ namespace daw::basically::ast {
 		std::size_t variant_index = 0;
 
 		explicit constexpr ASTNodeSwitchCaseValue( ASTNodeExpressionPtr value )
-		  : first( std::move( value ) ) {}
+		  : ASTNode( NodeKind::SwitchCaseValue )
+		  , first( std::move( value ) ) {}
 
 		explicit constexpr ASTNodeSwitchCaseValue( ASTNodeExpressionPtr from,
 		                                           ASTNodeExpressionPtr to )
-		  : first( std::move( from ) )
+		  : ASTNode( NodeKind::SwitchCaseValue )
+		  , first( std::move( from ) )
 		  , last( std::move( to ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -63,6 +69,10 @@ namespace daw::basically::ast {
 	using ASTNodeSwitchCaseValuePtr = daw::unique_ptr<ASTNodeSwitchCaseValue>;
 
 	struct ASTNodeSwitchCase : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::SwitchCase;
+		}
+
 		daw::vector<ASTNodeSwitchCaseValuePtr> values;
 		ASTNodeBlockPtr body;
 		/// In a SWITCH on an Any with one type, the type its variable has in the
@@ -81,7 +91,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeSwitchCase(
 		  daw::vector<ASTNodeSwitchCaseValuePtr> case_values,
 		  ASTNodeBlockPtr case_body )
-		  : values( std::move( case_values ) )
+		  : ASTNode( NodeKind::SwitchCase )
+		  , values( std::move( case_values ) )
 		  , body( std::move( case_body ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -106,6 +117,10 @@ namespace daw::basically::ast {
 
 	/// SWITCH expression ... CASE ... DEFAULT ... ENDSWITCH
 	struct ASTNodeStatementSwitch : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementSwitch;
+		}
+
 		ASTNodeExpressionPtr expression;
 		daw::vector<ASTNodeSwitchCasePtr> cases{ };
 		ASTNodeBlockPtr default_body{ };
@@ -133,7 +148,8 @@ namespace daw::basically::ast {
 		bool keeps_copy = false;
 
 		explicit constexpr ASTNodeStatementSwitch( ASTNodeExpressionPtr expr )
-		  : expression( std::move( expr ) ) {}
+		  : ASTNode( NodeKind::StatementSwitch )
+		  , expression( std::move( expr ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(

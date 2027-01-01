@@ -73,6 +73,30 @@ namespace std.optimization
 	' from first up to but excluding limit before anything reads it.
 	declare function will_write_promise intrinsic "will_write_promise" ( values mutable, first as Int64, limit as Int64 )
 
+	' The optimizer has to make value, and takes it to be read here.  An array,
+	' String or object is also taken to be changed, but a number is not.  Without this, work whose result nothing uses can be removed, as in a
+	' benchmark.  No instructions are made for it
+	declare function do_not_optimize intrinsic "do_not_optimize" ( value )
+	' Each gives condition, and tells the optimizer which way it usually goes,
+	' e.g. IF std.optimization.unlikely( at >= size ) THEN.  Add one where a
+	' profile points, and measure it: a wrong one makes code slower
+	declare function likely intrinsic "likely" ( condition as Boolean ) as Boolean
+	declare function unlikely intrinsic "unlikely" ( condition as Boolean ) as Boolean
+
+	private declare function __prefetch intrinsic "llvm.prefetch.p0" ( address as Handle, rw as Int32, locality as Int32, data as Int32 )
+
+	' Asks the CPU to bring values[index] from memory into its cache, without
+	' waiting for it, e.g. some way ahead in a loop that a profile shows waiting
+	' for memory.  It is only a hint: nothing is read or changed, and an index
+	' that values does not have does no harm.  Measure it: one that does not help
+	' costs a little
+	unsafe function prefetch( of T )( values as View( of T[] ), index as Int64 )
+		' No range check: a prefetch of any address neither faults nor gives the
+		' program anything.  The arithmetic wraps, so no index stops the program.
+		' For reading, to keep in every level of cache, and of data
+		__prefetch( std.sys.offset( values.__Data( ), index.mul_wrapped( std.refl.sizeof( T ) ) ), 0, 3, 1 )
+	endfunction
+
 	' Passed to a constructor to promise that its data is valid, so that it need
 	' not be checked, e.g. String( units, std.optimization.promise_valid_data ).
 	' A broken promise is a precondition violation in a debug build.  Otherwise it
@@ -89,6 +113,12 @@ namespace std.refl
 	' The compiler implements the reflection queries. alignof uses this helper
 	' when the operand is a dynamic array value.
 	declare function __buffer_alignment intrinsic "array_buffer_alignment" ( values ) as Int64
+
+	' The kinds of item that std.refl.block_items can be asked for
+	enum Items
+		lines
+		functions
+	endenum
 endnamespace
 
 namespace std.target
@@ -162,7 +192,7 @@ namespace std.sys
 
 	' The same, of the first count elements of an array or fixed array
 	unsafe function view( of T )( readonly values as T[], count as Int64 ) as T[]
-		Pre( count >= 0 and count <= values.size( ), "count is negative or more than the array has" )
+		pre( count >= 0 and count <= values.size( ), "count is negative or more than the array has" )
 		var result as T[]
 		for i = 0 to count
 			result.append( values[i] )
@@ -238,7 +268,7 @@ namespace std.math
 	' The largest number that divides both, and the smallest that both divide.
 	' They must be more than 0
 	function gcd( a as Int64, b as Int64 ) as Int64
-		Pre( a >= 1 and b >= 1, "number is not more than 0" )
+		pre( a >= 1 and b >= 1, "number is not more than 0" )
 		var larger = a
 		var smaller = b
 		while smaller <> 0
@@ -250,7 +280,7 @@ namespace std.math
 	endfunction
 
 	function lcm( a as Int64, b as Int64 ) as Int64
-		Pre( a >= 1 and b >= 1, "number is not more than 0" )
+		pre( a >= 1 and b >= 1, "number is not more than 0" )
 		return a / std.math.gcd( a, b ) * b
 	endfunction
 
@@ -270,7 +300,7 @@ namespace std.simd
 	declare function smallest intrinsic "reduce_min" ( values )
 	declare function largest intrinsic "reduce_max" ( values )
 
-	' For each lane, the lane of when_true where the mask is TRUE, otherwise of
+	' For each lane, the lane of when_true where the mask is true, otherwise of
 	' when_false.  With a Boolean, one of two values
 	declare function select intrinsic "select" ( choice, when_true, when_false )
 
@@ -289,14 +319,14 @@ namespace std.simd
 	' using a 16-byte table broadcast across every 128-bit lane
 	declare function lookup16 intrinsic "lookup16" ( table, indices )
 
-	' Whether any lane, or every lane, of a mask is TRUE
+	' Whether any lane, or every lane, of a mask is true
 	declare function any intrinsic "any" ( choice )
 	declare function all intrinsic "all" ( choice )
 
 	' Whether every lane of an integer vector is 0
 	declare function is_zero intrinsic "is_zero" ( values ) as Boolean
 
-	' The lanes of a mask as the bits of a number, 1 where one is TRUE.  Lane 0 is
+	' The lanes of a mask as the bits of a number, 1 where one is true.  Lane 0 is
 	' the lowest bit
 	declare function bits intrinsic "bits" ( choice )
 
@@ -546,7 +576,7 @@ endnamespace
 ' increment counts down.  An increment of 0 is a precondition violation
 function __WithinBoundary( readonly counter, readonly bound, readonly increment ) as Boolean
 	if increment = 0 then
-		precondition_violation( "STEP of a FOR is 0" )
+		precondition_violation( "step of a for is 0" )
 	endif
 	if increment < 0 then
 		return bound < counter
@@ -558,7 +588,7 @@ endfunction
 ' reaches or passes the bound in that direction.  Only add when strictly short.
 function __CrossesBoundary( readonly counter, readonly bound, readonly increment ) as Boolean
 	if increment = 0 then
-		precondition_violation( "STEP of a FOR is 0" )
+		precondition_violation( "step of a for is 0" )
 	endif
 	var limit = bound.sub_saturated( increment )
 	if increment < 0 then

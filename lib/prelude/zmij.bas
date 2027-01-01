@@ -782,8 +782,8 @@ namespace std.__zmij
 
 	' Writes 16-17 ASCII digits (raw unshifted UInt8x16 + last_ch) into dst (size >= 32), returning bytes written
 	function format_double_digits( dst as MutableView( of Char8[] ), readonly raw_vec as std.simd.UInt8x16, last_ch as Char8, num_digits as Int64, dec_exp as Int64, extra as Int64, force_sci as Boolean ) as Int64
-		Pre( dst.size( ) >= 32 )
-		Pre( num_digits >= 1 and num_digits <= 17 )
+		pre( dst.size( ) >= 32 )
+		pre( num_digits >= 1 and num_digits <= 17 )
 		readonly var fixed_limit = 20 + std.simd.select( num_digits > 16, 1, 0 )
 		readonly var idx = dec_exp + 4
 		if not force_sci and UInt64.from_wrapped( idx ) < UInt64.from_wrapped( fixed_limit ) then
@@ -901,7 +901,7 @@ namespace std.__zmij
 	endfunction
 
 	function write_double_shortest_gen( dst as MutableView( of Char8[] ), value as Float64 ) as Int64
-		Pre( dst.size( ) >= 33 )
+		pre( dst.size( ) >= 33 )
 		readonly var bits = std.bit_cast( UInt64, value )
 		readonly var raw_exp = ( ( bits >> 52 ) & &H7ffu ) as Int64
 		var bin_sig = bits & &Hfffffffffffffu
@@ -1053,7 +1053,7 @@ namespace std.__zmij
 	endfunction
 
 	function write_float_shortest_gen( dst as MutableView( of Char8[] ), value as Float32 ) as Int64
-		Pre( dst.size( ) >= 24 )
+		pre( dst.size( ) >= 24 )
 		readonly var bits = std.bit_cast( UInt32, value ) as UInt64
 		readonly var raw_exp = ( ( bits >> 23 ) & &Hffu ) as Int64
 		var bin_sig = bits & &H7fffffu

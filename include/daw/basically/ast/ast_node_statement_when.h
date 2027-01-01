@@ -22,6 +22,10 @@ namespace daw::basically::ast {
 	/// in its place, in the block around it, so it makes no scope and nothing
 	/// after checking sees it.  ELSEWHEN is a WHEN alone in false_block
 	struct ASTNodeStatementWhen : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementWhen;
+		}
+
 		ASTNodeExpressionPtr condition;
 		ASTNodeBlockPtr true_block;
 		ASTNodeBlockPtr false_block{ };
@@ -29,7 +33,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeStatementWhen(
 		  ASTNodeExpressionPtr when_cond, ASTNodeBlockPtr when_true,
 		  ASTNodeBlockPtr when_false ) noexcept
-		  : condition( std::move( when_cond ) )
+		  : ASTNode( NodeKind::StatementWhen )
+		  , condition( std::move( when_cond ) )
 		  , true_block( std::move( when_true ) )
 		  , false_block( std::move( when_false ) ) {}
 
@@ -50,11 +55,8 @@ namespace daw::basically::ast {
 		[[nodiscard]] llvm::Value *
 		generate_code( compile::generate_code_state &state ) const override;
 
-		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override {
-			return daw::make_unique<ASTNodeStatementWhen>(
-			  clone_node( condition ),
-			  clone_node( true_block ),
-			  clone_node( false_block ) );
-		}
+		/// Defined with the other copies that a FOREACH makes, in
+		/// pack_expansion.cpp
+		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
 	};
 } // namespace daw::basically::ast

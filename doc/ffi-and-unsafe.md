@@ -62,7 +62,7 @@ class Buffer
 	private var count = 0
 
 	unsafe function Buffer( count as Int64 )
-		Pre( count >= 0, "a Buffer of {} bytes", count )
+		pre( count >= 0, "a Buffer of {} bytes", count )
 		' At least one byte, so that null only means that there is no memory
 		var bytes = count
 		if bytes = 0 then
@@ -84,7 +84,7 @@ class Buffer
 	endfunction
 
 	unsafe function set( index as Int64, value as Byte )
-		Pre( index >= 0 and index < count, "index {} of {} bytes", index, count )
+		pre( index >= 0 and index < count, "index {} of {} bytes", index, count )
 		std.sys.store( std.sys.offset( memory, index ), value )
 	endfunction
 
@@ -104,11 +104,11 @@ endfunction
 
 `Buffer` shows what to check:
 
-* **Arguments:** `Pre` stops the program on a size or index that would reach outside the memory.  Check before computing an offset, and remember that a product such as `count * 8` can overflow
+* **Arguments:** `pre` stops the program on a size or index that would reach outside the memory. Check before computing an offset, and remember that a product such as `count * 8` can overflow
 * **What C gives back:** a `Handle` can be null, and error codes have to be looked at.  Turn a failure into a `throw`
 * **Keeping the `Handle`:** it is `private`, so no other code can free it, keep it or use it after the object is gone
 * **One owner:** the destructor frees the memory once.  A class with a `Handle` cannot be copied, only moved, so there is no second object to free it again.  To allow copies, write a copy constructor that copies or counts what the `Handle` refers to
-* **State between calls:** every method must be safe after any sequence of the others, including after one that threw.  An [`Invariant`](functions-and-operators.md#class-invariants) can check what has to hold
+* **State between calls:** every method must be safe after any sequence of the others, including after one that threw. An [`invariant`](functions-and-operators.md#class-invariants) can check what has to hold
 * **Lifetimes:** nothing checks how long memory lives.  Hand out elements through a view in a callback, as `read` does, and not as a `Handle`.  A method that can move or free the memory makes earlier addresses wrong
 
 ### Lambdas
@@ -186,7 +186,7 @@ endfunction
   * Using a `Handle` in any way outside an `unsafe` function is a compile error
   * Wrap it in a `private` member of a class whose `unsafe` methods and destructor use and release it.  The class can then only be moved, so the handle is released once
 * Arrays are passed as a pointer to the first element; the length is passed as a separate parameter.  A fixed array is passed as a pointer to its first element too, and C cannot give one as a result.  `values as Int32[] length count` names the parameter that has it, which the compiler then fills in, so callers do not pass it.  It must be an integer that the number of elements fits in.  After a call with a `mutable` `Char8[]`, the 0 that follows its units is put back, as foreign code may have written over it
-* A `layout c` class cannot have an `Invariant`, as C code can write its members where nothing checks them
+* A `layout c` class cannot have an `invariant`, as C code can write its members where nothing checks them
 * A class can only be passed to foreign code when it is declared `layout c`.  Its member variables are then in declaration order, with the padding and alignment of the platform's C compiler
   * Its member variables can only be numeric types up to 64 bits, `Boolean` (a C `bool`), `Char8`, `Byte`, `Handle`, other `layout c` classes, and fixed arrays of them, which are C arrays: `var name as Char8[const 65]` is C's `char name[65]`.  A `String` or an array whose size can change has no C equivalent.  A pointer in a C struct is a `Handle`
   * It can still have member functions, constructors and a destructor.  The layout is only its memory
@@ -233,7 +233,7 @@ endfunction
 
 * Assigning to a member is safe.  Anything else is an unsafe operation, as nothing says which member the memory was last used as.  A class that has a union, and knows which it is, can give a program safe functions
 * The members can be numeric types up to 64 bits, `Boolean`, `Char8`, `Byte`, `Handle`, `layout c` and `layout union` classes with no destructor or copy constructor, in them or in what they hold, and fixed arrays of them.  They cannot be given values: a union starts as all zeros
-* A union with a `Handle` cannot be copied, as with any class that has one.  A union cannot be empty, cannot have an `Invariant`, and cannot be a constant that is worked out while compiling
+* A union with a `Handle` cannot be copied, as with any class that has one. A union cannot be empty, cannot have an `invariant`, and cannot be a constant that is worked out while compiling
 * It can be used wherever a `layout c` class can, including as a member of one.  One that has a `Float` cannot be passed or given by value yet
 
 ### Raw Memory and Views
@@ -430,9 +430,9 @@ endnamespace
 * By default, the exported C symbol is the qualified name with `.` replaced by `_` (e.g. `math.add` becomes `math_add`).  `alias "c_name"` sets a custom C symbol name.  Two exported functions with the same C symbol name are a compile error
 * `export` applies to non-generic top-level `function`s (with optional `noinline` and `unsafe`), `layout c` / `layout union` `class`es, `enum`s, and scalar `const`s (numbers up to 64 bits, `Boolean`, `Char8`, `Byte`, `enum`).  It cannot be combined with `private` or `macro`
 * Parameter and return types mirror `declare function ... lib`: numeric types up to 64 bits, `Boolean`, `Char8`, `Byte`, `Handle`, `enum`s (up to 64 bits, validated on entry), `layout c` / `layout union` classes (`const T *` by default, `T *` with `mutable`, or `T` by value with `byvalue`; returned by value), fixed arrays (`const T *` / `T *`), and `mutable` scalars (`T *`).  Non-`Handle` pointer parameters are checked for null on entry
-* `std.CStringView` parameters map to `const char *` in C (zero-copy; `NULL` becomes a null view where `std.is_null( )` is `true` and `size( )` is `0`, so functions that forbid `NULL` can write `Pre( not s.is_null( ) )`).  `View( of T[] )` and `MutableView( of T[] )` of C-compatible elements map to `(const T *name, int64_t name_count)` and `(T *name, int64_t name_count)` (zero-copy; negative counts and null pointers with positive counts trap on entry)
+* `std.CStringView` parameters map to `const char *` in C (zero-copy; `NULL` becomes a null view where `std.is_null( )` is `true` and `size( )` is `0`, so functions that forbid `NULL` can write `pre( not s.is_null( ) )`).  `View( of T[] )` and `MutableView( of T[] )` of C-compatible elements map to `(const T *name, int64_t name_count)` and `(T *name, int64_t name_count)` (zero-copy; negative counts and null pointers with positive counts trap on entry)
 * `std.CString` (owned, non-null, NUL-terminated `Byte` sequence with no interior `0` bytes) and `std.CStringView` (non-escaping, nullable view of NUL-terminated `Byte`s) are available in the prelude for general use (`size( )`, `is_empty( )`, `std.is_null( )` on `std.CStringView`, `v[i]` as `Byte`, `foreach`, `as_bytes( )`, `try_to_string( )`, `to_string_lossy( )`, and `.c_string_view( )` on `String` and `std.CString`)
-* Exported functions cannot `throw`: errors must be caught inside the function.  `Pre` contracts run at the C entry point and print a diagnostic and abort if violated
+* Exported functions cannot `throw`: errors must be caught inside the function.  `pre` contracts run at the C entry point and print a diagnostic and abort if violated
 * Only exported functions have external visibility; all other functions remain internal and unused code is stripped
 
 ### Later

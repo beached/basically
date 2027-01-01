@@ -16,12 +16,16 @@
 namespace daw::basically::ast {
 	struct ASTNodeExpressionOperatorBuiltinMul
 	  : ASTNodeExpressionOperatorBuiltin {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::OperatorBuiltinMul;
+		}
 
 		constexpr ASTNodeExpressionOperatorBuiltinMul(
 		  ASTNodeExpressionValueIntegerPtr lhs,
 		  ASTNodeExpressionValueIntegerPtr rhs )
-		  : ASTNodeExpressionOperatorBuiltin( "**", parser::operator_type::Infix, 3,
-		                                      std::move( lhs ), std::move( rhs ) ) {
+		  : ASTNodeExpressionOperatorBuiltin( NodeKind::OperatorBuiltinMul, "**",
+			                                    parser::operator_type::Infix, 3,
+			                                    std::move( lhs ), std::move( rhs ) ) {
 		}
 
 		[[nodiscard]] llvm::Value *

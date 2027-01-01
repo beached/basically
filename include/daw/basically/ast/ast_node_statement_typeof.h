@@ -12,11 +12,16 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementTypeOf : ASTNodeExpressionTypeId {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::TypeOf;
+		}
+
 		ASTNodeExpressionPtr expression;
 
 		explicit constexpr ASTNodeStatementTypeOf(
 		  ASTNodeExpressionPtr expr ) noexcept
-		  : expression( std::move( expr ) ) {}
+		  : ASTNodeExpressionTypeId( NodeKind::TypeOf )
+		  , expression( std::move( expr ) ) {}
 
 		[[nodiscard]] /*constexpr*/ daw::string_view
 		type_identifier( ) const noexcept override {

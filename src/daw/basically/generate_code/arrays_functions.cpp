@@ -151,7 +151,7 @@ namespace daw::basically::compile {
 		auto const *constructor = check::is_class( element )
 		                            ? class_info( element ).default_constructor
 		                            : nullptr;
-		if( constructor and not functions.contains( constructor ) ) {
+		if( constructor and not has_function( constructor ) ) {
 			// Of a generic class, and nothing makes a default one, so it was not
 			// checked.  The size then never grows here
 			builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
@@ -205,12 +205,11 @@ namespace daw::basically::compile {
 		unwrap_const_expr( ast::ASTNodeExpression const *expr ) {
 			while( expr ) {
 				if( auto const *b =
-				      dynamic_cast<ast::ASTNodeExpressionBracketed const *>( expr );
+				      ast::dyn_cast<ast::ASTNodeExpressionBracketed>( expr );
 				    b ) {
 					expr = b->expression.get( );
 				} else if( auto const *cv =
-				             dynamic_cast<ast::ASTNodeExpressionConvert const *>(
-				               expr );
+				             ast::dyn_cast<ast::ASTNodeExpressionConvert>( expr );
 				           cv and not cv->target and not cv->function and
 				           not cv->constructor and
 				           ( check::is_fixed_array( cv->checked_type ) or
@@ -227,7 +226,7 @@ namespace daw::basically::compile {
 	llvm::GlobalVariable *
 	generate_code_state::constant_array( ast::ASTNodeStatementConst const &c ) {
 		auto *g = constant_object( c );
-		daw_fail_if( not g, "Expected a constant element of an array CONST" );
+		daw_fail_if( not g, "Expected a constant element of an array const" );
 		return g;
 	}
 
@@ -245,7 +244,7 @@ namespace daw::basically::compile {
 			}
 			if( check::is_fixed_array( t ) ) {
 				auto const *a =
-				  dynamic_cast<ast::ASTNodeExpressionArrayLiteral const *>( expr );
+				  ast::dyn_cast<ast::ASTNodeExpressionArrayLiteral>( expr );
 				if( not a ) {
 					return false;
 				}
@@ -259,7 +258,7 @@ namespace daw::basically::compile {
 			}
 			if( check::is_class( t ) ) {
 				auto const *o =
-				  dynamic_cast<ast::ASTNodeExpressionConstantObject const *>( expr );
+				  ast::dyn_cast<ast::ASTNodeExpressionConstantObject>( expr );
 				if( not o ) {
 					return false;
 				}
@@ -379,7 +378,7 @@ namespace daw::basically::compile {
 				auto const *constructor = check::is_class( element )
 				                            ? class_info( element ).default_constructor
 				                            : nullptr;
-				if( constructor and not functions.contains( constructor ) ) {
+				if( constructor and not has_function( constructor ) ) {
 					// As for a resize: nothing makes one
 					builder.CreateIntrinsic( llvm::Intrinsic::trap, { } );
 					return;
@@ -724,6 +723,7 @@ namespace daw::basically::compile {
 				  copy_object( element, p, copy_from );
 			  } else if( call and call->constructor ) {
 				  // Member initializers run first, then the constructor
+				  ensure_object_functions_declared( element );
 				  builder.CreateCall( init_functions.at( element ), { p } );
 				  (void)call_with( *call->constructor, constructor_args, p, nullptr );
 			  } else {

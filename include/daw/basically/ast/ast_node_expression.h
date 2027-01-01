@@ -33,7 +33,12 @@ namespace daw::basically::ast {
 		/// interned, so two expressions have the same type when these are equal
 		ASTNodeExpressionTypeName const *checked_type = nullptr;
 
-		explicit ASTNodeExpression( ) = default;
+		explicit constexpr ASTNodeExpression( NodeKind k ) noexcept
+		  : ASTNode( k ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind >= NodeKind::ValueInt1 and n->kind <= NodeKind::ValueEnum;
+		}
 
 		[[nodiscard]] virtual constexpr ASTNodeExpressionType
 		expression_type( ) const noexcept {
@@ -53,7 +58,12 @@ namespace daw::basically::ast {
 		ASTNodeExpressionPtr expression;
 
 		explicit constexpr ASTNodeExpressionBracketed( ASTNodeExpressionPtr expr )
-		  : expression( std::move( expr ) ) {}
+		  : ASTNodeExpression( NodeKind::Bracketed )
+		  , expression( std::move( expr ) ) {}
+
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Bracketed;
+		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(

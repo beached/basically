@@ -14,7 +14,7 @@ namespace daw::basically::check::detail {
 		auto const boolean = prog.types.get( "Boolean" );
 		auto const t = check_expr( condition, boolean );
 		fail_if( t != boolean,
-		         std::format( "A WHEN condition must be a Boolean, not {}",
+		         std::format( "A when condition must be a Boolean, not {}",
 		                      type_name( t ) ) );
 		if( auto const known = known_from_types( condition ); known ) {
 			return *known;
@@ -23,16 +23,15 @@ namespace daw::basically::check::detail {
 			return *constant;
 		}
 		fail_if( not signatures_ready,
-		         "This WHEN is needed before the program's functions can be run, "
+		         "This when is needed before the program's functions can be run, "
 		         "so its condition cannot call one" );
 		auto const value =
-		  evaluate_value( condition, boolean, "A WHEN condition", false );
+		  evaluate_value( condition, boolean, "A when condition", false );
 		auto const *result =
-		  value
-		    ? dynamic_cast<ASTNodeExpressionValueBoolean const *>( value->get( ) )
-		    : nullptr;
+		  value ? ast::dyn_cast<ASTNodeExpressionValueBoolean>( value->get( ) )
+			      : nullptr;
 		fail_if( not result,
-		         "A WHEN condition must be worked out while compiling" );
+		         "A when condition must be worked out while compiling" );
 		return result->value;
 	}
 
@@ -67,9 +66,9 @@ namespace daw::basically::check::detail {
 		auto &decl = const_cast<ASTNodeStatementClass &>( *ci.decl );
 		auto const here = impl::location_scope( decl.line, decl.file );
 		fail_if( resolving_whens.contains( &ci ),
-		         std::format( "CLASS {}: the condition of a WHEN in it needs the "
+		         std::format( "class {}: the condition of a when in it needs the "
 		                      "class's members, which depend on "
-		                      "the WHEN",
+		                      "the when",
 		                      decl.name ) );
 		struct restore_state {
 			checker &self;

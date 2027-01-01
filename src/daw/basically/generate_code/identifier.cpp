@@ -13,8 +13,7 @@
 namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeIdentifier::generate_code(
 	  compile::generate_code_state &state ) const {
-		if( auto const *c =
-		      dynamic_cast<ASTNodeStatementConst const *>( declaration );
+		if( auto const *c = ast::dyn_cast<ASTNodeStatementConst>( declaration );
 		    c ) {
 			if( check::is_fixed_array( checked_type ) ) {
 				return state.constant_array( *c );

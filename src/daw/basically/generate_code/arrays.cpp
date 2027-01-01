@@ -612,6 +612,7 @@ namespace daw::basically::compile {
 			builder.CreateCondBr(
 			  builder.CreateICmpSLT( capacity, size ), borrowed, owned );
 			builder.SetInsertPoint( borrowed );
+			ensure_object_functions_declared( t );
 			builder.CreateCall(
 			  reserve_functions.at( t ),
 			  { array, size, llvm::ConstantInt::get( size->getType( ), 0 ) } );
@@ -801,11 +802,11 @@ namespace daw::basically::compile {
 	                                     bool is_changed ) {
 		auto const *inner = &e;
 		while( auto const *b =
-		         dynamic_cast<ast::ASTNodeExpressionBracketed const *>( inner ) ) {
+		         ast::dyn_cast<ast::ASTNodeExpressionBracketed>( inner ) ) {
 			inner = b->expression.get( );
 		}
 		if( is_changed and
-		    dynamic_cast<ast::ASTNodeExpressionValueString const *>( inner ) ) {
+		    ast::dyn_cast<ast::ASTNodeExpressionValueString>( inner ) ) {
 			return object_temporary( *inner );
 		}
 		return address_of( e );

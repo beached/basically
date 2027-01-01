@@ -154,6 +154,12 @@ namespace daw::basically::check {
 		/// While working out a CONST during checking: the classes whose members
 		/// are still being checked, which code generation leaves out
 		std::set<TypePtr> incomplete{ };
+		/// While working out a CONST: the functions whose analyses are up to date,
+		/// which are all that code generation may make the code of
+		std::set<ast::ASTNodeStatementFunctionUser const *> const *analysed =
+		  nullptr;
+		/// Set by code generation when it reaches a function not in analysed
+		mutable ast::ASTNodeStatementFunctionUser const *unanalysed = nullptr;
 		type_registry types{ };
 		/// Typed copies of generic functions and operators, one per set of
 		/// argument types they are used with

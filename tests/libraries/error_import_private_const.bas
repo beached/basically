@@ -1,4 +1,4 @@
-' EXPECT: error shapes.secret is PRIVATE to namespace shapes
+' EXPECT: error shapes.secret is private to namespace shapes
 import shapes
 
 function Main( args as String[] ) as Int32

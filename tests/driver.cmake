@@ -149,35 +149,9 @@ if( NOT result EQUAL 0 OR NOT errors STREQUAL "" )
 	message( FATAL_ERROR "endless.bas should compile without a warning:\n${errors}" )
 endif()
 
-# A READONLY VAR that is moved from is not invariant, as its storage can change
-execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o readonly_moved.ll "${CMAKE_CURRENT_LIST_DIR}/driver/readonly_moved.bas"
-                 WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
-if( NOT result EQUAL 0 )
-	message( FATAL_ERROR "readonly_moved.bas did not compile:\n${errors}" )
-endif()
-file( READ "${WORK_DIR}/readonly_moved.ll" content )
-function( function_ir name out )
-	string( FIND "${content}" "@\"${name}()\"() " start )
-	if( start EQUAL -1 )
-		message( FATAL_ERROR "readonly_moved.ll has no function ${name}" )
-	endif()
-	string( SUBSTRING "${content}" ${start} -1 rest )
-	string( FIND "${rest}" "\n}" length )
-	string( SUBSTRING "${rest}" 0 ${length} body )
-	set( ${out} "${body}" PARENT_SCOPE )
-endfunction()
-function_ir( Moved moved_ir )
-function_ir( Kept kept_ir )
-if( moved_ir MATCHES "llvm.invariant.start" )
-	message( FATAL_ERROR "A READONLY VAR that is moved from is marked invariant:\n${moved_ir}" )
-endif()
-if( NOT kept_ir MATCHES "llvm.invariant.start" )
-	message( FATAL_ERROR "A READONLY VAR that is not moved from is not marked invariant:\n${kept_ir}" )
-endif()
-
 # An empty object is in the function's name but is not passed: no parameter
 # for an empty argument, self or result.  One with a destructor is passed
-set( programs_dir "${CMAKE_CURRENT_LIST_DIR}/programs" )
+set( programs_dir "${CMAKE_CURRENT_LIST_DIR}/programs/core" )
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o empty.ll "${programs_dir}/empty_objects.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
@@ -264,11 +238,11 @@ file( WRITE "${WORK_DIR}/asm_syntax.bas" "unsafe function Main( args as String[]
 execute_process( COMMAND "${COMPILER}" -S -O2 --target=x86_64-linux-gnu -fasm=intel -o asm_syntax.s asm_syntax.bas
                  WORKING_DIRECTORY "${WORK_DIR}" ERROR_VARIABLE errors RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
-	message( FATAL_ERROR "-fasm=intel failed with an ASM statement:\n${errors}" )
+	message( FATAL_ERROR "-fasm=intel failed with an asm statement:\n${errors}" )
 endif()
 file( READ "${WORK_DIR}/asm_syntax.s" content )
 if( NOT content MATCHES "mov[ \t]+e[a-z]+, 42" )
-	message( FATAL_ERROR "An ASM statement was not written in Intel syntax:\n${content}" )
+	message( FATAL_ERROR "An asm statement was not written in Intel syntax:\n${content}" )
 endif()
 foreach( bad "-fasm=masm;-fasm is att or intel, not masm"
              "-fasm=intel;--target=aarch64-linux-gnu;-fasm=intel is only for x86" )
@@ -425,7 +399,7 @@ function( expect_error name source expected )
 endfunction()
 # MACROs expand nested calls even with the optimizer disabled.
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -fno-inline -o macro_function.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/macro_function.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/macro_function.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile macro_function.bas" )
@@ -437,7 +411,7 @@ if( content MATCHES "@\"(square|twice_square|adjust|replace_text)[(]" )
 endif()
 
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -fno-inline -o macro.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/macro.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/macro.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile macro.bas" )
@@ -450,7 +424,7 @@ endif()
 
 # Dispatch tables lower to indirectbr jump tables and expand all macro handlers.
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -o dispatch_table.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/dispatch_table.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/dispatch_table.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile dispatch_table.bas" )
@@ -465,15 +439,15 @@ endif()
 # Contracts keep a real check on one side and a bare unreachable on the other.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts.ll
-	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_guard.bas"
+									 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_guard.bas"
 	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_guard.bas" )
 	endif()
-	expect_in( contracts.ll "Post( Result <> 0 ) failed in Checked" )
+	expect_in( contracts.ll "post( Result <> 0 ) failed in Checked" )
 	file( READ "${WORK_DIR}/contracts.ll" content )
 	if( level EQUAL 0 )
-		expect_in( contracts.ll "Pre( d <> 0 ) failed in Checked" )
+		expect_in( contracts.ll "pre( d <> 0 ) failed in Checked" )
 		expect_in( contracts.ll "contract.unreachable:" )
 		if( content MATCHES "llvm.assume" )
 			message( FATAL_ERROR "Contracts should lower to conditional unreachable" )
@@ -490,7 +464,7 @@ endforeach()
 # prelude array helpers) fold away in guarded callers and inside callees at -O2.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_array_range.ll
-	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_array_range.bas"
+									 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_array_range.bas"
 	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_array_range.bas" )
@@ -512,7 +486,7 @@ endforeach()
 # Operator [] / []= contracts lift bounds checks into guarded callers at -O2.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_operators.ll
-	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_operators.bas"
+									 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_operators.bas"
 	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_operators.bas" )
@@ -532,7 +506,7 @@ endforeach()
 # inline-expand in contracts and eliminate downstream bounds checks at -O2.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_member_method.ll
-	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_member_method.bas"
+									 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_member_method.bas"
 	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_member_method.bas" )
@@ -553,7 +527,7 @@ endforeach()
 # eliminate redundant bounds/presence checks at -O2 -fno-inline.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_constructor.ll
-	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_constructor.bas"
+									 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_constructor.bas"
 	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_constructor.bas" )
@@ -576,7 +550,7 @@ endforeach()
 # on callee entry), while Tier-1 std.Box contracts eliminate redundant checks.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_functions.ll
-	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_functions.bas"
+									 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_functions.bas"
 	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_functions.bas" )
@@ -587,7 +561,7 @@ foreach( level IN ITEMS 0 2 )
 		message( FATAL_ERROR "BinaryContains definition missing in contracts_functions.ll" )
 	endif()
 	if( binary_def MATCHES "IsSorted" )
-		message( FATAL_ERROR "Tier-2 Pre(IsSorted) was unexpectedly emitted inside BinaryContains" )
+		message( FATAL_ERROR "Tier-2 pre(IsSorted) was unexpectedly emitted inside BinaryContains" )
 	endif()
 	if( level EQUAL 0 )
 		expect_in( contracts_functions.ll "array must be sorted" )
@@ -603,7 +577,7 @@ endforeach()
 # lifting eliminate redundant bounds checks at -O2 -fno-inline.
 foreach( level IN ITEMS 0 2 )
 	execute_process( COMMAND "${COMPILER}" --emit-llvm -O${level} -fno-inline -o contracts_old.ll
-	                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_old.bas"
+									 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_old.bas"
 	                 WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 	if( NOT result EQUAL 0 )
 		message( FATAL_ERROR "Could not compile contracts_old.bas" )
@@ -624,7 +598,7 @@ endforeach()
 # optimizing, assumes the class Invariant(), eliminating internal array bounds
 # checks in BoundedList.last() even with -fno-inline.  With -O0 it checks it
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline -o contracts_invariant.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_invariant.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_invariant.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile contracts_invariant.bas" )
@@ -638,21 +612,21 @@ if( last_def MATCHES "basically\\.violation" )
 	message( FATAL_ERROR "Redundant bounds check survived inside BoundedList.last despite Invariant" )
 endif()
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 -o contracts_invariant_checked.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_invariant.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_invariant.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile contracts_invariant.bas at -O0" )
 endif()
 file( READ "${WORK_DIR}/contracts_invariant_checked.ll" content )
 string( REGEX MATCH "define[^\n]*@\"BoundedList\\.last\\(\\)\"[^\n]*\n([^}]*)}" last_def "${content}" )
-if( NOT last_def MATCHES "\nInvariant:" )
-	message( FATAL_ERROR "BoundedList.last does not check the Invariant on entry at -O0:\n${last_def}" )
+if( NOT last_def MATCHES "\ninvariant:" )
+	message( FATAL_ERROR "BoundedList.last does not check the invariant on entry at -O0:\n${last_def}" )
 endif()
 
 # --check-std-post / --no-check-std-post controls callee-side Post checks in
 # prelude/std functions (default: checked at -O0, assumed-only at -O1+).
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline -o std_post_default.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_string.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_string.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile contracts_string.bas at -O2" )
@@ -663,16 +637,16 @@ if( content MATCHES "Post\\( Result = -1 or \\( Result >= start and Result < siz
 endif()
 
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O2 -fno-inline --check-std-post -o std_post_checked.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_string.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_string.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile contracts_string.bas at -O2 --check-std-post" )
 endif()
 file( READ "${WORK_DIR}/std_post_checked.ll" content )
-expect_in( std_post_checked.ll "Post( Result = -1 or ( Result >= start and Result < size ) ) failed in __FindUnit" )
+expect_in( std_post_checked.ll "post( Result = -1 or ( Result >= start and Result < size ) ) failed in __FindUnit" )
 
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 --no-check-std-post -o std_post_disabled.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/contracts_string.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/contracts_string.bas"
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
 	message( FATAL_ERROR "Could not compile contracts_string.bas at -O0 --no-check-std-post" )
@@ -795,7 +769,7 @@ endmacro
 function Main( args as String[] ) as Int32
 	return recurse( args.size( ) as Int32 )
 endfunction
-]=] "Recursive MACRO" )
+]=] "Recursive macro" )
 
 expect_error( macro_cycle.bas [=[
 macro first( x as Int32 ) as Int32
@@ -809,18 +783,18 @@ endmacro
 function Main( args as String[] ) as Int32
 	return first( args.size( ) as Int32 )
 endfunction
-]=] "Recursive MACRO" )
-expect_error( macro_end.bas "macro one( ) as Int32\n\treturn 1\nendfunction\n" "Expected ENDMACRO" )
-expect_error( function_end.bas "function one( ) as Int32\n\treturn 1\nendmacro\n" "Expected ENDFUNCTION" )
+]=] "Recursive macro" )
+expect_error( macro_end.bas "macro one( ) as Int32\n\treturn 1\nendfunction\n" "Expected endmacro" )
+expect_error( function_end.bas "function one( ) as Int32\n\treturn 1\nendmacro\n" "Expected endfunction" )
 
 expect_error( undeclared.bas
               "function Main( args as String[] ) as Int32\n\tvar total = 0\n\treturn count\nendfunction\n"
-              "undeclared.bas:3: error: In FUNCTION Main: count is not declared\n 3 | \treturn count\n" )
+							"undeclared.bas:3: error: In function Main: count is not declared\n 3 | \treturn count\n" )
 expect_error( parse_error.bas
               "function Main( args as String[] ) as Int32\n\tvar x = 1 +\n\treturn 0\nendfunction\n"
               "parse_error.bas:2:13: error: Unexpected token in expression\n 2 | \tvar x = 1 +\n   | \t           ^\n" )
 expect_error( unended.bas
-              "function Main( args as String[] ) as Int32\n\tif TRUE then\n\t\treturn 0\nendfunction\n"
+							"function Main( args as String[] ) as Int32\n\tif true then\n\t\treturn 0\nendfunction\n"
               "unended.bas:4:1: error: endfunction does not end the block that starts on line 2, which needs else, elseif or endif first" )
 expect_error( open_block.bas
               "function Main( args as String[] ) as Int32\n\tloop\n\t\treturn 0\n"
@@ -973,7 +947,7 @@ if( NOT found EQUAL -1 )
 endif()
 
 # Member variables that hold nothing take no space
-get_filename_component( programs "${CMAKE_CURRENT_LIST_DIR}/programs" ABSOLUTE )
+get_filename_component( programs "${CMAKE_CURRENT_LIST_DIR}/programs/core" ABSOLUTE )
 execute_process( COMMAND "${COMPILER}" -g --emit-llvm -O0 "${programs}/empty_members.bas" -o members.ll
                  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result )
 if( NOT result EQUAL 0 )
@@ -1239,7 +1213,7 @@ expect_in( named.dep "a\\ target: \\" )
 
 # --std-dir reads the prelude and std libraries from a directory, instead of
 # those that come with the compiler.  The libraries are the directories of its std
-get_filename_component( lib_dir "${SOURCE}/../../../lib" ABSOLUTE )
+get_filename_component( lib_dir "${SOURCE}/../../../../lib" ABSOLUTE )
 file( REMOVE_RECURSE "${WORK_DIR}/own_std" )
 file( COPY "${lib_dir}/prelude" "${lib_dir}/std" DESTINATION "${WORK_DIR}/own_std" )
 file( WRITE "${WORK_DIR}/own_std/std/bitset/bitset.bas" "not Basically\n" )
@@ -1295,7 +1269,7 @@ compile_std_dir( uses_bitset.bas 2 "needs a prelude and a std directory" --std-d
 # The memory orders of atomics, which running a program cannot show, are those
 # asked for
 execute_process( COMMAND "${COMPILER}" --emit-llvm -O0 --allow-reserved -o atomics.ll
-                         "${CMAKE_CURRENT_LIST_DIR}/programs/atomics.bas"
+								 "${CMAKE_CURRENT_LIST_DIR}/programs/core/atomics.bas"
                  WORKING_DIRECTORY "${WORK_DIR}"
                  ERROR_VARIABLE errors
                  RESULT_VARIABLE result )

@@ -26,7 +26,7 @@ namespace daw::basically::parser::detail {
 			if( ( type == LexTypes::Class or type == LexTypes::Variant ) and
 			    n + 1 < lex_parts.size( ) and
 			    lex_parts[n + 1].type == LexTypes::Identifier ) {
-				in_point = n > 0 and is_word( lex_parts[n - 1], "CUSTOMIZABLE" );
+				in_point = n > 0 and is_word( lex_parts[n - 1], "customizable" );
 				in_class = ( stack.empty( ) ? std::string( ) : stack.back( ) + "." ) +
 				           std::string( lex_parts[n + 1].part );
 				for( auto const &alias : names_of_class_aliases( lex_parts, n + 2 ) ) {
@@ -92,10 +92,10 @@ namespace daw::basically::parser::detail {
 				}
 				continue;
 			}
-			if( is_word( lex_parts[n], "CUSTOMIZE" ) and n + 1 < lex_parts.size( ) ) {
+			if( is_word( lex_parts[n], "customize" ) and n + 1 < lex_parts.size( ) ) {
 				// A block's own CONSTs are read through an ALIAS or an alternative too
 				for( auto k = n + 1; k + 1 < lex_parts.size( ) and
-				                     not is_word( lex_parts[k], "ENDCUSTOMIZE" );
+				                     not is_word( lex_parts[k], "endcustomize" );
 				     ++k ) {
 					if( lex_parts[k].type == LexTypes::Const and
 					    lex_parts[k + 1].type == LexTypes::Identifier ) {
@@ -204,7 +204,7 @@ namespace daw::basically::parser::detail {
 							++of_at;
 						}
 						if( of_at < lex_parts.size( ) and
-						    is_word( lex_parts[of_at], "OF" ) ) {
+						    is_word( lex_parts[of_at], "of" ) ) {
 							at = after_brackets( at );
 						}
 					}
@@ -241,7 +241,7 @@ namespace daw::basically::parser::detail {
 		auto name =
 		  type_at( n + 1 ) == LexTypes::Equal
 		    ? std::string( "=" )
-		    : std::string( canonical_operator_name( lex_parts[n + 1].part ) );
+		              : std::string( lex_parts[n + 1].part );
 		auto at = n + 2;
 		// Gives how many there are between the brackets at at, and moves past them
 		auto const count_parts = [&] {
@@ -270,7 +270,7 @@ namespace daw::basically::parser::detail {
 			return std::nullopt;
 		}
 		// ( of T ) comes before the parameters
-		if( at + 1 < size and is_word( lex_parts[at + 1], "OF" ) ) {
+		if( at + 1 < size and is_word( lex_parts[at + 1], "of" ) ) {
 			(void)count_parts( );
 			if( type_at( at ) != LexTypes::LeftBracket ) {
 				return std::nullopt;
@@ -310,7 +310,7 @@ namespace daw::basically::parser::detail {
 		auto const parameters = [&]( bool declaring ) {
 			auto names = std::vector<std::string>( );
 			if( not is( LexTypes::LeftBracket ) or n + 1 >= size or
-			    not is_word( lex_parts[n + 1], "OF" ) ) {
+			    not is_word( lex_parts[n + 1], "of" ) ) {
 				return names;
 			}
 			for( n += 2; is( LexTypes::Identifier ); ) {
@@ -386,9 +386,9 @@ namespace daw::basically::parser::detail {
 			if( not std::exchange( at_start, false ) ) {
 				continue;
 			}
-			if( is_word( lex_parts[n], "CUSTOMIZE" ) and n + 2 < size and
+			if( is_word( lex_parts[n], "customize" ) and n + 2 < size and
 			    ( lex_parts[n + 1].type != LexTypes::LeftBracket or
-			      is_word( lex_parts[n + 2], "OF" ) ) ) {
+			      is_word( lex_parts[n + 2], "of" ) ) ) {
 				// A block declares no names, but for one with AS Name
 				auto depth = 0;
 				for( auto k = n + 1;
@@ -406,7 +406,7 @@ namespace daw::basically::parser::detail {
 						  std::string( lex_parts[k + 1].part ) );
 					}
 				}
-				while( n < size and not is_word( lex_parts[n], "ENDCUSTOMIZE" ) ) {
+				while( n < size and not is_word( lex_parts[n], "endcustomize" ) ) {
 					++n;
 				}
 				continue;
@@ -415,9 +415,9 @@ namespace daw::basically::parser::detail {
 			while( n + 1 < size and
 			       ( type == LexTypes::Private or type == LexTypes::Public or
 			         type == LexTypes::Unsafe or type == LexTypes::At or
-			         is_word( lex_parts[n], "NOINLINE" ) or
-			         is_word( lex_parts[n], "EXPORT" ) or
-			         is_word( lex_parts[n], "CUSTOMIZABLE" ) ) ) {
+			         is_word( lex_parts[n], "noinline" ) or
+			         is_word( lex_parts[n], "export" ) or
+			         is_word( lex_parts[n], "customizable" ) ) ) {
 				if( type == LexTypes::At ) {
 					++n;
 					auto depth = 0;
@@ -430,7 +430,7 @@ namespace daw::basically::parser::detail {
 						      t == LexTypes::Const or t == LexTypes::Alias or
 						      t == LexTypes::Declare or t == LexTypes::Unsafe or
 						      t == LexTypes::Operator or
-						      is_word( lex_parts[n], "EXPORT" ) ) ) {
+						      is_word( lex_parts[n], "export" ) ) ) {
 							break;
 						}
 						if( t == LexTypes::LeftBracket or
@@ -501,7 +501,7 @@ namespace daw::basically::parser::detail {
 			if( is_private != result.private_names.contains( name ) and
 			    result.declared.contains( name ) ) {
 				impl::error_location.line = lex_parts[n].line;
-				impl::do_error( name + " is declared both with and without PRIVATE" );
+				impl::do_error( name + " is declared both with and without private" );
 			}
 			if( is_private ) {
 				result.private_names.insert( name );
@@ -533,7 +533,7 @@ namespace daw::basically::parser::detail {
 		for( std::size_t n = 1; n + 1 < lex_parts.size( ) and
 		                        lex_parts[n].type != LexTypes::EndClass and
 		                        lex_parts[n].type != LexTypes::EndVariant and
-		                        not is_word( lex_parts[n], "ENDCUSTOMIZE" );
+		                        not is_word( lex_parts[n], "endcustomize" );
 		     ++n ) {
 			auto const type = lex_parts[n].type;
 			if( ( type == LexTypes::Var or type == LexTypes::Function or
@@ -639,7 +639,7 @@ namespace daw::basically::parser::detail {
 		auto add_operator = [&]( bool is_unsafe, bool is_noinline = false ) {
 			daw_fail_if(
 			  in_namespace,
-			  "An OPERATOR must be global or in a CLASS, not in a namespace" );
+			  "An operator must be global or in a class, not in a namespace" );
 			auto op = parse_statement_operator(
 			  lex_parts, state, is_prelude, is_unsafe, false );
 			op->m_func->is_noinline = is_noinline;
@@ -661,8 +661,8 @@ namespace daw::basically::parser::detail {
 		};
 		auto check_place = [&] {
 			daw_fail_if( not state.library.empty( ) and not in_namespace,
-			             std::format( "Everything in library {} is in a NAMESPACE, "
-			                          "except OPERATORs and an ALIAS of a namespace",
+			             std::format( "Everything in library {} is in a namespace, "
+			                          "except OPERATORs and an alias of a namespace",
 			                          state.library ) );
 		};
 		while( lex_parts[0].type != LexTypes::EndOfFile ) {
@@ -671,9 +671,9 @@ namespace daw::basically::parser::detail {
 			state.locals.clear( );
 			state.type_names.clear( );
 			daw_fail_if( is_when_start( lex_parts ),
-			             "WHEN is only supported in a FUNCTION or a CLASS so far, "
+			             "when is only supported in a function or a class so far, "
 			             "not at the top level or in a "
-			             "NAMESPACE" );
+			             "namespace" );
 			auto annotations = parse_annotations( lex_parts, state );
 			bool is_private = false;
 			if( lex_parts[0].type == LexTypes::Private or
@@ -692,15 +692,15 @@ namespace daw::basically::parser::detail {
 				               next != LexTypes::Function and
 				               next != LexTypes::Unsafe and next != LexTypes::Alias and
 				               next != LexTypes::Enum and
-				               not is_word( lex_parts[0], "NOINLINE" ) and
-				               not is_word( lex_parts[0], "EXPORT" ) and
-				               not is_word( lex_parts[0], "CUSTOMIZABLE" ),
-				             "PRIVATE and PUBLIC only apply to a CLASS, VARIANT, ENUM, "
-				             "FUNCTION, CONST, ALIAS or DECLARE here" );
+				               not is_word( lex_parts[0], "noinline" ) and
+				               not is_word( lex_parts[0], "export" ) and
+				               not is_word( lex_parts[0], "customizable" ),
+				             "private and public only apply to a class, variant, enum, "
+				             "function, const, alias or declare here" );
 			}
 			bool is_exported = false;
-			if( is_word( lex_parts[0], "EXPORT" ) ) {
-				daw_fail_if( is_private, "EXPORT and PRIVATE cannot be used together" );
+			if( is_word( lex_parts[0], "export" ) ) {
+				daw_fail_if( is_private, "export and private cannot be used together" );
 				lex_parts.remove_prefix( );
 				is_exported = true;
 				auto const next = lex_parts[0].type;
@@ -708,20 +708,20 @@ namespace daw::basically::parser::detail {
 				  next != LexTypes::Class and next != LexTypes::Enum and
 				    next != LexTypes::Function and next != LexTypes::Const and
 				    next != LexTypes::Unsafe and
-				    not is_word( lex_parts[0], "NOINLINE" ),
-				  "EXPORT only applies to a FUNCTION, CLASS, ENUM or CONST" );
+				    not is_word( lex_parts[0], "noinline" ),
+				  "export only applies to a function, class, enum or const" );
 			}
 			daw_fail_if( not annotations.empty( ) and
 			               lex_parts[0].type != LexTypes::Class and
-			               not is_word( lex_parts[0], "CUSTOMIZABLE" ) and
-			               not is_word( lex_parts[0], "CUSTOMIZE" ) and
+			               not is_word( lex_parts[0], "customizable" ) and
+			               not is_word( lex_parts[0], "customize" ) and
 			               lex_parts[0].type != LexTypes::Variant and
 			               lex_parts[0].type != LexTypes::Enum,
-			             "@annotations at top level are only supported on CLASS, "
-			             "VARIANT and ENUM declarations" );
-			if( is_word( lex_parts[0], "IMPORT" ) ) {
+			             "@annotations at top level are only supported on class, "
+			             "variant and enum declarations" );
+			if( is_word( lex_parts[0], "import" ) ) {
 				daw_fail_if( in_namespace or state.imports_ended,
-				             "An IMPORT has to be before everything else in its file" );
+				             "An import has to be before everything else in its file" );
 				lex_parts.remove_prefix( );
 				(void)expect_identifier(
 				  lex_parts,
@@ -738,20 +738,20 @@ namespace daw::basically::parser::detail {
 			    lex_parts[0].type != LexTypes::EndOfLine ) {
 				state.imports_ended = true;
 			}
-			if( is_word( lex_parts[0], "NOINLINE" ) ) {
+			if( is_word( lex_parts[0], "noinline" ) ) {
 				lex_parts.remove_prefix( );
 				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
 				if( accept( lex_parts, LexTypes::Operator ) ) {
-					daw_fail_if( is_exported, "An OPERATOR cannot be EXPORTed" );
+					daw_fail_if( is_exported, "An operator cannot be EXPORTed" );
 					add_operator( is_unsafe, true );
 					continue;
 				}
 				check_place( );
 				daw_fail_if(
 				  lex_parts[0].type != LexTypes::Function,
-				  "NOINLINE is only for a FUNCTION or an OPERATOR with a body" );
+				  "noinline is only for a function or an operator with a body" );
 				daw_fail_if( is_macro_keyword( lex_parts.pop_front( ) ),
-				             "A MACRO cannot be NOINLINE, as it is always expanded" );
+				             "A macro cannot be noinline, as it is always expanded" );
 				auto f = parse_statement_function( lex_parts,
 				                                   state,
 				                                   ast::Access::Default,
@@ -762,22 +762,22 @@ namespace daw::basically::parser::detail {
 				add( std::move( f ) );
 				continue;
 			}
-			if( is_word( lex_parts[0], "CUSTOMIZABLE" ) ) {
+			if( is_word( lex_parts[0], "customizable" ) ) {
 				lex_parts.remove_prefix( );
 				daw_fail_if( lex_parts[0].type != LexTypes::Class,
-				             "CUSTOMIZABLE is only for a CLASS" );
-				daw_fail_if( is_exported, "A CUSTOMIZABLE CLASS cannot be EXPORTed" );
+				             "customizable is only for a class" );
+				daw_fail_if( is_exported, "A customizable class cannot be EXPORTed" );
 				lex_parts.remove_prefix( );
 				check_place( );
 				add_class_locals( lex_parts, state );
 				daw_fail_if(
 				  not annotations.empty( ),
-				  "@annotations are for CUSTOMIZE blocks, not a CUSTOMIZABLE CLASS" );
+				  "@annotations are for customize blocks, not a customizable class" );
 				auto c = parse_statement_class( lex_parts, state, true );
 				add( std::move( c ) );
 				continue;
 			}
-			if( is_word( lex_parts[0], "CUSTOMIZE" ) ) {
+			if( is_word( lex_parts[0], "customize" ) ) {
 				lex_parts.remove_prefix( );
 				check_place( );
 				add_class_locals( lex_parts, state );
@@ -804,19 +804,19 @@ namespace daw::basically::parser::detail {
 				if( not in_namespace and not is_prelude ) {
 					auto const root = name.substr( 0, name.find( '.' ) );
 					daw_fail_if( root == "std" and not state.allow_reserved,
-					             "NAMESPACE std is the standard library's, so nothing "
+					             "namespace std is the standard library's, so nothing "
 					             "else can add names to it" );
 				}
 				expect( lex_parts,
 				        LexTypes::EndOfLine,
-				        "Expected end of line after NAMESPACE" );
+				        "Expected end of line after namespace" );
 				state.namespace_stack.push_back( state.prefix( ) + name );
 				parse_top_level( lex_parts, state, result, is_prelude, true );
 				state.namespace_stack.pop_back( );
 				break;
 			}
 			case LexTypes::EndNamespace:
-				daw_fail_if( not in_namespace, "ENDNAMESPACE without a NAMESPACE" );
+				daw_fail_if( not in_namespace, "endnamespace without a namespace" );
 				expect_end_of_statement( lex_parts );
 				return;
 			case LexTypes::Alias:
@@ -881,7 +881,7 @@ namespace daw::basically::parser::detail {
 				break;
 			case LexTypes::Function: {
 				bool const is_macro = is_macro_keyword( keyword );
-				daw_fail_if( is_exported and is_macro, "A MACRO cannot be EXPORTed" );
+				daw_fail_if( is_exported and is_macro, "A macro cannot be EXPORTed" );
 				check_place( );
 				add( parse_statement_function( lex_parts,
 				                               state,
@@ -897,7 +897,7 @@ namespace daw::basically::parser::detail {
 			case LexTypes::Unsafe:
 				if( lex_parts[0].type == LexTypes::Function ) {
 					bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
-					daw_fail_if( is_exported and is_macro, "A MACRO cannot be EXPORTed" );
+					daw_fail_if( is_exported and is_macro, "A macro cannot be EXPORTed" );
 					check_place( );
 					add( parse_statement_function( lex_parts,
 					                               state,
@@ -906,26 +906,26 @@ namespace daw::basically::parser::detail {
 					                               is_macro,
 					                               is_exported ) );
 				} else {
-					daw_fail_if( is_exported, "An OPERATOR cannot be EXPORTed" );
+					daw_fail_if( is_exported, "An operator cannot be EXPORTed" );
 					expect( lex_parts,
 					        LexTypes::Operator,
-					        "UNSAFE must be followed by FUNCTION or OPERATOR" );
+					        "unsafe must be followed by function or operator" );
 					add_operator( true );
 				}
 				break;
 			case LexTypes::ReadOnly:
 				impl::do_error(
-				  "There are no global variables; READONLY VAR is not allowed at the "
+				  "There are no global variables; readonly var is not allowed at the "
 				  "top "
-				  "level.  Use CONST for constants" );
+				  "level.  Use const for constants" );
 			case LexTypes::Var:
 				impl::do_error(
-				  "There are no global variables; VAR is not allowed at the top "
-				  "level.  Use CONST for constants" );
+				  "There are no global variables; var is not allowed at the top "
+				  "level.  Use const for constants" );
 			case LexTypes::Let:
-				impl::do_error( "LET is reserved.  Use VAR to declare a variable" );
+				impl::do_error( "let is reserved.  Use var to declare a variable" );
 			case LexTypes::Cache:
-				impl::do_error( "CACHE only applies to class members" );
+				impl::do_error( "cache only applies to class members" );
 			case LexTypes::Unknown:
 			case LexTypes::As:
 			case LexTypes::At:
@@ -997,11 +997,11 @@ namespace daw::basically::parser::detail {
 			case LexTypes::While:
 			default:
 				impl::do_error(
-				  "Only CLASS, ENUM, FUNCTION, OPERATOR, ALIAS, CONST, DECLARE and "
-				  "NAMESPACE are allowed at the top level" );
+				  "Only class, enum, function, operator, alias, const, declare and "
+				  "namespace are allowed at the top level" );
 			}
 		}
-		daw_fail_if( in_namespace, "Expected ENDNAMESPACE" );
+		daw_fail_if( in_namespace, "Expected endnamespace" );
 	}
 	void add_operators( parser_state &state,
 	                    std::vector<operator_reg_item> const &operators ) {
@@ -1189,12 +1189,12 @@ namespace daw::basically::parser::detail {
 		state.register_operator_def( "<=", operator_type::Infix, 10 );
 		state.register_operator_def( ">", operator_type::Infix, 10 );
 		state.register_operator_def( ">=", operator_type::Infix, 10 );
-		state.register_operator_def( "NOT", operator_type::Prefix, 11 );
-		state.register_operator_def( "AND", operator_type::Infix, 12 );
-		state.register_operator_def( "AND_NSS", operator_type::Infix, 12 );
-		state.register_operator_def( "XOR", operator_type::Infix, 13 );
-		state.register_operator_def( "OR", operator_type::Infix, 14 );
-		state.register_operator_def( "OR_NSS", operator_type::Infix, 14 );
+		state.register_operator_def( "not", operator_type::Prefix, 11 );
+		state.register_operator_def( "and", operator_type::Infix, 12 );
+		state.register_operator_def( "and_nss", operator_type::Infix, 12 );
+		state.register_operator_def( "xor", operator_type::Infix, 13 );
+		state.register_operator_def( "or", operator_type::Infix, 14 );
+		state.register_operator_def( "or_nss", operator_type::Infix, 14 );
 	}
 } // namespace daw::basically::parser::detail
 

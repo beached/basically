@@ -19,7 +19,7 @@ namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionValueEnum::generate_code(
 	  compile::generate_code_state &state ) const {
 		daw_fail_if( not decl or not decl->is_numbered,
-		             "Unexpected unchecked ENUM value" );
+		             "Unexpected unchecked enum value" );
 		return state.enum_constant( checked_type, decl->values[index].number );
 	}
 } // namespace daw::basically::ast

@@ -23,10 +23,10 @@ namespace daw::basically::check::detail {
 		}
 		// The prelude's own classes, such as __Maybe, mean nothing to a program
 		if( outer_class and outer_class->generic and
-		    not message.starts_with( "In CLASS" ) and
+		    not message.starts_with( "In class" ) and
 		    not outer_class->name.starts_with( "__" ) ) {
 			impl::do_error(
-			  std::format( "In CLASS {}: {}", outer_class->name, message ) );
+			  std::format( "In class {}: {}", outer_class->name, message ) );
 		}
 		impl::do_error( message );
 	}
@@ -66,7 +66,7 @@ namespace daw::basically::check::detail {
 		  is_operator( f ) or
 		  ( f.owner and ( f.name == "()" or f.name == "[]" or f.name == "[]=" ) );
 		return std::format( "In {} {}{}",
-		                    op ? "OPERATOR" : "FUNCTION",
+		                    op ? "operator" : "function",
 		                    function_label( f ),
 		                    bindings_label( f ).empty( )
 		                      ? std::string( )
@@ -138,8 +138,7 @@ namespace daw::basically::check::detail {
 			  daw::make_unique<ASTNodeExpressionTypeName>( std::to_string( value ) );
 			type->number = c.get( );
 			prog.number_constants.push_back( std::move( c ) );
-			prog.types.types.push_back( std::move( type ) );
-			result = prog.types.types.back( ).get( );
+			result = prog.types.add( std::move( type ) );
 		}
 		return result;
 	}
@@ -182,7 +181,7 @@ namespace daw::basically::check::detail {
 		c->file = name.file;
 		auto *constant = c.get( );
 		prog.number_constants.push_back( std::move( c ) );
-		pending_constants.push_back( pending_constant{
+		add_pending_constant( pending_constant{
 		  constant, int64, ctx ? ctx->function : nullptr, impl::error_location } );
 		auto const worked_out = constant_extent( value_of( constant ) );
 		fail_if(
@@ -201,26 +200,40 @@ namespace daw::basically::check::detail {
 		if( found == generic_classes.end( ) ) {
 			fail( unknown_name(
 			  name,
-			  std::format( "{} is not a generic CLASS, so it takes no ( of ... )",
+			  std::format( "{} is not a generic class, so it takes no ( of ... )",
 				             name ) ) );
 		}
 		auto const &generic = *found->second;
-		fail_if( types.size( ) != generic.type_params.size( ),
-		         std::format( "CLASS {} takes {} type{}, not {}",
+		// Those before the pack, and how many the pack stands for
+		auto const fixed =
+		  generic.type_params.size( ) - ( generic.pack_type.empty( ) ? 0U : 1U );
+		auto const packed = types.size( ) < fixed ? 0U : types.size( ) - fixed;
+		auto const param_name = [&]( std::size_t n ) {
+			return n < fixed ? generic.type_params[n]
+			                 : ast::pack_element( generic.pack_type, n - fixed );
+		};
+		fail_if( not generic.pack_type.empty( ) and types.size( ) < fixed,
+		         std::format( "class {} takes at least {} type{}, not {}",
+		                      name,
+		                      fixed,
+		                      fixed == 1 ? "" : "s",
+		                      types.size( ) ) );
+		fail_if( generic.pack_type.empty( ) and types.size( ) != fixed,
+		         std::format( "class {} takes {} type{}, not {}",
 		                      name,
 		                      generic.type_params.size( ),
 		                      generic.type_params.size( ) == 1 ? "" : "s",
 		                      types.size( ) ) );
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
-			auto const &param = generic.type_params[n];
+			auto const param = param_name( n );
 			bool const number = is_number_param( generic.number_params, param );
 			fail_if( number and not types[n]->number,
-			         std::format( "{} of CLASS {} is a number, not the type {}",
+			         std::format( "{} of class {} is a number, not the type {}",
 			                      param,
 			                      name,
 			                      type_name( types[n] ) ) );
 			fail_if( not number and types[n]->number,
-			         std::format( "{} of CLASS {} is a type, not the number {}",
+			         std::format( "{} of class {} is a type, not the number {}",
 			                      param,
 			                      name,
 			                      type_name( types[n] ) ) );
@@ -239,7 +252,7 @@ namespace daw::basically::check::detail {
 				full += ( n == 0 ? "" : ", " ) + t->identifier;
 				continue;
 			}
-			fail_if( is_any( t ), "Any can only be the type of a CATCH variable" );
+			fail_if( is_any( t ), "Any can only be the type of a catch variable" );
 			full += ( n == 0 ? "" : ", " ) + type_name( t );
 			auto const element = prog.types.innermost( t );
 			of_handle = of_handle or is_handle( element );
@@ -260,13 +273,13 @@ namespace daw::basically::check::detail {
 		}
 		fail_if(
 		  depth > 16U,
-		  std::format( "CLASS {} uses itself with ever more types, such as {}...",
-		               name,
+		  std::format( "class {} uses itself with ever more types, such as {}...",
+			             name,
 		               full.substr( 0, 80 ) ) );
 		if( not generic.number_params.empty( ) ) {
 			// One that uses itself with another number does not end by itself
 			fail_if( ++number_copies[name] > 1000U,
-			         std::format( "CLASS {} is used with more than 1000 different "
+			         std::format( "class {} is used with more than 1000 different "
 			                      "sets of numbers, the last {}, as if it "
 			                      "uses itself with ever more numbers",
 			                      name,
@@ -286,7 +299,7 @@ namespace daw::basically::check::detail {
 			copy->annotations.push_back( clone_node( a ) );
 		}
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
-			copy->type_bindings.emplace_back( generic.type_params[n], types[n] );
+			copy->type_bindings.emplace_back( param_name( n ), types[n] );
 		}
 		auto prepare = [&]( ASTNodeStatementFunction &f ) {
 			if( f.name == generic.name ) {
@@ -301,7 +314,22 @@ namespace daw::basically::check::detail {
 		                               ASTNodeStatementClass const &from,
 		                               ASTNodeStatementClass &to ) -> void {
 			for( auto const &v : from.variables ) {
-				to.append_variable( clone_node( v ) );
+				if( not v->is_pack ) {
+					to.append_variable( clone_node( v ) );
+					continue;
+				}
+				// One member for each type of the pack
+				for( std::size_t n = 0; n < packed; ++n ) {
+					// Its name is the pack's, which the copy is not to expand
+					auto *saved = std::exchange( ast::current_expansion, nullptr );
+					auto member = clone_node( v );
+					ast::current_expansion = saved;
+					member->is_pack = false;
+					member->identifier->identifier_name =
+					  ast::pack_element( v->identifier->identifier_name, n );
+					member->type->identifier = ast::pack_element( generic.pack_type, n );
+					to.append_variable( std::move( member ) );
+				}
 			}
 			for( auto const &f : from.functions ) {
 				to.append_function( clone_node( f ) );
@@ -345,7 +373,7 @@ namespace daw::basically::check::detail {
 				// The block's ( of ... ) names are the class's too.  Where the point
 				// has one that the block uses for another type, the point's is renamed
 				auto const matched = match_customization( *copy->block, types );
-				daw_fail_if( not matched, "A generic CUSTOMIZE no longer matches" );
+				daw_fail_if( not matched, "A generic customize no longer matches" );
 				for( auto const &[param, bound] : *matched ) {
 					copy->block_with += std::format(
 					  "{}{} = {}",
@@ -369,7 +397,22 @@ namespace daw::basically::check::detail {
 			merge_customization(
 			  generic, copy->block, *copy, full, renames, prepare );
 		} else {
-			copy_members( generic, *copy );
+			// The functions are copied with the pack member standing for its
+			// members, as a function with a pack is for its arguments
+			auto const pack_member =
+			  std::ranges::find_if( generic.variables, []( auto const &v ) {
+				  return v->is_pack;
+			  } );
+			if( pack_member == generic.variables.end( ) ) {
+				copy_members( generic, *copy );
+			} else {
+				auto expansion = ast::pack_expansion{
+				  ( *pack_member )->identifier->identifier_name, packed };
+				auto *saved = std::exchange( ast::current_expansion, &expansion );
+				copy_members( generic, *copy );
+				ast::current_expansion = saved;
+				add_pack_access( *copy, expansion.pack, packed );
+			}
 		}
 		auto const *invariant_from =
 		  generic.invariant_fn or not copy->block ? &generic : copy->block;
@@ -424,7 +467,7 @@ namespace daw::basically::check::detail {
 				  return f->name == "()";
 			  } );
 			daw_fail_if( call == ci.methods.end( ),
-			             "std.Function has no OPERATOR ()" );
+			             "std.Function has no operator ()" );
 			fv.call = *call;
 			unfilled_functions.insert( fv.call );
 		}
@@ -461,12 +504,12 @@ namespace daw::basically::check::detail {
 				         ".mutable_view( ) on the View instead" );
 				auto const int64 = prog.types.get( "Int64" );
 				auto const needs = std::format(
-				  "{}( of {} ): CLASS {} needs FUNCTION size( ) AS Int64 and "
-				  "OPERATOR []( index AS Int64 ){}",
+				  "{}( of {} ): class {} needs function size( ) as Int64 and "
+				  "operator []( index as Int64 ){}",
 				  generic.name,
 				  type_name( viewed ),
 				  tci->decl->name,
-				  is_mut ? " and OPERATOR []=( index AS Int64, value )" : "" );
+				  is_mut ? " and operator []=( index as Int64, value )" : "" );
 				ensure_signed( *tci );
 				// The classes are signed in turn, so this one's turn may not have
 				// come yet
@@ -513,12 +556,12 @@ namespace daw::basically::check::detail {
 				fail_if( not getter, needs );
 				check_access( getter->access,
 				              *tci,
-				              std::format( "OPERATOR [] of {}", tci->decl->name ) );
+				              std::format( "operator [] of {}", tci->decl->name ) );
 				if( getter->is_generic( ) ) {
 					getter = instantiate( *getter, { int64 } );
 				}
 				fail_if( not getter->checked_result_type,
-				         std::format( "OPERATOR [] of CLASS {} needs a result",
+				         std::format( "operator [] of class {} needs a result",
 				                      tci->decl->name ) );
 				ci.view_size = size_fn;
 				ci.view_getter = getter;
@@ -528,13 +571,13 @@ namespace daw::basically::check::detail {
 					fail_if( not setter, needs );
 					check_access( setter->access,
 					              *tci,
-					              std::format( "OPERATOR []= of {}", tci->decl->name ) );
+					              std::format( "operator []= of {}", tci->decl->name ) );
 					ci.view_setter = setter;
 				}
 			} else {
 				fail( std::format(
 				  "{}( of {} ): {} is not viewable (needs an array, fixed array, or a "
-				  "CLASS with size( ) AS Int64 and OPERATOR []( index AS Int64 ))",
+				  "class with size( ) as Int64 and operator []( index as Int64 ))",
 				  generic.name,
 				  type_name( viewed ),
 				  type_name( viewed ) ) );
@@ -549,6 +592,70 @@ namespace daw::basically::check::detail {
 		}
 		return t;
 	}
+	/// The [] and []= of each element of a class's pack member, which a
+	/// constant index picks among.  A class with its own OPERATOR [] has only
+	/// that
+	void checker::add_pack_access( ASTNodeStatementClass &copy,
+	                               std::string const &member,
+	                               std::size_t count ) {
+		if( std::ranges::any_of( copy.operators, []( auto const &op ) {
+			    auto const *f =
+			      ast::dyn_cast<ASTNodeStatementFunctionUser>( op->m_func.get( ) );
+			    return f and ( f->name == "[]" or f->name == "[]=" );
+		    } ) ) {
+			return;
+		}
+		for( std::size_t n = 0; n < count; ++n ) {
+			auto const element = ast::pack_element( member, n );
+			auto const *v = std::ranges::find_if(
+			                  copy.variables,
+			                  [&]( auto const &m ) {
+				                  return m->identifier->identifier_name == element;
+			                  } )
+			                  ->get( );
+			for( bool const is_set : { false, true } ) {
+				auto f = daw::make_unique<ASTNodeStatementFunctionUser>(
+				  is_set ? "[]=" : "[]" );
+				f->line = v->line;
+				f->file = v->file;
+				f->pack_index = static_cast<int>( n );
+				f->type_bindings = copy.type_bindings;
+				auto index = daw::make_unique<ASTNodeStatementFunctionParam>( "_" );
+				index->type = daw::make_unique<ASTNodeExpressionTypeName>( "Int64" );
+				f->params.push_back( std::move( index ) );
+				auto body = daw::make_unique<ASTNodeBlock>( );
+				auto access = daw::make_unique<ASTNodeIdentifier>( element );
+				access->line = v->line;
+				access->file = v->file;
+				if( is_set ) {
+					auto value =
+					  daw::make_unique<ASTNodeStatementFunctionParam>( "value" );
+					value->type = clone_node( v->type );
+					f->params.push_back( std::move( value ) );
+					auto source = daw::make_unique<ASTNodeIdentifier>( "value" );
+					source->line = v->line;
+					source->file = v->file;
+					auto assignment =
+					  daw::make_unique<ASTNodeExpressionOperatorBuiltinAssignment>(
+					    std::move( access ), std::move( source ) );
+					assignment->line = v->line;
+					assignment->file = v->file;
+					body->append( std::move( assignment ) );
+				} else {
+					f->set_result_type( clone_node( v->type ) );
+					auto result =
+					  daw::make_unique<ASTNodeStatementReturn>( std::move( access ) );
+					result->line = v->line;
+					result->file = v->file;
+					body->append( std::move( result ) );
+				}
+				f->body = std::move( body );
+				f->end_line = v->line;
+				copy.append_operator(
+				  daw::make_unique<ASTNodeStatementOperator>( std::move( f ), 0U ) );
+			}
+		}
+	}
 	/// An error when a generic class's WHERE is FALSE for types
 	void checker::require_class_where( ASTNodeStatementClass const &generic,
 	                                   std::string const &full,
@@ -560,12 +667,17 @@ namespace daw::basically::check::detail {
 		f->line = generic.line;
 		f->file = generic.file;
 		f->where = clone_node( generic.where );
+		auto const fixed =
+		  generic.type_params.size( ) - ( generic.pack_type.empty( ) ? 0U : 1U );
 		for( std::size_t n = 0; n < types.size( ); ++n ) {
-			f->type_bindings.emplace_back( generic.type_params[n], types[n] );
+			f->type_bindings.emplace_back(
+			  n < fixed ? generic.type_params[n]
+				          : ast::pack_element( generic.pack_type, n - fixed ),
+			  types[n] );
 		}
 		auto const why = unmet_where( *f, { }, full );
 		fail_if( not why.empty( ),
-		         std::format( "CLASS {} {}", generic.name, why ) );
+		         std::format( "class {} {}", generic.name, why ) );
 	}
 	/// Resolves the signatures of an instance's functions, the first time
 	void checker::ensure_signed( class_info &ci ) {
@@ -694,15 +806,7 @@ namespace daw::basically::check::detail {
 		signature_states.erase( &ci );
 		prog.classes.erase( t );
 		class_instance_of.erase( name );
-		auto types = daw::vector<ast::ASTNodeExpressionTypeNamePtr>( );
-		for( auto &x : prog.types.types ) {
-			if( x->identifier == name ) {
-				dropped_types.push_back( std::move( x ) );
-			} else {
-				types.push_back( std::move( x ) );
-			}
-		}
-		prog.types.types = std::move( types );
+		prog.types.drop_by_identifier( name, dropped_types );
 	}
 	/// Whether code can be generated for a class now
 	bool checker::is_complete( class_info const &ci ) {
@@ -801,9 +905,8 @@ namespace daw::basically::check::detail {
 	}
 	void checker::check_access( Access access, class_info const &ci,
 	                            std::string const &what ) {
-		fail_if( access == Access::Private and
-		           not( ctx and ctx->function->owner == ci.decl ),
-		         std::format( "{} is PRIVATE to CLASS {}", what, ci.decl->name ) );
+		fail_if( access == Access::Private and not written_in( ci.decl ),
+		         std::format( "{} is private to class {}", what, ci.decl->name ) );
 	}
 	/// Works out the types of a class's member variables, checking their
 	/// initializers.  A class cannot contain itself.  An array of it is not
@@ -816,8 +919,8 @@ namespace daw::basically::check::detail {
 		}
 		fail_if(
 		  st == CheckState::InProgress,
-		  std::format( "CLASS {} contains itself.  Use an array for recursive "
-		               "data",
+		  std::format( "class {} contains itself.  Use an array for recursive "
+			             "data",
 		               ci.decl->name ) );
 		st = CheckState::InProgress;
 		auto *saved = std::exchange( ctx, nullptr );
@@ -829,8 +932,8 @@ namespace daw::basically::check::detail {
 		++checking_members;
 		fail_if(
 		  ci.decl->layout == ClassLayout::Union and ci.members.empty( ),
-		  std::format( "CLASS {} is LAYOUT UNION, so it needs a member variable",
-		               ci.decl->name ) );
+		  std::format( "class {} is layout union, so it needs a member variable",
+			             ci.decl->name ) );
 		if( ci.decl->alignment ) {
 			ci.requested_alignment =
 			  check_alignment( *ci.decl->alignment, "Class alignment" );
@@ -840,7 +943,7 @@ namespace daw::basically::check::detail {
 			bool first_defaultable = false;
 			for( std::size_t idx = 0; idx < ci.alternatives.size( ); ++idx ) {
 				auto *alt = ci.alternatives[idx];
-				auto const what = std::format( "In VARIANT {}: the alternative {}",
+				auto const what = std::format( "In variant {}: the alternative {}",
 				                               ci.decl->name,
 				                               alt->identifier->identifier_name );
 				if( alt->is_unit_alternative ) {
@@ -888,7 +991,7 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		for( auto *m : ci.members ) {
-			auto const what = std::format( "In CLASS {}: the member variable {}",
+			auto const what = std::format( "In class {}: the member variable {}",
 			                               ci.decl->name,
 			                               m->identifier->identifier_name );
 			TypePtr t = m->type ? resolve_type( *m->type ) : nullptr;
@@ -920,23 +1023,23 @@ namespace daw::basically::check::detail {
 				bool const made = not m->rhs and m != ci.maybe;
 				fail_if(
 				  made and not mc->has_default_constructor,
-				  std::format( "{} needs a value, as CLASS {} has no constructor "
-				               "that takes no arguments",
+				  std::format( "{} needs a value, as class {} has no constructor "
+					             "that takes no arguments",
 				               what,
 				               mc->decl->name ) );
 				ensure_lifetime( *mc, made );
 			}
 			fail_if( is_handle( prog.types.innermost( t ) ) and
 			           m->access != Access::Private,
-			         what + " is a Handle, which is unsafe, so it must be PRIVATE" );
+			         what + " is a Handle, which is unsafe, so it must be private" );
 			if( ci.decl->layout == ClassLayout::Union ) {
 				check_union_member( *m, t, what );
 			}
 			fail_if( ci.decl->layout == ClassLayout::C and not is_c_value( t ),
 			         std::format(
-			           "{} is a {}, which C does not have.  CLASS {} is LAYOUT C, "
+			           "{} is a {}, which C does not have.  class {} is layout c, "
 			           "so its member variables can only be numbers, Booleans, "
-			           "Char8s, Bytes, Handles, LAYOUT C classes and fixed arrays "
+			           "Char8s, Bytes, Handles, layout c classes and fixed arrays "
 			           "of them",
 			           what,
 			           type_name( t ),
@@ -1026,11 +1129,11 @@ namespace daw::basically::check::detail {
 		}
 		if( ci->decl->layout == ClassLayout::Union ) {
 			return std::format(
-			  "{} is LAYOUT UNION, and nothing says which member it holds",
+			  "{} is layout union, and nothing says which member it holds",
 			  type_name( t ) );
 		}
 		if( ci->decl->layout == ClassLayout::Variant ) {
-			return std::format( "{} is a VARIANT, not plain bits", type_name( t ) );
+			return std::format( "{} is a variant, not plain bits", type_name( t ) );
 		}
 		if( ci->members.empty( ) ) {
 			return std::format( "{} has no member variables", type_name( t ) );
@@ -1060,13 +1163,13 @@ namespace daw::basically::check::detail {
 		fail_if( static_cast<bool>( m.rhs ),
 		         what +
 		           " cannot have a value, as it shares its memory with the others. "
-		           " A LAYOUT "
-		           "UNION starts as all zeros" );
+		           " A layout "
+		           "union starts as all zeros" );
 		fail_if( not is_c_value( t ) or has_lifetime( t ),
-		         std::format( "{} is a {}.  The member variables of a LAYOUT UNION "
+		         std::format( "{} is a {}.  The member variables of a layout union "
 		                      "can only be numbers, "
-		                      "Booleans, Char8s, Bytes, Handles, LAYOUT C or "
-		                      "LAYOUT UNION classes with no "
+		                      "Booleans, Char8s, Bytes, Handles, layout c or "
+		                      "layout union classes with no "
 		                      "destructor or copy constructor, in them or their "
 		                      "members, and fixed arrays of them",
 		                      what,
@@ -1094,9 +1197,9 @@ namespace daw::basically::check::detail {
 		fail_if( ci.decl->layout == ClassLayout::Union and
 		           not( ctx and ctx->function->is_unsafe ) and
 		           not assigned_places.contains( &e ),
-		         std::format( "Reading {}.{} is an unsafe operation, as CLASS {} "
-		                      "is LAYOUT UNION, so it "
-		                      "can only be done in an UNSAFE FUNCTION",
+		         std::format( "Reading {}.{} is an unsafe operation, as class {} "
+		                      "is layout union, so it "
+		                      "can only be done in an unsafe function",
 		                      ci.decl->name,
 		                      member,
 		                      ci.decl->name ) );
@@ -1105,15 +1208,13 @@ namespace daw::basically::check::detail {
 	void checker::note_assigned( ASTNodeExpression const *e ) {
 		while( e ) {
 			assigned_places.insert( e );
-			if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( e );
-			    b ) {
+			if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( e ); b ) {
 				e = b->expression.get( );
 			} else if( auto const *m =
-			             dynamic_cast<ASTNodeExpressionMemberAccess const *>( e );
+			             ast::dyn_cast<ASTNodeExpressionMemberAccess>( e );
 			           m ) {
 				e = m->object.get( );
-			} else if( auto const *ix =
-			             dynamic_cast<ASTNodeExpressionIndex const *>( e );
+			} else if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( e );
 			           ix ) {
 				e = ix->target.get( );
 			} else {
@@ -1137,13 +1238,32 @@ namespace daw::basically::check::detail {
 			class_alias_names.insert( a->identifier->identifier );
 		}
 		fail_if( c.name == "Type",
-		         "CLASS Type: Type is what a parameter that is a type is declared "
+		         "class Type: Type is what a parameter that is a type is declared "
 		         "as, T as Type const" );
 		fail_if( generic_classes.contains( c.name ) or
 		           find_type( c.name, 0 ) != nullptr,
-		         std::format( "CLASS {}: {} is already a type", c.name, c.name ) );
+		         std::format( "class {}: {} is already a type", c.name, c.name ) );
+		auto packs = 0U;
+		for( auto const &v : c.variables ) {
+			if( not v->is_pack ) {
+				continue;
+			}
+			++packs;
+			fail_if( c.pack_type.empty( ) or not v->type or
+			           v->type->identifier != c.pack_type or v->type->rank != 0 or
+			           not v->type->type_args.empty( ),
+			         std::format( "class {}: a member that is a pack is written "
+			                      "as ...Ts, for the ...Ts in ( of ... )",
+			                      c.name ) );
+			fail_if( static_cast<bool>( v->rhs ),
+			         std::format( "class {}: a member that is a pack has no value",
+			                      c.name ) );
+		}
+		fail_if(
+		  packs > 1U,
+		  std::format( "class {} can have one member that is a pack", c.name ) );
 		if( not c.type_params.empty( ) ) {
-			check_type_names( std::format( "CLASS {}", c.name ), c.type_params );
+			check_type_names( std::format( "class {}", c.name ), c.type_params );
 			generic_classes.emplace( c.name, &c );
 			return;
 		}
@@ -1185,17 +1305,17 @@ namespace daw::basically::check::detail {
 		auto const here = impl::location_scope( e.line, e.file );
 		declared_enums.push_back( &e );
 		fail_if( e.name == "Type",
-		         "ENUM Type: Type is what a parameter that is a type is declared "
+		         "enum Type: Type is what a parameter that is a type is declared "
 		         "as, T as Type const" );
 		fail_if( generic_classes.contains( e.name ) or
 		           find_type( e.name, 0 ) != nullptr,
-		         std::format( "ENUM {}: {} is already a type", e.name, e.name ) );
+		         std::format( "enum {}: {} is already a type", e.name, e.name ) );
 		auto held = type_info{ TypeKind::Boolean, 0 };
 		bool const known = builtin_type_info( e.underlying, held );
 		bool const integer = held.kind == TypeKind::SignedInteger or
 		                     held.kind == TypeKind::UnsignedInteger;
 		fail_if( not known or not integer or held.bits > 64U,
-		         std::format( "ENUM {}: it is held as an integer of up to 64 bits, "
+		         std::format( "enum {}: it is held as an integer of up to 64 bits, "
 		                      "such as UInt8 or Int32, "
 		                      "not {}",
 		                      e.name,
@@ -1206,7 +1326,7 @@ namespace daw::basically::check::detail {
 		for( auto const &v : e.values ) {
 			auto const at = impl::location_scope( v.line, e.file );
 			fail_if( not names.insert( v.name ).second,
-			         std::format( "ENUM {}: {} is declared twice", e.name, v.name ) );
+			         std::format( "enum {}: {} is declared twice", e.name, v.name ) );
 		}
 		prog.enums.push_back( prog.types.get_enum( e ) );
 	}
@@ -1223,16 +1343,14 @@ namespace daw::basically::check::detail {
 			auto const *v = std::get_if<__int128>( &*c );
 			return v ? in_range( *v ) : std::nullopt;
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return enum_number( *b->expression );
 		}
-		if( auto const *i = dynamic_cast<ASTNodeIdentifier const *>( &e ); i ) {
-			auto const *c =
-			  dynamic_cast<ASTNodeStatementConst const *>( i->declaration );
+		if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( &e ); i ) {
+			auto const *c = ast::dyn_cast<ASTNodeStatementConst>( i->declaration );
 			return c ? enum_number( value_of( c ) ) : std::nullopt;
 		}
-		auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		auto const right =
 		  op and op->right ? enum_number( *op->right ) : std::nullopt;
 		if( not right ) {
@@ -1291,8 +1409,8 @@ namespace daw::basically::check::detail {
 		auto const here = impl::location_scope( e.line, e.file );
 		fail_if(
 		  e.is_numbering,
-		  std::format( "ENUM {}: the number of one of its values uses the ENUM",
-		               e.name ) );
+		  std::format( "enum {}: the number of one of its values uses the enum",
+			             e.name ) );
 		e.is_numbering = true;
 		auto const held = prog.types.get( e.underlying );
 		auto next = __int128{ 0 };
@@ -1304,15 +1422,15 @@ namespace daw::basically::check::detail {
 				auto const number =
 				  t and is_integer( t ) ? enum_number( *v.value ) : std::nullopt;
 				fail_if( not number,
-				         std::format( "ENUM {}: the number of {} has to be an integer "
+				         std::format( "enum {}: the number of {} has to be an integer "
 				                      "constant, such as 3, a "
-				                      "CONST, or 1 << 4",
+				                      "const, or 1 << 4",
 				                      e.name,
 				                      v.name ) );
 				next = *number;
 			}
 			fail_if( not integer_fits( next, held ),
-			         std::format( "ENUM {}: the number of {} does not fit in {}",
+			         std::format( "enum {}: the number of {} does not fit in {}",
 			                      e.name,
 			                      v.name,
 			                      e.underlying ) );
@@ -1320,8 +1438,8 @@ namespace daw::basically::check::detail {
 			fail_if(
 			  not is_new,
 			  std::format(
-			    "ENUM {}: {} and {} are the same number.  For another name, use "
-			    "CONST {} = {}.{}",
+			    "enum {}: {} and {} are the same number.  For another name, use "
+			    "const {} = {}.{}",
 			    e.name,
 			    it->second,
 			    v.name,
@@ -1350,7 +1468,7 @@ namespace daw::basically::check::detail {
 	                                            ASTNode const &where ) {
 		auto const index = enum_index( t, number );
 		fail_if( not index,
-		         std::format( "Unexpected value of ENUM {}", type_name( t ) ) );
+		         std::format( "Unexpected value of enum {}", type_name( t ) ) );
 		auto literal =
 		  daw::make_unique<ASTNodeExpressionValueEnum>( t->identifier, *index );
 		literal->line = where.line;
@@ -1413,10 +1531,10 @@ namespace daw::basically::check::detail {
 		auto const &c = *ci.decl;
 		for( auto const &op : c.operators ) {
 			auto *f =
-			  dynamic_cast<ASTNodeStatementFunctionUser *>( op->m_func.get( ) );
+			  ast::dyn_cast<ASTNodeStatementFunctionUser>( op->m_func.get( ) );
 			fail_if( not f, "Unexpected operator definition" );
 			f->owner = &c;
-			if( f->name == "AS" ) {
+			if( f->name == "as" ) {
 				ci.conversions.push_back( f );
 			} else if( f->name == "()" ) {
 				// Called as a member function named ()
@@ -1435,11 +1553,11 @@ namespace daw::basically::check::detail {
 					               return a->identifier->identifier_name == name;
 				               } );
 				fail_if( dup,
-				         std::format( "VARIANT {}: alternative {} is declared twice",
+				         std::format( "variant {}: alternative {} is declared twice",
 				                      c.name,
 				                      name ) );
 				fail_if( is_me( name ),
-				         std::format( "VARIANT {}: self cannot be an alternative name",
+				         std::format( "variant {}: self cannot be an alternative name",
 				                      c.name ) );
 				ci.alternatives.push_back( v.get( ) );
 				prog.member_of[v.get( )] = &ci;
@@ -1451,10 +1569,10 @@ namespace daw::basically::check::detail {
 				continue;
 			}
 			fail_if( find_member( ci, name ) != nullptr,
-			         std::format( "CLASS {}: {} is declared twice", c.name, name ) );
+			         std::format( "class {}: {} is declared twice", c.name, name ) );
 			fail_if(
 			  is_me( name ),
-			  std::format( "CLASS {}: self cannot be a member name", c.name ) );
+			  std::format( "class {}: self cannot be a member name", c.name ) );
 			ci.members.push_back( v.get( ) );
 			prog.member_of[v.get( )] = &ci;
 		}
@@ -1464,45 +1582,45 @@ namespace daw::basically::check::detail {
 			  impl::location_scope( c.invariant_fn->line, c.invariant_fn->file );
 			fail_if(
 			  c.layout == ClassLayout::Union,
-			  std::format( "CLASS {}: a LAYOUT UNION class cannot have an Invariant",
-			               c.name ) );
+			  std::format( "class {}: a layout union class cannot have an invariant",
+				             c.name ) );
 			// C code writes their memory, where nothing checks it
 			fail_if(
 			  c.layout == ClassLayout::C,
-			  std::format( "CLASS {}: a LAYOUT C class cannot have an Invariant",
-			               c.name ) );
+			  std::format( "class {}: a layout c class cannot have an invariant",
+				             c.name ) );
 		}
 		for( auto const &fn : c.functions ) {
-			auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( fn.get( ) );
+			auto *f = ast::dyn_cast<ASTNodeStatementFunctionUser>( fn.get( ) );
 			fail_if( not f, "Unexpected member function" );
 			f->owner = &c;
 			if( f->name == c.name ) {
 				fail_if( c.layout == ClassLayout::Variant,
-				         std::format( "VARIANT {} cannot declare constructors; "
+				         std::format( "variant {} cannot declare constructors; "
 				                      "construct alternatives with {}.Name",
 				                      c.name,
 				                      c.name ) );
 				f->is_constructor = true;
 				fail_if(
 				  static_cast<bool>( f->result_type ),
-				  std::format( "CLASS {}: a constructor has no result type", c.name ) );
+				  std::format( "class {}: a constructor has no result type", c.name ) );
 				ci.constructors.push_back( f );
 			} else if( f->name.starts_with( '~' ) ) {
 				fail_if(
 				  c.layout == ClassLayout::Variant,
-				  std::format( "VARIANT {} cannot declare a destructor", c.name ) );
+				  std::format( "variant {} cannot declare a destructor", c.name ) );
 				f->is_destructor = true;
 				fail_if(
 				  ci.destructor != nullptr,
-				  std::format( "CLASS {} has more than one destructor", c.name ) );
+				  std::format( "class {} has more than one destructor", c.name ) );
 				fail_if(
 				  static_cast<bool>( f->result_type ),
-				  std::format( "CLASS {}: a destructor has no result type", c.name ) );
+				  std::format( "class {}: a destructor has no result type", c.name ) );
 				ci.destructor = f;
 			} else {
 				fail_if( f->is_implicit,
-				         std::format( "CLASS {}: IMPLICIT only applies to a "
-				                      "constructor or OPERATOR AS, not FUNCTION {}",
+				         std::format( "class {}: implicit only applies to a "
+				                      "constructor or operator as, not function {}",
 				                      c.name,
 				                      f->name ) );
 				fail_if(
@@ -1511,11 +1629,11 @@ namespace daw::basically::check::detail {
 				               [&]( auto const *a ) {
 					               return a->identifier->identifier_name == f->name;
 				               } ),
-				  std::format( "VARIANT {}: {} is both an alternative and a function",
-				               c.name,
+				  std::format( "variant {}: {} is both an alternative and a function",
+					             c.name,
 				               f->name ) );
 				fail_if( find_member( ci, f->name ) != nullptr,
-				         std::format( "CLASS {}: {} is both a member variable and a "
+				         std::format( "class {}: {} is both a member variable and a "
 				                      "member function",
 				                      c.name,
 				                      f->name ) );
@@ -1538,15 +1656,15 @@ namespace daw::basically::check::detail {
 			if( f->params.size( ) == 1 and f->params[0]->type and
 			    f->params[0]->checked_type == ci.type ) {
 				fail_if( f->is_implicit,
-				         std::format( "CLASS {}: a copy constructor cannot be IMPLICIT",
+				         std::format( "class {}: a copy constructor cannot be implicit",
 				                      ci.decl->name ) );
 				fail_if( ci.copy_constructor,
-				         std::format( "CLASS {} has more than one copy constructor",
+				         std::format( "class {} has more than one copy constructor",
 				                      ci.decl->name ) );
 				fail_if(
 				  static_cast<bool>( f->where ),
-				  std::format( "CLASS {}: a copy constructor cannot have a WHERE",
-				               ci.decl->name ) );
+				  std::format( "class {}: a copy constructor cannot have a where",
+					             ci.decl->name ) );
 				ci.copy_constructor = f;
 				continue;
 			}
@@ -1554,18 +1672,18 @@ namespace daw::basically::check::detail {
 				fail_if( not accepts_count( *f, 1 ) or f->params.empty( ) or
 				           f->params[0]->is_mutable or not f->params[0]->type or
 				           not f->type_params.empty( ),
-				         std::format( "CLASS {}: an IMPLICIT constructor must take one "
-				                      "typed non-MUTABLE parameter",
+				         std::format( "class {}: an implicit constructor must take one "
+				                      "typed non-mutable parameter",
 				                      ci.decl->name ) );
 			}
 			fail_if(
 			  f->where and accepts_count( *f, 0 ),
 			  std::format(
-			    "CLASS {}: a constructor that takes no arguments cannot have a WHERE",
+			    "class {}: a constructor that takes no arguments cannot have a where",
 			    ci.decl->name ) );
 			if( accepts_count( *f, 0 ) ) {
 				fail_if( ci.has_default_constructor,
-				         std::format( "CLASS {} has more than one constructor that "
+				         std::format( "class {} has more than one constructor that "
 				                      "takes no arguments",
 				                      ci.decl->name ) );
 				ci.has_default_constructor = true;
@@ -1695,13 +1813,13 @@ namespace daw::basically::check::detail {
 			fail_if(
 			  certain and ci.not_copyable_reason.empty( ),
 			  std::format(
-			    "CLASS {}: only a class that cannot otherwise be copied, as it "
+			    "class {}: only a class that cannot otherwise be copied, as it "
 			    "holds a Handle, has a copy constructor.  Copying copies each "
 			    "member variable",
 			    ci.decl->name ) );
 			fail_if( not ci.copy_constructor->is_unsafe,
 			         std::format(
-			           "CLASS {}: its copy constructor must be UNSAFE, as it copies "
+			           "class {}: its copy constructor must be unsafe, as it copies "
 			           "what a Handle refers to",
 			           ci.decl->name ) );
 		}
@@ -1740,29 +1858,27 @@ namespace daw::basically::check::detail {
 	/// The variable an assignable expression refers to: a variable, a
 	/// parameter, self, or a member of one of them.  Null otherwise
 	ASTNode const *checker::lvalue_root( ASTNodeExpression const &e ) {
-		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e ); id ) {
 			// A FOREACH element is an element of the group
-			if( auto const *fe = dynamic_cast<ASTNodeStatementLoopForEach const *>(
-			      id->declaration );
+			if( auto const *fe =
+			      ast::dyn_cast<ASTNodeStatementLoopForEach>( id->declaration );
 			    fe and fe->group_is_variable ) {
 				return lvalue_root( *fe->group );
 			}
 			return id->declaration;
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e );
 		    m ) {
 			return lvalue_root( *m->object );
 		}
-		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
+		if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( &e );
 		    ix and not ix->created_element ) {
 			return lvalue_root( *ix->target );
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return lvalue_root( *b->expression );
 		}
-		if( auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( &e );
+		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &e );
 		    r and r->query == "value" ) {
 			return r;
 		}
@@ -1774,15 +1890,15 @@ namespace daw::basically::check::detail {
 	checker::constant_root( ASTNodeExpression const &e ) {
 		auto const *root = lvalue_root( e );
 		while( auto const *fe =
-		         dynamic_cast<ASTNodeStatementLoopForEach const *>( root ) ) {
+		         ast::dyn_cast<ASTNodeStatementLoopForEach>( root ) ) {
 			root = lvalue_root( *fe->group );
 		}
-		return dynamic_cast<ASTNodeStatementConst const *>( root );
+		return ast::dyn_cast<ASTNodeStatementConst>( root );
 	}
 	/// Whether an assignable expression is an element of an array, or a
 	/// member of one, whose storage moves when the array changes size
 	bool checker::through_index( ASTNodeExpression const &e ) {
-		if( auto const *id = dynamic_cast<ASTNodeIdentifier const *>( &e ); id ) {
+		if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( &e ); id ) {
 			if( auto const binding = ast::as_payload_binding( id->declaration );
 			    binding.source ) {
 				return through_index( *binding.source );
@@ -1790,20 +1906,17 @@ namespace daw::basically::check::detail {
 			// The element of a class is a copy that is written back, so only
 			// array elements refer into storage
 			auto const *fe =
-			  dynamic_cast<ASTNodeStatementLoopForEach const *>( id->declaration );
+			  ast::dyn_cast<ASTNodeStatementLoopForEach>( id->declaration );
 			return fe and not fe->getter;
 		}
-		if( auto const *m =
-		      dynamic_cast<ASTNodeExpressionMemberAccess const *>( &e );
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e );
 		    m ) {
 			return through_index( *m->object );
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return through_index( *b->expression );
 		}
-		if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( &e );
-		    ix ) {
+		if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( &e ); ix ) {
 			return not ix->created_element and not ix->getter and not ix->assigned;
 		}
 		return false;
@@ -1851,14 +1964,14 @@ namespace daw::basically::check::detail {
 		if( ci.decl != nullptr and ci.decl->layout == ClassLayout::Variant ) {
 			ensure_members( ci );
 			fail_if( not args.empty( ) or not type_args.empty( ),
-			         std::format( "A VARIANT is made by naming an alternative: "
+			         std::format( "A variant is made by naming an alternative: "
 			                      "{}.Name or {}.Name( value )",
 			                      ci.decl->name,
 			                      ci.decl->name ) );
 			fail_if(
 			  not ci.has_default_constructor,
-			  std::format( "VARIANT {} needs an alternative, as its first one, {}, "
-			               "has no default value",
+			  std::format( "variant {} needs an alternative, as its first one, {}, "
+				             "has no default value",
 			               ci.decl->name,
 			               ci.alternatives.front( )->identifier->identifier_name ) );
 			return false;
@@ -1894,8 +2007,8 @@ namespace daw::basically::check::detail {
 			}
 			fail_if(
 			  not args.empty( ) or not type_args.empty( ),
-			  std::format( "CLASS {} declares no constructors, so it is made with "
-			               "no arguments",
+			  std::format( "class {} declares no constructors, so it is made with "
+				             "no arguments",
 			               ci.decl->name ) );
 			return false;
 		}
@@ -1913,7 +2026,7 @@ namespace daw::basically::check::detail {
 			fail_if( not not_deduced.empty( ), not_deduced );
 		}
 		fail_if( candidates.empty( ),
-		         std::format( "CLASS {} has no constructor taking {} argument{}",
+		         std::format( "class {} has no constructor taking {} argument{}",
 		                      ci.decl->name,
 		                      count,
 		                      count == 1 ? "" : "s" ) );
@@ -1944,7 +2057,7 @@ namespace daw::basically::check::detail {
 		}
 		auto const count = args.size( ) + type_args.size( );
 		fail_if( find_member( ci, name ) != nullptr,
-		         std::format( "{} is a member variable of CLASS {}, not a function",
+		         std::format( "{} is a member variable of class {}, not a function",
 		                      name,
 		                      ci.decl->name ) );
 		if( candidates.empty( ) ) {
@@ -1953,16 +2066,16 @@ namespace daw::basically::check::detail {
 			fail_if( not not_deduced.empty( ), not_deduced );
 		}
 		fail_if( candidates.empty( ),
-		         std::format( "There is no FUNCTION {}.{} taking {} argument{}",
+		         std::format( "There is no function {}.{} taking {} argument{}",
 		                      ci.decl->name,
 		                      name,
 		                      count,
 		                      count == 1 ? "" : "s" ) );
 		auto *target = resolve_among(
-		  ci.decl->name + "." + name, "FUNCTION", candidates, args, nullptr );
+		  ci.decl->name + "." + name, "function", candidates, args, nullptr );
 		check_access( target->access,
 		              ci,
-		              std::format( "FUNCTION {}.{}", ci.decl->name, name ) );
+		              std::format( "function {}.{}", ci.decl->name, name ) );
 		return specialize( *target, args );
 	}
 } // namespace daw::basically::check::detail

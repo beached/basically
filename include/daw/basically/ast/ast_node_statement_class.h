@@ -54,6 +54,10 @@ namespace daw::basically::ast {
 	};
 
 	struct ASTNodeStatementClass : ASTNode {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementClass;
+		}
+
 		std::string name;
 		ClassLayout layout = ClassLayout::Compiler;
 		/// UNSAFE SENDABLE: several threads can use what its Handles refer to, so
@@ -85,6 +89,9 @@ namespace daw::basically::ast {
 		/// The names of a generic class's types: CLASS Name( of T, U ).  Only
 		/// its copies made for types are checked
 		std::vector<std::string> type_params{ };
+		/// The last of type_params when it is ...Ts, which stands for any number
+		/// of types, or empty
+		std::string pack_type{ };
 		/// Those that stand for numbers: N AS Int64 CONST
 		std::vector<std::string> number_params{ };
 		/// WHERE expression: what has to be TRUE of the types, or null
@@ -119,13 +126,17 @@ namespace daw::basically::ast {
 		/// On a copy of a point, what its names in ( of ... ) stand for, in a
 		/// generic block, e.g. "E = Int64"
 		std::string block_with{ };
-		/// VAR x with no type, in a CUSTOMIZE block: it names the member x of the
+		/// MEMBER x, in a CUSTOMIZE block: it names the member x of the
 		/// point's first type, adds no storage, and carries annotations
 		daw::vector<ASTNodeStatementVarPtr> member_lines{ };
+		/// For each member line, how many of the block's functions are written
+		/// before it, which std.refl.block_items keeps the order with
+		std::vector<std::size_t> member_line_function_at{ };
 
 		explicit constexpr ASTNodeStatementClass(
 		  daw::string_view class_name ) noexcept
-		  : name( class_name ) {}
+		  : ASTNode( NodeKind::StatementClass )
+		  , name( class_name ) {}
 
 		constexpr void append_variable( ASTNodeStatementVarPtr node ) {
 			variables.push_back( std::move( node ) );

@@ -160,19 +160,16 @@ namespace daw::basically::compile {
 		/// object passed both as a MUTABLE argument and a read-only one
 		[[nodiscard]] ast::ASTNode const *
 		root_variable( ast::ASTNodeExpression const &e ) {
-			if( auto const *id = dynamic_cast<ast::ASTNodeIdentifier const *>( &e );
-			    id ) {
+			if( auto const *id = ast::dyn_cast<ast::ASTNodeIdentifier>( &e ); id ) {
 				// A FOREACH element is an element of its group
-				if( auto const *fe =
-				      dynamic_cast<ast::ASTNodeStatementLoopForEach const *>(
-				        id->declaration );
+				if( auto const *fe = ast::dyn_cast<ast::ASTNodeStatementLoopForEach>(
+				      id->declaration );
 				    fe and fe->group_is_variable ) {
 					return root_variable( *fe->group );
 				}
 				// A CONST is made where it is used, as a literal is, so it is not a
 				// variable
-				if( dynamic_cast<ast::ASTNodeStatementConst const *>(
-				      id->declaration ) ) {
+				if( ast::dyn_cast<ast::ASTNodeStatementConst>( id->declaration ) ) {
 					return nullptr;
 				}
 				// A payload binding is part of the VARIANT
@@ -184,18 +181,16 @@ namespace daw::basically::compile {
 				}
 				return id->declaration;
 			}
-			if( auto const *ix =
-			      dynamic_cast<ast::ASTNodeExpressionIndex const *>( &e );
+			if( auto const *ix = ast::dyn_cast<ast::ASTNodeExpressionIndex>( &e );
 			    ix and not ix->created_element ) {
 				return root_variable( *ix->target );
 			}
 			if( auto const *m =
-			      dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( &e );
+			      ast::dyn_cast<ast::ASTNodeExpressionMemberAccess>( &e );
 			    m ) {
 				return root_variable( *m->object );
 			}
-			if( auto const *b =
-			      dynamic_cast<ast::ASTNodeExpressionBracketed const *>( &e );
+			if( auto const *b = ast::dyn_cast<ast::ASTNodeExpressionBracketed>( &e );
 			    b ) {
 				return root_variable( *b->expression );
 			}
@@ -301,31 +296,6 @@ namespace daw::basically::compile {
 		                    [&]( auto const *m ) {
 			                    return has_fixed_array( m->checked_type );
 		                    } );
-	}
-
-	bool generate_code_state::has_cache_member( check::TypePtr t ) const {
-		auto seen = std::set<check::TypePtr>( );
-		auto check = [&]( auto &self, check::TypePtr cur ) -> bool {
-			if( not cur or not check::is_object( cur ) ) {
-				return false;
-			}
-			if( check::is_array( cur ) or check::is_fixed_array( cur ) ) {
-				return self( self, element_of( cur ) );
-			}
-			if( not seen.insert( cur ).second ) {
-				return false;
-			}
-			auto const it = prog->classes.find( cur );
-			if( it == prog->classes.end( ) ) {
-				return false;
-			}
-			return std::any_of( it->second.members.begin( ),
-			                    it->second.members.end( ),
-			                    [&]( auto const *m ) {
-				                    return m->is_cache or self( self, m->checked_type );
-			                    } );
-		};
-		return check( check, t );
 	}
 
 	bool generate_code_state::is_deeply_readonly_type( check::TypePtr t ) const {
@@ -568,7 +538,7 @@ namespace daw::basically::compile {
 	  ast::ASTNodeStatementFunctionUser const &f,
 	  std::vector<llvm::Value *> const &arguments ) {
 		auto const &name = f.intrinsic;
-		auto const describe = std::format( "INTRINSIC \"{}\" of {}", name, f.name );
+		auto const describe = std::format( "intrinsic \"{}\" of {}", name, f.name );
 		auto const id = llvm::Intrinsic::lookupIntrinsicID( name );
 		if( id == llvm::Intrinsic::not_intrinsic ) {
 			impl::do_error( describe + " is not one of LLVM's intrinsics" );

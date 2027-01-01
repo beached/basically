@@ -30,11 +30,11 @@ namespace std
 
 		' Nothing
 		function Optional( )
-			Post( not has_value( ) )
+			post( not has_value( ) )
 		endfunction
 
 		function Optional( readonly value as T )
-			Post( has_value( ) )
+			post( has_value( ) )
 			held.value = value
 		endfunction
 
@@ -44,7 +44,7 @@ namespace std
 
 		' A copy of the value.  With no value, a precondition violation
 		function value( ) as T where std.refl.is_copyable( T )
-			Pre( has_value( ), "no value" )
+			pre( has_value( ), "no value" )
 			return held.value
 		endfunction
 
@@ -66,13 +66,13 @@ namespace std
 		' Moves the value out, which leaves nothing.  With no value, a precondition
 		' violation
 		function take( ) as T
-			Pre( has_value( ), "no value" )
-			Post( not has_value( ) )
+			pre( has_value( ), "no value" )
+			post( not has_value( ) )
 			return __TakeValue( held )
 		endfunction
 
 		function clear( )
-			Post( not has_value( ) )
+			post( not has_value( ) )
 			held = __Maybe( of T )( )
 		endfunction
 
@@ -132,41 +132,41 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as __Element
-			Pre( index >= 0 and index < __count, "view index out of range" )
+			pre( index >= 0 and index < __count, "view index out of range" )
 			return __ViewAt( self, index )
 		endoperator
 
 		function front( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			return self[0]
 		endfunction
 
 		function back( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			return self[__count - 1]
 		endfunction
 
 		function pop_front( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			var value = self[0]
 			__ViewAdvance( self, 1 )
 			return value
 		endfunction
 
 		function pop_back( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			var value = self[__count - 1]
 			__count = __count - 1
 			return value
 		endfunction
 
 		function remove_prefix( n as Int64 )
-			Pre( n >= 0 and n <= __count, "view prefix out of range" )
+			pre( n >= 0 and n <= __count, "view prefix out of range" )
 			__ViewAdvance( self, n )
 		endfunction
 
 		function remove_suffix( n as Int64 )
-			Pre( n >= 0 and n <= __count, "view suffix out of range" )
+			pre( n >= 0 and n <= __count, "view suffix out of range" )
 			__count = __count - n
 		endfunction
 	endclass
@@ -199,46 +199,46 @@ namespace std
 		endfunction
 
 		operator []( index as Int64 ) as __Element
-			Pre( index >= 0 and index < __count, "view index out of range" )
+			pre( index >= 0 and index < __count, "view index out of range" )
 			return __ViewAt( self, index )
 		endoperator
 
 		operator []=( index as Int64, readonly value as __Element )
-			Pre( index >= 0 and index < __count, "view index out of range" )
+			pre( index >= 0 and index < __count, "view index out of range" )
 			__ViewSet( self, index, value )
 		endoperator
 
 		function front( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			return self[0]
 		endfunction
 
 		function back( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			return self[__count - 1]
 		endfunction
 
 		function pop_front( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			var value = self[0]
 			__ViewAdvance( self, 1 )
 			return value
 		endfunction
 
 		function pop_back( ) as __Element
-			Pre( __count > 0, "view is empty" )
+			pre( __count > 0, "view is empty" )
 			var value = self[__count - 1]
 			__count = __count - 1
 			return value
 		endfunction
 
 		function remove_prefix( n as Int64 )
-			Pre( n >= 0 and n <= __count, "view prefix out of range" )
+			pre( n >= 0 and n <= __count, "view prefix out of range" )
 			__ViewAdvance( self, n )
 		endfunction
 
 		function remove_suffix( n as Int64 )
-			Pre( n >= 0 and n <= __count, "view suffix out of range" )
+			pre( n >= 0 and n <= __count, "view suffix out of range" )
 			__count = __count - n
 		endfunction
 	endclass
@@ -277,11 +277,11 @@ namespace std
 
 		' Nothing
 		function Box( )
-			Post( not has_value( ) )
+			post( not has_value( ) )
 		endfunction
 
 		function Box( readonly value as T )
-			Post( has_value( ) )
+			post( has_value( ) )
 			held.value = value
 		endfunction
 
@@ -291,7 +291,7 @@ namespace std
 
 		' A copy of the value.  With no value, a precondition violation
 		function value( ) as T where std.refl.is_copyable( T )
-			Pre( has_value( ), "no value" )
+			pre( has_value( ), "no value" )
 			return held.value
 		endfunction
 
@@ -305,13 +305,13 @@ namespace std
 		' Moves the value out, which leaves nothing.  With no value, a precondition
 		' violation
 		function take( ) as T
-			Pre( has_value( ), "no value" )
-			Post( not has_value( ) )
+			pre( has_value( ), "no value" )
+			post( not has_value( ) )
 			return __TakeValue( held )
 		endfunction
 
 		function clear( )
-			Post( not has_value( ) )
+			post( not has_value( ) )
 			held = __Boxed( of T )( )
 		endfunction
 

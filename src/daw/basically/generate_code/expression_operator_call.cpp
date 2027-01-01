@@ -166,7 +166,7 @@ namespace daw::basically::ast {
 			// side effects; one that was never reached was not checked
 			for( auto const *operand : { left.get( ), right.get( ) } ) {
 				if( operand and operand->checked_type and
-				    not( dynamic_cast<ASTNodeExpressionIsType const *>( operand ) ) ) {
+				    not( ast::dyn_cast<ASTNodeExpressionIsType>( operand ) ) ) {
 					(void)operand->generate_code( state );
 				}
 			}
@@ -200,8 +200,7 @@ namespace daw::basically::ast {
 				// literal, which was checked, and unsigned negation always wraps
 				if( not state.trap_overflow or
 				    not check::lane_is_signed( checked_type ) or
-				    dynamic_cast<ASTNodeExpressionValueInteger const *>(
-				      right.get( ) ) ) {
+				    ast::dyn_cast<ASTNodeExpressionValueInteger>( right.get( ) ) ) {
 					return b.CreateNeg( value );
 				}
 				return state.integer_arithmetic(
@@ -212,19 +211,19 @@ namespace daw::basically::ast {
 				  value );
 			}
 			// NOT is logical and ! is bitwise; both invert every bit
-			daw_fail_if( name != "NOT" and name != "!",
+			daw_fail_if( name != "not" and name != "!",
 			             "Unexpected prefix operator" );
 			return b.CreateNot( value );
 		}
-		if( ( name == "AND" or name == "OR" ) and
+		if( ( name == "and" or name == "or" ) and
 		    not check::is_vector( checked_type ) ) {
-			return short_circuit( state, name == "AND", *left, *right );
+			return short_circuit( state, name == "and", *left, *right );
 		}
-		if( name == "AND" or name == "OR" ) {
+		if( name == "and" or name == "or" ) {
 			// Masks combine lane by lane
 			auto *l = left->generate_code( state );
 			auto *r = right->generate_code( state );
-			return name == "AND" ? b.CreateAnd( l, r ) : b.CreateOr( l, r );
+			return name == "and" ? b.CreateAnd( l, r ) : b.CreateOr( l, r );
 		}
 		if( is_one_of( name, { "=", "<>", "<", "<=", ">", ">=" } ) ) {
 			return compare( state, name, *left, *right );
@@ -235,13 +234,13 @@ namespace daw::basically::ast {
 		// The rest combine operands of the result type
 		auto *l = state.generate_as( *left, checked_type );
 		auto *r = state.generate_as( *right, checked_type );
-		if( name == "AND_NSS" or name == "&" ) {
+		if( name == "and_nss" or name == "&" ) {
 			return b.CreateAnd( l, r );
 		}
-		if( name == "OR_NSS" or name == "|" ) {
+		if( name == "or_nss" or name == "|" ) {
 			return b.CreateOr( l, r );
 		}
-		if( name == "XOR" or name == "^" ) {
+		if( name == "xor" or name == "^" ) {
 			return b.CreateXor( l, r );
 		}
 		bool const is_float = check::lane_is_float( checked_type );

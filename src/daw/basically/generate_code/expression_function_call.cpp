@@ -77,7 +77,7 @@ namespace daw::basically::ast {
 						state.trap( header, state.place( ) );
 					}
 				} else if( auto const *lit =
-				             dynamic_cast<ASTNodeExpressionValueString const *>(
+				             ast::dyn_cast<ASTNodeExpressionValueString>(
 				               params[1].get( ) );
 				           lit ) {
 					if( state.evaluating ) {

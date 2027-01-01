@@ -22,6 +22,10 @@ namespace daw::basically::ast {
 	struct ASTNodeExpressionFunctionCall;
 
 	struct ASTNodeStatementFunctionUser : ASTNodeStatementFunction {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementFunctionUser;
+		}
+
 		struct Contract {
 			ASTNodeExpressionPtr condition;
 			bool post;
@@ -64,7 +68,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeStatementFunctionUser(
 		  daw::string_view func_name )
-		  : ASTNodeStatementFunction( func_name ) {}
+		  : ASTNodeStatementFunction( NodeKind::StatementFunctionUser, func_name ) {
+		}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			std::string clauses = "[";
@@ -73,7 +78,7 @@ namespace daw::basically::ast {
 					clauses += ",";
 				}
 				clauses += std::format( R"({{"{}":{}}})",
-				                        c.post ? "Post" : "Pre",
+				                        c.post ? "post" : "pre",
 				                        ast::to_json( c.condition ) );
 			}
 			clauses += "]";

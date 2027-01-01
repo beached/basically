@@ -18,6 +18,10 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeExpressionValueFloat : ASTNodeExpressionValue {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ValueFloat;
+		}
+
 		double value;
 		/// None, F32 or F64
 		NumericSuffix suffix = NumericSuffix::None;
@@ -27,11 +31,12 @@ namespace daw::basically::ast {
 		}
 
 		explicit constexpr ASTNodeExpressionValueFloat( double v ) noexcept
-		  : value( v ) {}
+		  : ASTNodeExpressionValue( NodeKind::ValueFloat )
+		  , value( v ) {}
 
 		explicit constexpr ASTNodeExpressionValueFloat(
 		  double v, IsConstant constant ) noexcept
-		  : ASTNodeExpressionValue( constant )
+		  : ASTNodeExpressionValue( NodeKind::ValueFloat, constant )
 		  , value( v ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

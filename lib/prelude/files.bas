@@ -130,7 +130,7 @@ namespace std.io
 		endfunction
 
 		unsafe function File( readonly path as CStringView, readonly mode as String )
-			Pre( not path.is_null( ), "file path cannot be null" )
+			pre( not path.is_null( ), "file path cannot be null" )
 			self.path = path.to_string_lossy( )
 			file = __FOpen( path, mode )
 			if is_null( file ) then
@@ -164,7 +164,7 @@ namespace std.io
 			endif
 		endfunction
 
-		' Reads more of the file into the buffer.  Gives FALSE at the end
+		' Reads more of the file into the buffer.  Gives false at the end
 		private unsafe function fill( ) as Boolean
 			if is_null( file ) then
 				precondition_violation( "file is closed" )
@@ -190,7 +190,7 @@ namespace std.io
 			return count > 0
 		endfunction
 
-		' TRUE when everything has been read
+		' true when everything has been read
 		unsafe function at_end( ) as Boolean
 			while position = buffer.size( )
 				if not fill( ) then
@@ -353,7 +353,7 @@ namespace std.io
 		endfunction
 
 		unsafe function MappedFile( readonly path as CStringView )
-			Pre( not path.is_null( ), "file path cannot be null" )
+			pre( not path.is_null( ), "file path cannot be null" )
 			map = __MemoryMap( path )
 			opened = true
 		endfunction
@@ -408,6 +408,11 @@ namespace std.io
 	' std.io.out and std.io.error
 	class StandardStream
 		private var number as Int32
+
+		' Standard output
+		function StandardStream( )
+			number = 1 as Int32
+		endfunction
 
 		' number is 1 for standard output and 2 for standard error
 		function StandardStream( number as Int32 )
@@ -517,42 +522,42 @@ namespace std.io
 
 	' Opens a file to read it from the start
 	function open_read( readonly path as CStringView ) as std.io.File
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "rb" )
 		return f
 	endfunction
 
 	' Opens a file to write, which makes it empty, or makes it if there is none
 	function open_write( readonly path as CStringView ) as std.io.File
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "wb" )
 		return f
 	endfunction
 
 	' Opens a file to write at its end, or makes it if there is none
 	function open_append( readonly path as CStringView ) as std.io.File
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.File( path, "ab" )
 		return f
 	endfunction
 
 	' The whole of a file as text.  Units that are not valid UTF-8 become U+FFFD
 	function read_text( readonly path as CStringView ) as String
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_read( path )
 		return f.read_text( )
 	endfunction
 
 	' The whole of a file, exactly as it is
 	function read_bytes( readonly path as CStringView ) as Byte[]
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_read( path )
 		return f.read_bytes( )
 	endfunction
 
 	' Makes the file hold just text
 	function write_text( readonly path as CStringView, readonly text as String )
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_write( path )
 		f.write( text )
 		f.close( )
@@ -560,7 +565,7 @@ namespace std.io
 
 	' Makes the file hold just bytes
 	function write_bytes( readonly path as CStringView, readonly bytes as Byte[] )
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_write( path )
 		f.write_bytes( bytes )
 		f.close( )
@@ -568,15 +573,15 @@ namespace std.io
 
 	' Adds text to the end of the file
 	function append_text( readonly path as CStringView, readonly text as String )
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var f = std.io.open_append( path )
 		f.write( text )
 		f.close( )
 	endfunction
 
-	' TRUE when the file exists and can be read
+	' true when the file exists and can be read
 	unsafe function file_exists( readonly path as CStringView ) as Boolean
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		var h = __FOpen( path, "rb" )
 		if is_null( h ) then
 			return false
@@ -586,7 +591,7 @@ namespace std.io
 	endfunction
 
 	unsafe function delete_file( readonly path as CStringView )
-		Pre( not path.is_null( ), "file path cannot be null" )
+		pre( not path.is_null( ), "file path cannot be null" )
 		if __Remove( path ) <> 0 then
 			__FileFailed( "Cannot delete", path.to_string_lossy( ) )
 		endif

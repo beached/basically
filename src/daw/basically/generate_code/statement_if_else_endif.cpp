@@ -15,7 +15,7 @@ namespace daw::basically::ast {
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementWhen::generate_code(
 	  compile::generate_code_state & ) const {
 		// Checking puts the branch taken in its place
-		impl::do_error( "Unexpected WHEN" );
+		impl::do_error( "Unexpected when" );
 	}
 
 	[[nodiscard]] llvm::Value *ast::ASTNodeStatementIfElseEndIf::generate_code(
@@ -78,7 +78,7 @@ namespace daw::basically::ast {
 		} else if( narrowed ) {
 			// The error itself, which the CATCH still holds
 			auto const *test =
-			  dynamic_cast<ASTNodeExpressionIsType const *>( condition.get( ) );
+			  ast::dyn_cast<ASTNodeExpressionIsType>( condition.get( ) );
 			daw_fail_if( not test, "Expected a type test to narrow with" );
 			state.storage[this] =
 			  state.error_value( state.storage.at( any_variable ), test->tested );

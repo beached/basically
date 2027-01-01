@@ -7,6 +7,7 @@
 //
 
 #include "daw/basically/compile/emit.h"
+#include "daw/basically/compile.h"
 #include "daw/basically/compile/install.h"
 
 #include <llvm/ADT/StringExtras.h>
@@ -763,34 +764,31 @@ namespace daw::basically::compile {
 		return true;
 	}
 
-	bool emit( std::string const &ir, emit_options const &options ) {
-		// An intrinsic the CPU has no instruction for cannot be compiled, and
-		// LLVM stops then.  Say why, instead of crashing
-		llvm::install_fatal_error_handler( []( void *, char const *reason, bool ) {
-			auto why = llvm::StringRef( reason ).rtrim( " \n!." );
-			llvm::errs( ) << "basically: error: LLVM cannot generate code: " << why
-			              << ".  If an INTRINSIC needs a CPU feature, std.target.has "
-			                 "tells whether the CPU "
-			                 "being compiled for has it\n";
-			std::exit( 1 );
-		} );
-		auto ctx = llvm::LLVMContext( );
-		auto triple = llvm::Triple( );
-		auto machine = make_machine( options, triple );
-		if( not machine ) {
-			return false;
-		}
-		auto const [cpu, features] = cpu_and_features( options );
-		auto diagnostic = llvm::SMDiagnostic( );
-		auto module =
-		  llvm::parseIR( llvm::MemoryBufferRef( ir, "program" ), diagnostic, ctx );
-		if( not module ) {
-			return fail( "the generated IR does not parse: " +
-			             diagnostic.getMessage( ).str( ) );
-		}
-		module->setTargetTriple( triple );
-		module->setDataLayout( machine->createDataLayout( ) );
-		// Nothing unwinds: a THROW returns normally with the error in a slot, and
+	namespace {
+		bool emit_module( llvm::LLVMContext &ctx,
+		                  std::unique_ptr<llvm::Module> module,
+		                  emit_options const &options ) {
+			// An intrinsic the CPU has no instruction for cannot be compiled, and
+			// LLVM stops then.  Say why, instead of crashing
+			llvm::install_fatal_error_handler(
+			  []( void *, char const *reason, bool ) {
+				  auto why = llvm::StringRef( reason ).rtrim( " \n!." );
+				  llvm::errs( )
+				    << "basically: error: LLVM cannot generate code: " << why
+				    << ".  If an intrinsic needs a CPU feature, std.target.has "
+				       "tells whether the CPU "
+				       "being compiled for has it\n";
+				  std::exit( 1 );
+			  } );
+			auto triple = llvm::Triple( );
+			auto machine = make_machine( options, triple );
+			if( not machine ) {
+				return false;
+			}
+			auto const [cpu, features] = cpu_and_features( options );
+			module->setTargetTriple( triple );
+			module->setDataLayout( machine->createDataLayout( ) );
+			// Nothing unwinds: a THROW returns normally with the error in a slot, and
 		// C functions, including LIB ones and the runtime library's, do not throw.
 		// A foreign exception that reaches Basically code then stops the program,
 		// as it would skip destructors.  Functions defined here keep unwind tables,
@@ -977,5 +975,25 @@ namespace daw::basically::compile {
 		}
 		}
 		return false;
+		}
+	} // namespace
+
+	bool emit( compiled_module &&mod, emit_options const &options ) {
+		if( not mod.context or not mod.module ) {
+			return fail( "empty module" );
+		}
+		return emit_module( *mod.context, std::move( mod.module ), options );
+	}
+
+	bool emit( std::string const &ir, emit_options const &options ) {
+		auto ctx = llvm::LLVMContext( );
+		auto diagnostic = llvm::SMDiagnostic( );
+		auto module =
+		  llvm::parseIR( llvm::MemoryBufferRef( ir, "program" ), diagnostic, ctx );
+		if( not module ) {
+			return fail( "the generated IR does not parse: " +
+			             diagnostic.getMessage( ).str( ) );
+		}
+		return emit_module( ctx, std::move( module ), options );
 	}
 } // namespace daw::basically::compile

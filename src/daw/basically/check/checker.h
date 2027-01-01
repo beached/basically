@@ -106,20 +106,17 @@ namespace daw::basically::check::detail {
 	}
 
 	[[nodiscard]] inline bool is_untyped_literal( ASTNodeExpression const &e ) {
-		if( auto const *i =
-		      dynamic_cast<ASTNodeExpressionValueInteger const *>( &e );
+		if( auto const *i = ast::dyn_cast<ASTNodeExpressionValueInteger>( &e );
 		    i ) {
 			return i->suffix == NumericSuffix::None;
 		}
-		if( auto const *f = dynamic_cast<ASTNodeExpressionValueFloat const *>( &e );
-		    f ) {
+		if( auto const *f = ast::dyn_cast<ASTNodeExpressionValueFloat>( &e ); f ) {
 			return f->suffix == NumericSuffix::None;
 		}
-		if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( &e );
-		    b ) {
+		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return is_untyped_literal( *b->expression );
 		}
-		auto const *op = dynamic_cast<ASTNodeExpressionOperatorCall const *>( &e );
+		auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( &e );
 		if( not op ) {
 			return false;
 		}
@@ -473,6 +470,43 @@ namespace daw::basically::check::detail {
 		void check_customization_functions( );
 		void check_default_can_see( class_info const &ci,
 		                            std::string_view name ) const;
+		/// Whether a name used by itself can mean the member of that name that ci
+		/// has.  A default of a point cannot mean one that only the block has: it
+		/// means what its writer could see, and it is an error when that is nothing
+		[[nodiscard]] bool sees_member( class_info const &ci,
+		                                std::string_view name );
+		/// What a name used by itself means where it is being checked.  This is
+		/// the one place that says in which order it is looked for
+		struct found_name {
+			enum class Kind {
+				/// Not a name of a value.  A call of it goes to overload resolution
+				Nothing,
+				Local,
+				/// A member variable of the class that the function is in
+				Member,
+				/// A member function of it, which is being called
+				Method,
+				/// One of the self that a lambda captured, which is being called
+				CapturedMethod,
+				/// A number given to a class or worked out for a function
+				Number,
+				/// A CONST, of the class or at the top level
+				Constant,
+				/// A FUNCTION used as a value
+				Function
+			};
+			Kind kind = Kind::Nothing;
+			/// Local, Member, Number and Constant
+			ASTNode const *decl = nullptr;
+			/// Member, Method and CapturedMethod
+			class_info *cls = nullptr;
+			/// The class whose CONSTs can be named by themselves, or empty
+			std::string owner{ };
+			/// The FUNCTION that Function names
+			std::string function{ };
+		};
+		enum class NameUse { Value, Call };
+		[[nodiscard]] found_name lookup( std::string const &name, NameUse use );
 		void resolve_member_lines( class_info &ci );
 		/// The CONSTs of the copies of CUSTOMIZABLE CLASSes, by their full names,
 		/// which each copy has its own of
@@ -568,6 +602,11 @@ namespace daw::basically::check::detail {
 		                   std::vector<TypePtr> const &types,
 		                   ASTNodeStatementClass const *alternative = nullptr );
 		/// An error when a generic class's WHERE is FALSE for types
+		std::optional<__int128>
+		pack_index( class_info &ci,
+		            std::vector<ast::ASTNodeExpression *> const &indices );
+		void add_pack_access( ast::ASTNodeStatementClass &copy,
+		                      std::string const &member, std::size_t count );
 		void require_class_where( ASTNodeStatementClass const &generic,
 		                          std::string const &full,
 		                          std::vector<TypePtr> const &types );
@@ -840,6 +879,7 @@ namespace daw::basically::check::detail {
 		/// The class whose code or members are being checked, which for a lambda
 		/// is the class it is in, or null
 		[[nodiscard]] ASTNodeStatementClass const *class_around( ) const;
+		[[nodiscard]] bool written_in( ASTNodeStatementClass const *c ) const;
 		/// What an ALIAS in a class stands for, or null when it has none called
 		/// name.  It is worked out when it is first used, as it can use names that
 		/// are declared after it
@@ -960,15 +1000,22 @@ namespace daw::basically::check::detail {
 			auto const *const saved_any_allowed = any_allowed;
 			auto const saved_owner = const_owner;
 			auto *const saved_expansion = ast::current_expansion;
-			auto const saved_pending = pending_constants.size( );
+			auto const saved_serial = next_constant_serial;
+			// They are in the order added, so those of this attempt are the last
+			auto const added = [&] {
+				return std::find_if( pending_constants.begin( ),
+				                     pending_constants.end( ),
+				                     [&]( pending_constant const &p ) {
+					                     return p.serial >= saved_serial;
+				                     } );
+			};
 			try {
 				check( );
 				// The CONSTs of what was checked are part of whether it is valid
-				auto made = std::vector<pending_constant>(
-				  pending_constants.begin( ) +
-				    static_cast<std::ptrdiff_t>( saved_pending ),
-				  pending_constants.end( ) );
-				pending_constants.resize( saved_pending );
+				auto const first = added( );
+				auto made =
+				  std::vector<pending_constant>( first, pending_constants.end( ) );
+				pending_constants.erase( first, pending_constants.end( ) );
 				evaluate_pending( made );
 				if( attempts == 1 ) {
 					for( auto const n : std::exchange( asked_instances, { } ) ) {
@@ -982,8 +1029,7 @@ namespace daw::basically::check::detail {
 				}
 				invalid_because = error.message;
 			}
-			pending_constants.resize(
-			  std::min( pending_constants.size( ), saved_pending ) );
+			pending_constants.erase( added( ), pending_constants.end( ) );
 			// What was checked during the attempt may refer to what it set aside
 			checked_expressions.clear( );
 			ctx = saved_ctx;
@@ -1279,8 +1325,8 @@ namespace daw::basically::check::detail {
 				    not pattern.type_args.empty( ) and not pattern.outer ) {
 					// A generic ALIAS is matched as what it stands for
 					auto const &alias = *found->second;
-					auto const *body = dynamic_cast<ASTNodeExpressionTypeName const *>(
-					  alias.aliased_to.get( ) );
+					auto const *body =
+					  ast::dyn_cast<ASTNodeExpressionTypeName>( alias.aliased_to.get( ) );
 					if( not body or
 					    alias.type_params.size( ) != pattern.type_args.size( ) or
 					    alias_depth >= 16U ) {
@@ -1337,8 +1383,7 @@ namespace daw::basically::check::detail {
 				// they are first, then array literals, then numbers
 				auto stage_of = []( ASTNodeExpression const &e ) {
 					return is_untyped_literal( e ) ? 2
-					       : dynamic_cast<ASTNodeExpressionArrayLiteral const *>( &e ) !=
-					           nullptr
+					       : ast::dyn_cast<ASTNodeExpressionArrayLiteral>( &e ) != nullptr
 					         ? 1
 					         : 0;
 				};
@@ -1675,14 +1720,44 @@ namespace daw::basically::check::detail {
 		/// The classes that cannot be part of an evaluation now, as their members
 		/// are being checked
 		void find_incomplete( );
+		void ensure_member_classes( class_info const &ci );
 		/// What code generation needs of the program so far, so that what has
 		/// been checked can run: every class complete, and the analyses of the
 		/// functions checked.  They run again, on the whole program, at the end
-		void prepare_evaluation( );
+		/// Only the functions that expressions can reach are analysed
+		void prepare_evaluation( std::vector<ASTNode const *> const &expressions );
+		/// Prepares and runs an evaluation.  A function it reaches that was not
+		/// analysed is added to implicitly_called, and it is run again
+		[[nodiscard]] std::vector<evaluation>
+		run_evaluation( std::vector<ASTNode const *> const &expressions );
+		/// The functions that can be run by expressions
+		[[nodiscard]] std::set<ASTNodeStatementFunctionUser const *>
+		reachable_functions( std::vector<ASTNode const *> const &expressions );
+		/// The functions the analyses look at: all of them, or for an evaluation,
+		/// the ones it can reach
+		[[nodiscard]] auto const &analysed_functions( ) const {
+			return analysis_scope ? *analysis_scope : prog.functions;
+		}
+		decltype( program::functions ) const *analysis_scope = nullptr;
+		std::set<ASTNodeStatementFunctionUser const *> analysed{ };
+		bool analysed_had_incomplete = false;
+		std::size_t ensured_signature_functions = 0;
+		std::set<TypePtr> prepared_classes{ };
+		/// Functions that code generation calls with no call written, such as
+		/// for String's work, as evaluations have met them
+		std::set<ASTNodeStatementFunctionUser const *> implicitly_called{ };
 		/// What prepare_evaluation depends on: how many functions are checked, how
 		/// many classes there are, and how many have their members
 		[[nodiscard]] std::array<std::size_t, 3> preparation_state( ) const;
 		std::array<std::size_t, 3> prepared_for{ };
+		/// Text that is the same for two checked expressions only when they have
+		/// the same value, or empty when there is none: calls of functions, and
+		/// operators that are built in, on literals
+		[[nodiscard]] static std::optional<std::string>
+		evaluation_key( ASTNodeExpression const &e );
+		/// What evaluations have given, by evaluation_key and type.  Each runs in
+		/// a process of its own, so the same call gives the same value
+		std::map<std::pair<std::string, TypePtr>, evaluation> evaluated_values{ };
 		/// What makes a CONST's value its constant, once worked out: a String's
 		/// literal, or an array's read-only data
 		void finish_constant( ASTNodeStatementConst *p, TypePtr t, bool evaluated );
@@ -1695,8 +1770,16 @@ namespace daw::basically::check::detail {
 			TypePtr t;
 			ASTNodeStatementFunctionUser const *function;
 			impl::source_location where;
+			/// Counts up as they are added, which tells those of an attempt from
+			/// the earlier ones though any can be worked out and removed
+			std::size_t serial = 0;
 		};
 		std::vector<pending_constant> pending_constants{ };
+		std::size_t next_constant_serial = 0;
+		void add_pending_constant( pending_constant p ) {
+			p.serial = next_constant_serial++;
+			pending_constants.push_back( p );
+		}
 		/// The checker running, for value_of
 		inline static checker *active = nullptr;
 		/// A CONST's value, worked out first if it is waiting to be
@@ -2003,6 +2086,14 @@ namespace daw::basically::check::detail {
 		/// FOREACH over a class: its size( ) AS Int64 and OPERATOR []( index AS
 		/// Int64 ).  Changing the element needs the matching OPERATOR []=
 		void check_foreach_class( ASTNodeStatementLoopForEach &fe, class_info &ci );
+		/// When item is a FOREACH whose group is looped over by std.Iterable,
+		/// replaces it with the loop that calls has_more( ) and pull( )
+		void lower_foreach( ASTNodePtr &item );
+		/// Whether FOREACH over a t goes through std.Iterable
+		[[nodiscard]] bool is_iterated_by_point( TypePtr t );
+		/// Groups that were copied only to work out their types
+		std::vector<ASTNodeExpressionPtr> typed_groups{ };
+		std::uint64_t lowered_loops = 0;
 		void check_var( ASTNodeStatementVar &v );
 		/// Whether n has a RETURN, or a BREAK or CONTINUE that is not inside a
 		/// loop in n, which would leave a FINALLY.  With value_only, only a RETURN
@@ -2170,11 +2261,11 @@ namespace daw::basically::check::detail {
 					}
 				}
 			};
-			if( auto const *b = dynamic_cast<ASTNodeBlock const *>( n ); b ) {
+			if( auto const *b = ast::dyn_cast<ASTNodeBlock>( n ); b ) {
 				each( b->body );
 				return;
 			}
-			if( auto const *v = dynamic_cast<ASTNodeStatementVar const *>( n ); v ) {
+			if( auto const *v = ast::dyn_cast<ASTNodeStatementVar>( n ); v ) {
 				if( v->rhs ) {
 					recurse( v->rhs.get( ) );
 				} else if( auto const *ci = class_of( v->checked_type );
@@ -2183,9 +2274,7 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *i =
-			      dynamic_cast<ASTNodeStatementIfElseEndIf const *>( n );
-			    i ) {
+			if( auto const *i = ast::dyn_cast<ASTNodeStatementIfElseEndIf>( n ); i ) {
 				if( i->static_condition ) {
 					recurse( *i->static_condition ? i->true_block.get( )
 					                              : i->false_block.get( ) );
@@ -2196,15 +2285,13 @@ namespace daw::basically::check::detail {
 				recurse( i->false_block.get( ) );
 				return;
 			}
-			if( auto const *l =
-			      dynamic_cast<ASTNodeStatementLoopLoopEndLoop const *>( n );
+			if( auto const *l = ast::dyn_cast<ASTNodeStatementLoopLoopEndLoop>( n );
 			    l ) {
 				recurse( l->loop_body.get( ) );
 				recurse( l->step_body.get( ) );
 				return;
 			}
-			if( auto const *fe =
-			      dynamic_cast<ASTNodeStatementLoopForEach const *>( n );
+			if( auto const *fe = ast::dyn_cast<ASTNodeStatementLoopForEach>( n );
 			    fe ) {
 				recurse( fe->group.get( ) );
 				on_callee( fe->size_function );
@@ -2214,8 +2301,7 @@ namespace daw::basically::check::detail {
 				recurse( fe->loop_body.get( ) );
 				return;
 			}
-			if( auto const *sw = dynamic_cast<ASTNodeStatementSwitch const *>( n );
-			    sw ) {
+			if( auto const *sw = ast::dyn_cast<ASTNodeStatementSwitch>( n ); sw ) {
 				recurse( sw->expression.get( ) );
 				for( auto const &sc : sw->cases ) {
 					for( auto const &val : sc->values ) {
@@ -2227,22 +2313,19 @@ namespace daw::basically::check::detail {
 				recurse( sw->default_body.get( ) );
 				return;
 			}
-			if( auto const *r = dynamic_cast<ASTNodeStatementReturn const *>( n );
-			    r ) {
+			if( auto const *r = ast::dyn_cast<ASTNodeStatementReturn>( n ); r ) {
 				recurse( r->expression.get( ) );
 				return;
 			}
-			if( auto const *c = dynamic_cast<ASTNodeStatementConst const *>( n );
-			    c ) {
+			if( auto const *c = ast::dyn_cast<ASTNodeStatementConst>( n ); c ) {
 				recurse( c->value.get( ) );
 				return;
 			}
-			if( auto const *t = dynamic_cast<ASTNodeStatementThrow const *>( n );
-			    t ) {
+			if( auto const *t = ast::dyn_cast<ASTNodeStatementThrow>( n ); t ) {
 				recurse( t->value.get( ) );
 				return;
 			}
-			if( auto const *t = dynamic_cast<ASTNodeStatementTry const *>( n ); t ) {
+			if( auto const *t = ast::dyn_cast<ASTNodeStatementTry>( n ); t ) {
 				recurse( t->body.get( ) );
 				for( auto const &cc : t->catches ) {
 					recurse( cc->body.get( ) );
@@ -2250,21 +2333,18 @@ namespace daw::basically::check::detail {
 				recurse( t->finally_body.get( ) );
 				return;
 			}
-			if( auto const *b = dynamic_cast<ASTNodeExpressionBracketed const *>( n );
-			    b ) {
+			if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( n ); b ) {
 				recurse( b->expression.get( ) );
 				return;
 			}
 			if( auto const *a =
-			      dynamic_cast<ASTNodeExpressionOperatorBuiltinAssignment const *>(
-			        n );
+			      ast::dyn_cast<ASTNodeExpressionOperatorBuiltinAssignment>( n );
 			    a ) {
 				recurse( a->left.get( ) );
 				recurse( a->right.get( ) );
 				return;
 			}
-			if( auto const *fc =
-			      dynamic_cast<ASTNodeExpressionFunctionCall const *>( n );
+			if( auto const *fc = ast::dyn_cast<ASTNodeExpressionFunctionCall>( n );
 			    fc ) {
 				if( fc->object_call ) {
 					recurse( fc->object_call.get( ) );
@@ -2282,9 +2362,7 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *m =
-			      dynamic_cast<ASTNodeExpressionMethodCall const *>( n );
-			    m ) {
+			if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( n ); m ) {
 				if( m->object_call ) {
 					recurse( m->object_call.get( ) );
 					return;
@@ -2297,38 +2375,33 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *op =
-			      dynamic_cast<ASTNodeExpressionOperatorCall const *>( n );
+			if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( n );
 			    op ) {
 				recurse( op->left.get( ) );
 				recurse( op->right.get( ) );
 				on_callee( op->target );
 				return;
 			}
-			if( auto const *m =
-			      dynamic_cast<ASTNodeExpressionMemberAccess const *>( n );
+			if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( n );
 			    m ) {
 				recurse( m->object.get( ) );
 				return;
 			}
-			if( auto const *cv = dynamic_cast<ASTNodeExpressionConvert const *>( n );
-			    cv ) {
+			if( auto const *cv = ast::dyn_cast<ASTNodeExpressionConvert>( n ); cv ) {
 				recurse( cv->expression.get( ) );
 				on_callee( cv->target );
 				on_callee( cv->constructor );
 				on_callee( cv->function );
 				return;
 			}
-			if( auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( n );
-			    ix ) {
+			if( auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( n ); ix ) {
 				recurse( ix->target.get( ) );
 				each( ix->indices );
 				on_callee( ix->getter );
 				on_callee( ix->setter );
 				return;
 			}
-			if( auto const *c = dynamic_cast<ASTNodeExpressionCall const *>( n );
-			    c ) {
+			if( auto const *c = ast::dyn_cast<ASTNodeExpressionCall>( n ); c ) {
 				if( c->object_call ) {
 					recurse( c->object_call.get( ) );
 					return;
@@ -2341,25 +2414,20 @@ namespace daw::basically::check::detail {
 				}
 				return;
 			}
-			if( auto const *a =
-			      dynamic_cast<ASTNodeExpressionArrayLiteral const *>( n );
+			if( auto const *a = ast::dyn_cast<ASTNodeExpressionArrayLiteral>( n );
 			    a ) {
 				each( a->elements );
 				return;
 			}
-			if( auto const *t = dynamic_cast<ASTNodeExpressionIsType const *>( n );
-			    t ) {
+			if( auto const *t = ast::dyn_cast<ASTNodeExpressionIsType>( n ); t ) {
 				recurse( t->expression.get( ) );
 				return;
 			}
-			if( auto const *r =
-			      dynamic_cast<ASTNodeExpressionReflection const *>( n );
-			    r ) {
+			if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( n ); r ) {
 				recurse( r->value.get( ) );
 				return;
 			}
-			if( auto const *l = dynamic_cast<ASTNodeExpressionLambda const *>( n );
-			    l ) {
+			if( auto const *l = ast::dyn_cast<ASTNodeExpressionLambda>( n ); l ) {
 				if( auto const *lc = lambda_class_of( l->checked_type ); lc ) {
 					for( auto const *fn : class_functions( *lc ) ) {
 						on_callee( fn );
@@ -2456,6 +2524,8 @@ namespace daw::basically::check::detail {
 			type_set *slot = nullptr;
 			/// The CATCH blocks whose error is thrown again
 			std::set<ASTNode const *> rethrown{ };
+			/// When not null, gets every function that is called
+			std::vector<ASTNodeStatementFunctionUser const *> *callees = nullptr;
 		};
 		/// Adds what a call of f can throw to out, and what it puts in the slot
 		/// it is given to the current slot
@@ -2544,20 +2614,18 @@ namespace daw::basically::check::detail {
 			// An element of a class, one of OPERATOR [], counts as an array's does
 			auto const *part = &place;
 			while( true ) {
-				if( auto const *b =
-				      dynamic_cast<ASTNodeExpressionBracketed const *>( part );
+				if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( part );
 				    b ) {
 					part = b->expression.get( );
 				} else if( auto const *m =
-				             dynamic_cast<ASTNodeExpressionMemberAccess const *>(
-				               part );
+				             ast::dyn_cast<ASTNodeExpressionMemberAccess>( part );
 				           m ) {
 					part = m->object.get( );
 				} else {
 					break;
 				}
 			}
-			auto const *ix = dynamic_cast<ASTNodeExpressionIndex const *>( part );
+			auto const *ix = ast::dyn_cast<ASTNodeExpressionIndex>( part );
 			bool const is_element =
 			  ( ix and not ix->created_element ) or through_index( place );
 			auto const *root = is_element ? original_root( place ) : nullptr;
@@ -2571,7 +2639,7 @@ namespace daw::basically::check::detail {
 					fail(
 					  "A statement that changes an element of a variable cannot also "
 					  "pass that "
-					  "variable as MUTABLE, as that could move the element.  Do that in "
+					  "variable as mutable, as that could move the element.  Do that in "
 					  "a "
 					  "statement before" );
 				}
@@ -2659,7 +2727,7 @@ namespace daw::basically::check::detail {
 			     ++n ) {
 				if( target->params[n]->is_mutable ) {
 					if( auto const *r = original_root( *args[n] ); r ) {
-						bool const is_index = dynamic_cast<ASTNodeExpressionIndex const *>(
+						bool const is_index = ast::dyn_cast<ASTNodeExpressionIndex>(
 						                        strip_brackets( &*args[n] ) ) != nullptr;
 						for( auto const &prev : mutated ) {
 							if( expressions_may_alias(
@@ -2674,10 +2742,10 @@ namespace daw::basically::check::detail {
 								    not prev.is_self ) {
 									continue;
 								}
-								fail( prev.is_self ? "Cannot pass an object as MUTABLE to a "
+								fail( prev.is_self ? "Cannot pass an object as mutable to a "
 								                     "member function that also changes it"
 								                   : "The same variable cannot be passed as "
-								                     "MUTABLE more than once in a call" );
+								                     "mutable more than once in a call" );
 							}
 						}
 						mutated.push_back( { r, &*args[n], false, is_index } );

@@ -41,6 +41,10 @@ namespace daw::basically::ast {
 	/// expression[index{, index...}].  Also creates arrays, e.g. Int32[10];
 	/// which one it is is decided by name resolution
 	struct ASTNodeExpressionIndex : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Index;
+		}
+
 		ASTNodeExpressionPtr target;
 		daw::vector<ASTNodeExpressionPtr> indices;
 		ASTNodeExpressionPtr alignment;
@@ -62,7 +66,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeExpressionIndex(
 		  ASTNodeExpressionPtr target_expr,
 		  daw::vector<ASTNodeExpressionPtr> index_exprs )
-		  : target( std::move( target_expr ) )
+		  : ASTNodeExpression( NodeKind::Index )
+		  , target( std::move( target_expr ) )
 		  , indices( std::move( index_exprs ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -96,6 +101,10 @@ namespace daw::basically::ast {
 
 	/// object.member
 	struct ASTNodeExpressionMemberAccess : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::MemberAccess;
+		}
+
 		ASTNodeExpressionPtr object;
 		std::string member;
 		/// The member variable, set by the checking pass
@@ -116,7 +125,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionMemberAccess(
 		  ASTNodeExpressionPtr obj, daw::string_view member_name )
-		  : object( std::move( obj ) )
+		  : ASTNodeExpression( NodeKind::MemberAccess )
+		  , object( std::move( obj ) )
 		  , member( member_name ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -161,6 +171,10 @@ namespace daw::basically::ast {
 
 	/// object.method( params )
 	struct ASTNodeExpressionMethodCall : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::MethodCall;
+		}
+
 		ASTNodeExpressionPtr object;
 		std::string method;
 		daw::vector<ASTNodeExpressionPtr> params;
@@ -190,7 +204,8 @@ namespace daw::basically::ast {
 		explicit constexpr ASTNodeExpressionMethodCall(
 		  ASTNodeExpressionPtr obj, daw::string_view method_name,
 		  daw::vector<ASTNodeExpressionPtr> args )
-		  : object( std::move( obj ) )
+		  : ASTNodeExpression( NodeKind::MethodCall )
+		  , object( std::move( obj ) )
 		  , method( method_name )
 		  , params( std::move( args ) ) {}
 
@@ -217,6 +232,10 @@ namespace daw::basically::ast {
 
 	/// A call of an expression that is not a plain name, e.g. Int32[10](7)
 	struct ASTNodeExpressionCall : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::Call;
+		}
+
 		ASTNodeExpressionPtr callee;
 		daw::vector<ASTNodeExpressionPtr> params;
 		/// For an array of a class, the constructor each element is made with,
@@ -233,7 +252,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionCall(
 		  ASTNodeExpressionPtr callee_expr, daw::vector<ASTNodeExpressionPtr> args )
-		  : callee( std::move( callee_expr ) )
+		  : ASTNodeExpression( NodeKind::Call )
+		  , callee( std::move( callee_expr ) )
 		  , params( std::move( args ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
@@ -257,6 +277,10 @@ namespace daw::basically::ast {
 
 	/// {element, element...}
 	struct ASTNodeExpressionArrayLiteral : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ArrayLiteral;
+		}
+
 		daw::vector<ASTNodeExpressionPtr> elements;
 		/// Set by the checking pass when every element is a constant number,
 		/// Boolean, Char8 or Byte, so the elements can be in read-only data,
@@ -275,7 +299,8 @@ namespace daw::basically::ast {
 
 		explicit constexpr ASTNodeExpressionArrayLiteral(
 		  daw::vector<ASTNodeExpressionPtr> elems )
-		  : elements( std::move( elems ) ) {}
+		  : ASTNodeExpression( NodeKind::ArrayLiteral )
+		  , elements( std::move( elems ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format( R"({{"type":"array literal","elements":{}}})",
@@ -318,13 +343,18 @@ namespace daw::basically::ast {
 	/// its class's member variables, in order.  It is made without running a
 	/// constructor, as the values are those the object had
 	struct ASTNodeExpressionConstantObject : ASTNodeExpression {
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::ConstantObject;
+		}
+
 		/// The class's name, as its type is found by
 		std::string class_name;
 		daw::vector<ASTNodeExpressionPtr> values;
 
 		explicit ASTNodeExpressionConstantObject(
 		  std::string name, daw::vector<ASTNodeExpressionPtr> member_values )
-		  : class_name( std::move( name ) )
+		  : ASTNodeExpression( NodeKind::ConstantObject )
+		  , class_name( std::move( name ) )
 		  , values( std::move( member_values ) ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {

@@ -46,7 +46,7 @@ function Pixels( cr as simd.Float64x8, ci as Float64, checkEscape as Boolean con
 endfunction
 
 function Row( y as Int64, scale as Float64, readonly xs as simd.Float64x8[], row as MutableView( of Byte[] ) )
-	Pre( row.size( ) = xs.size( ) )
+	pre( row.size( ) = xs.size( ) )
 	readonly var ci = y as Float64 * scale - 1.0
 	' Skip early escape tests when the previous byte had pixels in the set
 	var checkEscape = true

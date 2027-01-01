@@ -15,7 +15,12 @@
 
 namespace daw::basically::ast {
 	struct ASTNodeStatementBreak : ASTNode {
-		explicit ASTNodeStatementBreak( ) = default;
+		[[nodiscard]] static constexpr bool classof( ASTNode const *n ) noexcept {
+			return n->kind == NodeKind::StatementBreak;
+		}
+
+		explicit ASTNodeStatementBreak( )
+		  : ASTNode( NodeKind::StatementBreak ) {}
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return R"json({"type":"break"})json";

@@ -23,9 +23,9 @@ namespace daw::basically::check::detail {
 		take_customizations( root );
 		// Class types first, as everything else can use them
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementClass *>( item.get( ) ); c ) {
+			if( auto *c = ast::dyn_cast<ASTNodeStatementClass>( item.get( ) ); c ) {
 				register_class( *c );
-			} else if( auto *e = dynamic_cast<ASTNodeStatementEnum *>( item.get( ) );
+			} else if( auto *e = ast::dyn_cast<ASTNodeStatementEnum>( item.get( ) );
 			           e ) {
 				register_enum( *e );
 			}
@@ -33,7 +33,7 @@ namespace daw::basically::check::detail {
 		// Generic ALIASes are only looked through where they are used, so they can
 		// be in any order
 		for( auto &item : root.body ) {
-			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) );
+			if( auto *a = ast::dyn_cast<ASTNodeStatementAlias>( item.get( ) );
 			    a and not a->type_params.empty( ) ) {
 				register_generic_alias( *a );
 			}
@@ -45,9 +45,9 @@ namespace daw::basically::check::detail {
 			}
 		}
 		prog.string_type = find_type( "std.String", 0 );
-		fail_if( not prog.string_type, "The prelude has no CLASS String" );
+		fail_if( not prog.string_type, "The prelude has no class String" );
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) ); c ) {
+			if( auto *c = ast::dyn_cast<ASTNodeStatementConst>( item.get( ) ); c ) {
 				top_constants.push_back( c );
 			}
 		}
@@ -55,23 +55,23 @@ namespace daw::basically::check::detail {
 		// Top level ALIASes next, as signatures can use them
 		auto top_aliases = std::vector<ASTNodeStatementAlias const *>( );
 		for( auto &item : root.body ) {
-			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
+			if( auto *a = ast::dyn_cast<ASTNodeStatementAlias>( item.get( ) ); a ) {
 				top_aliases.push_back( a );
 			}
 		}
 		check_alias_order( top_aliases );
 		for( auto &item : root.body ) {
-			if( auto *a = dynamic_cast<ASTNodeStatementAlias *>( item.get( ) ); a ) {
+			if( auto *a = ast::dyn_cast<ASTNodeStatementAlias>( item.get( ) ); a ) {
 				check_stmt( *a );
 			}
 		}
 		// The values of the ENUMs, which signatures can have as defaults.  Their
 		// numbers can use other CONSTs, so they wait for those, or for a use
 		auto enum_value = []( ASTNodeStatementConst const &c ) {
-			return dynamic_cast<ASTNodeExpressionValueEnum *>( c.value.get( ) );
+			return ast::dyn_cast<ASTNodeExpressionValueEnum>( c.value.get( ) );
 		};
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ASTNodeStatementConst *>( item.get( ) );
+			if( auto *c = ast::dyn_cast<ASTNodeStatementConst>( item.get( ) );
 			    c and enum_value( *c ) ) {
 				auto const here = impl::location_scope( c->line, c->file );
 				(void)check_expr( *c->value, nullptr );
@@ -81,21 +81,20 @@ namespace daw::basically::check::detail {
 		}
 		for( auto &item : root.body ) {
 			ASTNode *node = item.get( );
-			if( auto *f = dynamic_cast<ASTNodeStatementFunctionUser *>( node ); f ) {
+			if( auto *f = ast::dyn_cast<ASTNodeStatementFunctionUser>( node ); f ) {
 				callables.push_back( callable{ f->name, false, f } );
-			} else if( auto *o = dynamic_cast<ASTNodeStatementOperator *>( node );
+			} else if( auto *o = ast::dyn_cast<ASTNodeStatementOperator>( node );
 			           o ) {
 				auto *op_fn =
-				  dynamic_cast<ASTNodeStatementFunctionUser *>( o->m_func.get( ) );
+				  ast::dyn_cast<ASTNodeStatementFunctionUser>( o->m_func.get( ) );
 				fail_if( not op_fn, "Unexpected operator definition" );
 				callables.push_back( callable{ op_fn->name, true, op_fn } );
-			} else if( auto *d = dynamic_cast<ASTNodeStatementDeclare *>( node );
-			           d ) {
+			} else if( auto *d = ast::dyn_cast<ASTNodeStatementDeclare>( node ); d ) {
 				callables.push_back( callable{ d->name, false, make_declared( *d ) } );
-			} else if( dynamic_cast<ASTNodeStatementAlias *>( node ) or
-			           dynamic_cast<ASTNodeStatementConst *>( node ) or
-			           dynamic_cast<ASTNodeStatementEnum *>( node ) or
-			           dynamic_cast<ASTNodeStatementClass *>( node ) ) {
+			} else if( ast::dyn_cast<ASTNodeStatementAlias>( node ) or
+			           ast::dyn_cast<ASTNodeStatementConst>( node ) or
+			           ast::dyn_cast<ASTNodeStatementEnum>( node ) or
+			           ast::dyn_cast<ASTNodeStatementClass>( node ) ) {
 				continue;
 			} else {
 				fail( std::format( "A top level {} is not supported yet",
@@ -114,7 +113,7 @@ namespace daw::basically::check::detail {
 				                      options->files->file( f.function->file ).unit ==
 				                        unit;
 			               } ),
-			  std::format( "ALIAS {}: {} is already a FUNCTION", name, name ) );
+			  std::format( "alias {}: {} is already a function", name, name ) );
 		}
 		for( auto const &[alias, target] : globals.function_aliases ) {
 			check_function_alias( alias, target );
@@ -234,7 +233,7 @@ namespace daw::basically::check::detail {
 		for( auto const &[t, ci] : prog.classes ) {
 			for( auto const *f : ci.conversions ) {
 				fail_if( f->mutates_me,
-				         std::format( "CLASS {}: OPERATOR AS {} cannot change self",
+				         std::format( "class {}: operator as {} cannot change self",
 				                      ci.decl->name,
 				                      type_name( f->checked_result_type ) ) );
 			}
@@ -258,7 +257,7 @@ namespace daw::basically::check::detail {
 				auto const *source = c.source->declaration;
 				bool const of_self =
 				  prog.member_of.contains( source ) or
-				  dynamic_cast<ASTNodeStatementFunctionUser const *>( source );
+				  ast::dyn_cast<ASTNodeStatementFunctionUser>( source );
 				c.stays = of_self and c.changed;
 				if( c.stays ) {
 					ci.copyable = false;
@@ -280,20 +279,20 @@ namespace daw::basically::check::detail {
 			for( auto const &param : f->params ) {
 				fail_if(
 				  param->is_mutable,
-				  std::format( "CLASS {}: the parameters of OPERATOR [] cannot be "
-				               "MUTABLE",
-				               name ) );
+				  std::format( "class {}: the parameters of operator [] cannot be "
+					             "mutable",
+					             name ) );
 			}
 		}
 		for( auto const *f : ci.setters ) {
 			fail_if( static_cast<bool>( f->result_type ),
-			         std::format( "CLASS {}: OPERATOR []= has no result", name ) );
+			         std::format( "class {}: operator []= has no result", name ) );
 			for( auto const &param : f->params ) {
 				fail_if(
 				  param->is_mutable,
-				  std::format( "CLASS {}: the parameters of OPERATOR []= cannot be "
-				               "MUTABLE",
-				               name ) );
+				  std::format( "class {}: the parameters of operator []= cannot be "
+					             "mutable",
+					             name ) );
 			}
 		}
 	}
@@ -305,13 +304,13 @@ namespace daw::basically::check::detail {
 			auto const to = ci.conversions[n]->checked_result_type;
 			fail_if(
 			  to == ci.type,
-			  std::format( "CLASS {}: OPERATOR AS {} is not needed, as a value "
-			               "converts to its own type",
+			  std::format( "class {}: operator as {} is not needed, as a value "
+				             "converts to its own type",
 			               name,
 			               name ) );
 			for( std::size_t m = 0; m < n; ++m ) {
 				fail_if( ci.conversions[m]->checked_result_type == to,
-				         std::format( "CLASS {} has more than one OPERATOR AS {}",
+				         std::format( "class {} has more than one operator as {}",
 				                      name,
 				                      type_name( to ) ) );
 			}
@@ -327,11 +326,10 @@ namespace daw::basically::check {
 	ast::ASTNodeExpressionFunctionCall const *
 	view_call( ast::ASTNodeExpression const *e ) {
 		while( auto const *b =
-		         dynamic_cast<ast::ASTNodeExpressionBracketed const *>( e ) ) {
+		         ast::dyn_cast<ast::ASTNodeExpressionBracketed>( e ) ) {
 			e = b->expression.get( );
 		}
-		auto const *c =
-		  dynamic_cast<ast::ASTNodeExpressionFunctionCall const *>( e );
+		auto const *c = ast::dyn_cast<ast::ASTNodeExpressionFunctionCall>( e );
 		return c and is_view_function( c->target ) ? c : nullptr;
 	}
 
@@ -339,7 +337,7 @@ namespace daw::basically::check {
 	                                        check_options const &options ) {
 		// The prelude's std.target constants are the target's
 		for( auto &item : root.body ) {
-			if( auto *c = dynamic_cast<ast::ASTNodeStatementConst *>( item.get( ) );
+			if( auto *c = ast::dyn_cast<ast::ASTNodeStatementConst>( item.get( ) );
 			    c ) {
 				if( c->name == "std.target.arch" ) {
 					c->value = daw::make_unique<ast::ASTNodeExpressionValueString>(

@@ -190,6 +190,14 @@ namespace std.__from_chars_fp
 		1e5 as Float32, 1e6 as Float32, 1e7 as Float32, 1e8 as Float32, 1e9 as Float32, 1e10 as Float32
 	} as Float32[const 11]
 
+	' What parse_float takes as a number: as std::from_chars does, or only as
+	' JSON spells one, so that JSON need not be read twice
+	class CharsSpelling
+	endclass
+
+	class JsonSpelling
+	endclass
+
 	unsafe function load_u8( from as Handle, index as Int64 ) as UInt8
 		return std.sys.view( UInt8, std.sys.offset( from, index ), 1 )[0]
 	endfunction
@@ -198,9 +206,12 @@ namespace std.__from_chars_fp
 		return std.bit_cast( UInt64, std.simd.UInt8x8( std.sys.view( UInt8, std.sys.offset( from, index ), 8 ), 0 ) )
 	endfunction
 
-	unsafe function load_u32( from as Handle, index as Int64 ) as UInt32
-		var v = std.sys.view( UInt8, std.sys.offset( from, index ), 4 )
+	private function read_u32( readonly v as UInt8[] ) as UInt32
 		return ( v[0] as UInt32 ) | ( ( v[1] as UInt32 ) << 8 ) | ( ( v[2] as UInt32 ) << 16 ) | ( ( v[3] as UInt32 ) << 24 )
+	endfunction
+
+	unsafe function load_u32( from as Handle, index as Int64 ) as UInt32
+		return std.optimization.inline( read_u32( std.sys.view( UInt8, std.sys.offset( from, index ), 4 ) ) )
 	endfunction
 
 	function is_eight_digits( val as UInt64 ) as Boolean
@@ -553,7 +564,7 @@ namespace std.__from_chars_fp
 		return std.__from_chars_fp.pack_bits( negative, mantissa, power2, mantissa_bits, sign_bit )
 	endfunction
 
-	unsafe function parse_exact_bits( raw as Handle, first as Int64, stop as Int64, negative as Boolean, exp_val as Int64, is_f64 as Boolean ) as UInt64
+	noinline unsafe function parse_exact_bits( raw as Handle, first as Int64, stop as Int64, negative as Boolean, exp_val as Int64, is_f64 as Boolean ) as UInt64
 		var decimal as std.__from_chars_fp.DecimalSeq
 		var at = first
 		if at < stop and std.__from_chars_fp.load_u8( raw, at ) = ( 45 as UInt8 ) then
@@ -643,7 +654,7 @@ namespace std.__from_chars_fp
 		return ( v >= 48 and v <= 57 ) or ( v >= 65 and v <= 90 ) or ( v >= 97 and v <= 122 ) or v = 95
 	endfunction
 
-	unsafe function parse_special( of T )( raw as Handle, size as Int64, start as Int64, at as Int64, negative as Boolean, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	noinline unsafe function parse_special( of T )( raw as Handle, size as Int64, start as Int64, at as Int64, negative as Boolean, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		var rem_len = size - at
 		if rem_len >= 3 then
 			var c0 = std.__from_chars_fp.ascii_lower( std.__from_chars_fp.load_u8( raw, at ) )
@@ -686,7 +697,7 @@ namespace std.__from_chars_fp
 	endfunction
 
 	' Cold path for inputs with > 19 total mantissa digits (including leading zeros)
-	unsafe function finish_long_float( of T )( raw as Handle, start as Int64, stop as Int64, start_digits as Int64, mantissa_end as Int64, negative as Boolean, exp_val as Int64, count as Int64, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	noinline unsafe function finish_long_float( of T )( raw as Handle, start as Int64, stop as Int64, start_digits as Int64, mantissa_end as Int64, negative as Boolean, exp_val as Int64, count as Int64, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		var at = start_digits
 		var sig = 0u
 		var sig_digits = 0
@@ -796,7 +807,7 @@ namespace std.__from_chars_fp
 
 	' Generic float parser specialized at compile time for Float64 / Float32
 	' via `T is Float64`, reading directly from a Handle and returning ParseResult
-	unsafe function parse_float( of T )( raw as Handle, size as Int64, start as Int64, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	unsafe function parse_float( of T, S )( raw as Handle, size as Int64, start as Int64, value as T mutable, _ as S ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		if start >= size then
 			return std.numeric.ParseResult( 0, 1 )
 		endif
@@ -819,7 +830,12 @@ namespace std.__from_chars_fp
 		if d0 <= 9u then
 			sig = d0
 			at += 1
-			if at < size then
+			var more = at < size
+			' In JSON no digit follows a leading 0
+			when S is std.__from_chars_fp.JsonSpelling then
+				more = more and d0 <> 0u
+			endwhen
+			if more then
 				var d1 = std.__from_chars_fp.load_u8( raw, at ).sub_wrapped( 48 as UInt8 ) as UInt64
 				if d1 <= 9u then
 					sig = sig.mul_wrapped( 10u ).add_wrapped( d1 )
@@ -858,27 +874,41 @@ namespace std.__from_chars_fp
 		endif
 		var digit_count = at - start_digits
 		var exp_adj = 0
+		when S is std.__from_chars_fp.JsonSpelling then
+			if digit_count = 0 then
+				return std.numeric.ParseResult( 0, 1 )
+			endif
+		endwhen
 
 		' Fractional part: 8-digit SWAR, 4-digit SWAR, then scalar tail
 		if at < size and std.__from_chars_fp.load_u8( raw, at ) = ( 46 as UInt8 ) then
 			at += 1
 			var frac_start = at
+			var ended = false
 			while at + 8 <= size
 				var chunk = std.__from_chars_fp.load_u64( raw, at )
-				if not std.__from_chars_fp.is_eight_digits( chunk ) then
+				var values = chunk.sub_wrapped( &H3030303030303030u )
+				var non_digits = ( chunk.add_wrapped( &H4646464646464646u ) | values ) & &H8080808080808080u
+				if non_digits <> 0u then
+					' The digits before the first that is not one, moved to the
+					' end of the word so that zeros lead them
+					var n = ( non_digits.count_trailing_zeros( ) >> 3 ) as Int64
+					sig = sig.mul_wrapped( std.numeric.__IntPow10[n] ).add_wrapped( std.numeric.__ParseEightDigitValues( values.shl_wrapped( 56 - 8 * n ) << 8 ) )
+					at += n
+					ended = true
 					break
 				endif
-				sig = sig.mul_wrapped( 100000000u ).add_wrapped( std.__from_chars_fp.parse_eight_digits( chunk ) )
+				sig = sig.mul_wrapped( 100000000u ).add_wrapped( std.numeric.__ParseEightDigitValues( values ) )
 				at += 8
 			wend
-			if at + 4 <= size then
+			if not ended and at + 4 <= size then
 				var chunk4 = std.__from_chars_fp.load_u32( raw, at )
 				if std.__from_chars_fp.is_four_digits( chunk4 ) then
 					sig = sig.mul_wrapped( 10000u ).add_wrapped( std.__from_chars_fp.parse_four_digits( chunk4 ) )
 					at += 4
 				endif
 			endif
-			while at < size
+			while not ended and at < size
 				var d = std.__from_chars_fp.load_u8( raw, at ).sub_wrapped( 48 as UInt8 ) as UInt64
 				if d > 9u then
 					break
@@ -888,9 +918,14 @@ namespace std.__from_chars_fp
 			wend
 			exp_adj = frac_start - at
 			digit_count -= exp_adj
+			when S is std.__from_chars_fp.JsonSpelling then
+				if exp_adj = 0 then
+					return std.numeric.ParseResult( 0, 1 )
+				endif
+			endwhen
 		endif
 
-		if digit_count = 0 then
+		if std.optimization.unlikely( digit_count = 0 ) then
 			if at = start_digits then
 				return std.__from_chars_fp.parse_special( raw, size, start, at, negative, value )
 			endif
@@ -936,13 +971,17 @@ namespace std.__from_chars_fp
 						exp_val = exp_acc
 					endif
 				else
-					at = saved
+					when S is std.__from_chars_fp.JsonSpelling then
+						return std.numeric.ParseResult( 0, 1 )
+					else
+						at = saved
+					endwhen
 				endif
 			endif
 		endif
 
 		var count = at - start
-		if digit_count > 19 then
+		if std.optimization.unlikely( digit_count > 19 ) then
 			return std.__from_chars_fp.finish_long_float( raw, start, at, start_digits, mantissa_end, negative, exp_val, count, value )
 		endif
 
