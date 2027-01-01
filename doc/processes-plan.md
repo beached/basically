@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Step 5 is built: passed pipes. Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
+Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Step 5 is built: passed pipes. Step 6 is built: `std.binary`, described in [the library guide](stdlib.md#binary-serialization). Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
 
 ## Goal
 
@@ -169,12 +169,12 @@ A step before typed messages and isolated tasks, which send values with it.  `im
 
 ```basic
 var bytes = std.binary.encode( document )
-var copy = std.binary.decode( of Document )( bytes )
+var copy = std.binary.decode( Document, bytes )
 ```
 
 Values have no identity, so there are no shared references or cycles to keep track of: each part is written in order, and read back the same way.
 
-* **Generic:** numbers, `Boolean`, `Char8`, `Byte`, `CodePoint`, `enum`s, `String`s, arrays, and classes made of these, including their `private` members, which `std.refl.all_members` reaches.  `Optional` and variants have cases of their own
+* **Generic:** the types [handled automatically](#what-is-handled-automatically)
 * **Same build only:** no versions or names in the bytes, and the machine's own scalar byte order and sizes. Values are encoded member by member, without class padding, addresses or uninitialized bytes. For compatible scalar arrays the implementation can copy their encoded representation in bulk. That is all isolated tasks need. A format for files or networks has to cope with changed classes and other machines, and is a separate design
 * **Failure:** bytes that are not a value of the type throw a `std.binary.DecodeError`
 
@@ -192,12 +192,24 @@ What stands for something outside the value does have identity, and its bytes me
 | `std.Function`, lambdas with captures, `std.Any`       | What they hold is not known from the type                                 |
 | `layout union` classes                                 | Nothing says which member is in use                                       |
 
-* This is close to what [cannot be a constant](compile-time-and-generics.md), and the two should share the rule if they can
+* A destructor is detected by the class not being something that can be made while compiling, as reflection does not list destructors. A class that cannot be for another reason is rejected too
 * An address kept as an integer, from `std.sys.address`, cannot be detected
 
-### Private Members and Invariants
+### What Is Handled Automatically
 
-`private` members are written and read like any other. What a decoded object has to keep is its class's `invariant`, not what its members mean to it. So a rule that a class checks only in its constructor is not kept: it needs an `invariant`, or its own `read`.
+* Numbers, `Boolean`, `Char8`, `Byte`, `CodePoint`, `enum`s, `String`s, arrays, `Optional` and variants
+* A class with no constructor and no destructor, all of whose members are public, with nothing in it, however deeply, that is listed under [Handles and the Like](#handles-and-the-like)
+* A class with `private` members opts in with `const allow_private = true` in its block. The other rules still apply
+
+```basic
+customize std.Binary( of Point )
+	const allow_private = true
+endcustomize
+```
+
+Anything else lists the members that go to its constructor, or has `write` and `read`.
+
+Assigning members does not check an `invariant`, so `decode` asks `std.refl.holds_invariant( value )`, which is for the `std` libraries, and throws `std.binary.DecodeError` when it is `false`.
 
 ### Customizing
 
@@ -206,7 +218,7 @@ What stands for something outside the value does have identity, and its bytes me
 * **An empty block opts out,** for a class that must not be sent, such as one whose members only make sense in this process. Encoding or decoding anything that holds one is then a compile error
 * **A block with `write` and `read`** replaces the generic walk, also for a class with a `Handle`.  `read` gives back the object and can use a constructor, so the class needs no default constructor and keeps its own rules
 
-This needs no new rule for blocks. The point's own `write` and `read` are the compile error, which an empty block gets, and the library does the generic walk only when `std.refl.is_customized( std.Binary( of T ) )` is false. A block with only one of the two can go one way only.
+The library reads the block: member lines are given to a constructor, `write` and `read` are called, `allow_private` walks every member, and a block with none of these opts out. A block with only one of `write` and `read` can go one way only.
 
 ```basic
 ' Not to be sent
@@ -220,32 +232,35 @@ customize std.Binary( of Samples )
 	endfunction
 
 	function read( from as std.binary.Reader mutable ) as Samples
-		return Samples( from.read( of Float64[] )( ) )
+		return Samples( from.read( Float64[] ) )
 	endfunction
 endcustomize
 ```
 
 The `std` types are covered by the library:
 
-| Type                                                        | How                                                                         |
-|-------------------------------------------------------------|-----------------------------------------------------------------------------|
-| `Optional`, variants, `std.Tuple`, time and calendar values | Generic, or a case in the library                                           |
-| `std.HashMap`, `std.HashSet`                                | Their elements, not the internal table                                      |
-| `BigInt`, `Box`, the bitsets                                | Their own `write` and `read`                                                |
-| `std.io.StandardStream`                                     | An empty block, as its descriptor number is checked only by its constructor |
-| What the table above lists as open, borrowed or shared      | Rejected                                                                    |
+| Type                                         | How                                                                         |
+|----------------------------------------------|-----------------------------------------------------------------------------|
+| `Optional`, `std.Box`, variants, `std.Tuple` | In `std.binary`                                                             |
+| `std.HashMap`, `std.HashSet`                 | Their elements, not the internal table                                      |
+| `std.BigInt`                                 | `import std.binary_bigint`                                                  |
+| `std.Bitset`, `std.DynamicBitset`            | `import std.binary_bitset`                                                  |
+| Durations and time points                    | `import std.binary_time`                                                    |
+| `std.io.StandardStream`                      | An empty block, as its descriptor number is checked only by its constructor |
+| Open, borrowed or shared things              | Rejected                                                                    |
+
+Arrays of more than one dimension and calendar values are not done yet.
 
 ### Bytes Are Not Trusted
 
 An isolated child that parses hostile input, and is taken over through a bug in C code, can send back anything.
 
-* Every length, `enum` value, `Boolean`, `CodePoint` and `String`'s UTF-8 is checked, and a length is checked against the bytes left before anything is allocated where a minimum encoded size is known. Check all size arithmetic for overflow
-* Configurable limits bound total bytes, individual collection lengths, nesting depth and total allocation/work. Even a collection of zero-sized values may consume time or memory while being decoded; a small input is not necessarily a cheap input. Custom readers use the same budget
+* Every length, `enum` value, `Boolean`, `CodePoint` and `String`'s UTF-8 is checked. Arrays are built an element at a time, and a `String`'s length is checked against the bytes left, so a forged length allocates nothing
+* `std.binary.Limits` bounds the total bytes, each length, the lengths added together and the nesting depth. Custom readers use the same budget
 * For a complete value, decoding rejects unexpected trailing bytes. A reader used inside another value consumes exactly its own representation
-* A decoded object must satisfy its class's `invariant`. Writing members through reflection does not check it, so decoding needs a way to
-* Generic decoding needs a compiler-backed in-place construction operation: reserve storage, construct the members in order, check the invariant, and publish the fully constructed value. It does not default-construct a class and overwrite members. If a member or invariant check fails, destroy only the successfully constructed members, once, in reverse order. Do not invoke an enclosing destructor on an incomplete object
-* An invariant must be checked in this construction path, not merely assumed by the optimizer. Invalid input (including an invariant violation) is a `DecodeError`. The same internal construction facility could be used by `std.json` and other reflection-based libraries
-* Until this construction operation exists, a class that cannot be constructed correctly by the generic decoder needs its own `read`
+* A decoded object must satisfy its class's `invariant`. Writing members through reflection does not check it, so decoding checks it with `std.refl.holds_invariant`. A constructor that member lines give values to, or that `read` calls, checks it as usual, and a failure there stops the program
+* Generic decoding default-constructs the object and assigns its members. The class has no constructor or destructor, so nothing else runs
+* Invalid input, including a failed invariant, is a `DecodeError`
 
 ## Isolated Tasks
 
@@ -339,7 +354,7 @@ var job = jobs.receive( of Job )( )             ' nothing when the parent has cl
 * **Constants:** starting a process while compiling must be an error, as for tasks. The compiler runs code to work out constants, and opening a file must not run a program
 * **The compiler:** needs internal additions. The one new syntax is `declare var`, for a C library's variables
   * Reading C's `environ`, which is built as `declare var` (`_NSGetEnviron` on macOS needs none)
-  * For `std.binary`: enforced invariant checking and in-place member construction with partial-initialization cleanup
+  * For `std.binary`: `std.refl.holds_invariant` (done)
   * For isolated tasks: checking captures, return values and the set of possible errors; generated child entry points for spawn/exec if that approach is used
 
 ## Blocking and Cancelling

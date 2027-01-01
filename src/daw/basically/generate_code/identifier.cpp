@@ -12,6 +12,14 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 namespace daw::basically::ast {
+	[[nodiscard]] llvm::Value *ast::ASTNodeExpressionTypeName::generate_code(
+	  compile::generate_code_state &state ) const {
+		if( not constant ) {
+			impl::do_error( "A type is not a value" );
+		}
+		return constant->generate_code( state );
+	}
+
 	[[nodiscard]] llvm::Value *ast::ASTNodeIdentifier::generate_code(
 	  compile::generate_code_state &state ) const {
 		if( auto const *c = ast::dyn_cast<ASTNodeStatementConst>( declaration );

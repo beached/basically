@@ -68,6 +68,11 @@ namespace std.compile
 	declare function read_file intrinsic "compile_read_file" ( T as Type const, path as String, endian as std.Endian ) as T
 endnamespace
 
+' std.refl.holds_invariant( value ): whether each invariant of value's class
+' holds, without stopping the program when one does not.  true for a value
+' whose class has none
+declare function __holds_invariant intrinsic "holds_invariant" ( value ) as Boolean
+
 namespace std.optimization
 	' Immediately after VAR values = T[n].  The caller must write each element
 	' from first up to but excluding limit before anything reads it.

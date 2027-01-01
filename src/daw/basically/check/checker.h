@@ -857,6 +857,9 @@ namespace daw::basically::check::detail {
 		[[nodiscard]] ASTNode const *find_global( std::string_view name );
 		/// One of a class that T stands for.  A library that was given the class
 		/// can use it, though it cannot see the program's names
+		/// For Type.name used as a value, the type of the CONST of the class that
+		/// it names, or null when it names none
+		[[nodiscard]] TypePtr class_const( ASTNodeExpressionTypeName &name );
 		[[nodiscard]] ASTNode const *find_const_of( std::string const &owner,
 		                                            std::string const &name );
 		/// The top level CONSTs something asked for by name

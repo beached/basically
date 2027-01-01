@@ -929,6 +929,17 @@ namespace daw::basically::parser::detail {
 			    name != stack_trace_function and
 			    lex_parts[0].type == LexTypes::LeftBracket ) {
 				auto const query = name.substr( reflection_prefix.size( ) );
+				if( query == "holds_invariant" ) {
+					// A call of the prelude's intrinsic, as it runs the class's checks.
+					// Only for the libraries, such as one that fills in an object
+					daw_fail_if( not ast::is_system( state.file ) and
+					               not state.allow_reserved,
+					             "std.refl.holds_invariant is for the std libraries" );
+					auto call = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
+					  "__holds_invariant", parse_call_arguments( lex_parts, state ) );
+					state.register_function_call( *call );
+					return call;
+				}
 				auto result = parse_reflection( lex_parts, state, query );
 				if( ( query == "typeof" or query == "elementtype" or
 				      query == "underlying_type" or query == "result_type" or

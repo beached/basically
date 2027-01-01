@@ -2021,10 +2021,40 @@ namespace daw::basically::check::detail {
 			}
 			return check_conversion( *p, from, to );
 		}
-		if( auto const *p = ast::dyn_cast<ASTNodeExpressionTypeName>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionTypeName>( &e ); p ) {
+			if( auto found = class_const( *p ); found ) {
+				return found;
+			}
 			fail( std::format( "{} is a type, not a value", p->display_name( ) ) );
 		}
 		fail( std::format( "A {} is not supported yet", node_kind( e ) ) );
+	}
+	TypePtr checker::class_const( ASTNodeExpressionTypeName &name ) {
+		if( not name.outer or name.rank != 0 or not name.type_args.empty( ) ) {
+			return nullptr;
+		}
+		auto *ci = class_of( resolve_type( *name.outer ) );
+		if( not ci or not ci->decl ) {
+			return nullptr;
+		}
+		auto const owner = constants_of( *ci->decl );
+		auto const *c = ast::dyn_cast<ASTNodeStatementConst>(
+		  find_const_of( owner, name.identifier ) );
+		if( not c ) {
+			return nullptr;
+		}
+		fail_if(
+		  c->access == Access::Private and c->owner != const_owner and
+		    ( not current_class( ) or constants_of( *class_around( ) ) != owner ),
+		  std::format( "const {} is private to class {}", c->name, c->owner ) );
+		auto constant = daw::make_unique<ASTNodeIdentifier>( c->name );
+		constant->line = name.line;
+		constant->file = name.file;
+		constant->declaration = c;
+		constant->checked_type = decl_type( c );
+		auto const result = constant->checked_type;
+		name.constant = std::move( constant );
+		return result;
 	}
 	TypePtr checker::check_expr( ASTNodeExpression &e, TypePtr hint ) {
 		auto const *any_allowed_here = std::exchange( any_allowed, nullptr );

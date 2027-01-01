@@ -451,6 +451,30 @@ namespace daw::basically::compile {
 		}
 	}
 
+	void generate_code_state::generate_holds_invariant(
+	  ast::ASTNodeStatementClass const &cls, llvm::Value *me ) {
+		auto const &inv = *cls.invariant_fn;
+		auto *saved_me = std::exchange( current_me, me );
+		auto *prev_slot = std::exchange( storage[&inv], me );
+		auto *fn = builder.GetInsertBlock( )->getParent( );
+		auto *broken = llvm::BasicBlock::Create( ctx, "invariant.broken", fn );
+		for( auto const &c : inv.contracts ) {
+			bool const saved_in_contract = std::exchange( in_contract, true );
+			auto const mark = temporaries.size( );
+			auto *condition = c.condition->generate_code( *this );
+			flush_temporaries( mark );
+			in_contract = saved_in_contract;
+			auto *next = llvm::BasicBlock::Create( ctx, "invariant.holds", fn );
+			builder.CreateCondBr( condition, next, broken );
+			builder.SetInsertPoint( next );
+		}
+		builder.CreateRet( builder.getTrue( ) );
+		builder.SetInsertPoint( broken );
+		builder.CreateRet( builder.getFalse( ) );
+		storage[&inv] = prev_slot;
+		current_me = saved_me;
+	}
+
 	void generate_code_state::emit_constructor_invariants( ) {
 		auto const *f = current_function;
 		if( f and f->is_constructor and f->owner and f->owner->invariant_fn ) {

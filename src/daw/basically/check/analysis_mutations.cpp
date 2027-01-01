@@ -649,7 +649,9 @@ namespace daw::basically::check::detail {
 			       passes_mutable( c->constructor, c->params, root, self );
 		}
 		if( ast::dyn_cast<ASTNodeExpressionConstantObject>( n ) or
-		    ast::dyn_cast<ASTNodeExpressionValueEnum>( n ) ) {
+		    ast::dyn_cast<ASTNodeExpressionValueEnum>( n ) or
+		    // Class( of Type ).name, a CONST
+		    ast::dyn_cast<ASTNodeExpressionTypeName>( n ) ) {
 			// Only literals, which change, move and throw nothing
 			return false;
 		}

@@ -776,6 +776,10 @@ namespace daw::basically::compile {
 		/// own object go to, and a function around that, which every other call
 		/// goes to.  On entry that assumes the Invariant, or checks it when
 		/// check_std_post, and on exit checks it if f changes the object
+		/// For the intrinsic holds_invariant: returns whether each invariant of cls
+		/// holds for the object at me, and stops nothing
+		void generate_holds_invariant( ast::ASTNodeStatementClass const &cls,
+		                               llvm::Value *me );
 		[[nodiscard]] static bool
 		has_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f );
 		/// Makes the function around the body of such a method

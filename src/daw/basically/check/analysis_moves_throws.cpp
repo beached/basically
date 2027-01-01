@@ -245,7 +245,9 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( ast::dyn_cast<ASTNodeExpressionConstantObject>( n ) or
-		    ast::dyn_cast<ASTNodeExpressionValueEnum>( n ) ) {
+		    ast::dyn_cast<ASTNodeExpressionValueEnum>( n ) or
+		    // Class( of Type ).name, a CONST
+		    ast::dyn_cast<ASTNodeExpressionTypeName>( n ) ) {
 			// Only literals, which change, move and throw nothing
 			return;
 		}
@@ -764,7 +766,9 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		if( ast::dyn_cast<ASTNodeExpressionConstantObject>( n ) or
-		    ast::dyn_cast<ASTNodeExpressionValueEnum>( n ) ) {
+		    ast::dyn_cast<ASTNodeExpressionValueEnum>( n ) or
+		    // Class( of Type ).name, a CONST
+		    ast::dyn_cast<ASTNodeExpressionTypeName>( n ) ) {
 			// Only literals, which change, move and throw nothing
 			return;
 		}

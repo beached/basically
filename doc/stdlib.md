@@ -15,6 +15,7 @@
   - [Hash Maps](#hash-maps)
   - [Algorithms](#algorithms)
   - [Big Integers](#big-integers)
+  - [Binary Serialization](#binary-serialization)
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Benchmarks](#benchmarks)
@@ -406,6 +407,46 @@ endfunction
 * It can be a key of a `HashMap`
 
 Copies are separate numbers, and each one that is not zero is on the heap.  Its methods do not take constant time, so it is not for secrets such as private keys
+
+### Binary Serialization
+
+`import std.binary` turns a value into bytes and back, for the program that wrote them to read.
+
+```basic
+var bytes = std.binary.encode( document )
+var copy = std.binary.decode( Document, bytes )
+```
+
+* The bytes are in the machine's own order and do not name any types, so only the same build can read them. They are not a format for files that must last or for other programs
+* Numbers, `Boolean`, `Char8`, `Byte`, `CodePoint`, `String`, `enum`s, variants, one dimensional arrays, `Optional`, `std.Box`, `std.Tuple`, `std.HashMap` and `std.HashSet` are handled
+* So is a class that declares no constructor and no destructor, has only public members, and holds nothing that belongs to this program, such as a `Handle`, view, open file or `std.Function`. Anything else is a compile error that names the member
+* `import std.binary_bigint`, `std.binary_bitset` or `std.binary_time` for `std.BigInt`, the bitsets, or durations and time points
+
+`customize std.Binary( of T )` changes how a class is handled:
+
+| In the block                     | Effect                                                |
+|----------------------------------|-------------------------------------------------------|
+| `const allow_private = true`     | `private` members are encoded too                     |
+| Member lines, such as `member x` | Those members are written, and given to a constructor |
+| `write` and `read` functions     | They replace the generic handling                     |
+| Nothing                          | The class cannot be encoded                           |
+
+```basic
+customize std.Binary( of Id )
+	function write( out as std.binary.Writer mutable, readonly value as Id )
+		var number = value.Number( )
+		out.write( number )
+	endfunction
+
+	function read( from as std.binary.Reader mutable ) as Id
+		return Id( from.read( Int64 ) )
+	endfunction
+endcustomize
+```
+
+`decode` does not trust the bytes. It throws `std.binary.DecodeError` for bytes that are too few or too many, a value that its type does not have, or a class whose `invariant` does not hold. A constructor that it calls checks its own rules as it always does, so a failure there stops the program.
+
+`std.binary.Limits` bounds what is accepted, and is given as the third argument of `decode`: `max_bytes`, `max_length` for one array or `String`, `max_items` for the lengths added together, and `max_depth`.
 
 ### Numbers from Text
 `std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read

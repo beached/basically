@@ -14,6 +14,11 @@ namespace daw::basically::check::detail {
 	// ************************************************************
 	/// The type an argument names, or null when it is a value
 	TypePtr checker::type_argument( ASTNodeExpression &arg ) {
+		// Class( of Type ).name can be a CONST of the class rather than a type
+		if( auto *name = ast::dyn_cast<ASTNodeExpressionTypeName>( &arg );
+		    name and class_const( *name ) ) {
+			return nullptr;
+		}
 		if( auto *tn = ast::dyn_cast<ASTNodeExpressionTypeName>( &arg ); tn ) {
 			return resolve_type( *tn );
 		}
