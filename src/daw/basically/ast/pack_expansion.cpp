@@ -713,6 +713,7 @@ namespace daw::basically::ast {
 			    : daw::make_unique<ASTNodeExpressionTypeName>(
 			        std::format( "the type of {}, which is generic", m->name ), 0U );
 			type->extents = m->extents;
+			type->known = m->known_type;
 			args.push_back( std::move( type ) );
 			return daw::make_unique<ASTNodeExpressionReflection>( query,
 			                                                      std::move( args ) );
@@ -751,6 +752,7 @@ namespace daw::basically::ast {
 			auto type =
 			  daw::make_unique<ASTNodeExpressionTypeName>( m->type, m->rank );
 			type->extents = m->extents;
+			type->known = m->known_type;
 			if( rank == 0 and extent_exprs.empty( ) ) {
 				return type;
 			}
@@ -764,6 +766,7 @@ namespace daw::basically::ast {
 		}
 		auto result = daw::make_unique<ASTNodeExpressionTypeName>(
 		  renamed_type( identifier ), rank );
+		result->known = known;
 		result->computed = clone_node( computed );
 		result->element = clone_node( element );
 		result->outer = clone_node( outer );

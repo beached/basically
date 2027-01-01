@@ -664,6 +664,7 @@ namespace daw::basically::check::detail {
 				param->type = daw::make_unique<ASTNodeExpressionTypeName>(
 				  arg_types[n]->identifier, arg_types[n]->rank );
 				param->type->extents = arg_types[n]->extents;
+				param->type->known = arg_types[n];
 				// An instance for a Handle can only be called where Handles can be
 				// used, so it can use them too
 				if( is_handle( prog.types.innermost( arg_types[n] ) ) ) {

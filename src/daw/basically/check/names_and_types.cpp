@@ -617,6 +617,9 @@ namespace daw::basically::check::detail {
 		}
 		auto *name = ast::dyn_cast<ASTNodeExpressionTypeName>( &t );
 		fail_if( not name, "Unexpected type expression" );
+		if( name->known ) {
+			return name->known;
+		}
 		if( not name->extent_exprs.empty( ) or not name->extents.empty( ) ) {
 			return resolve_fixed_type( *name );
 		}
@@ -1842,6 +1845,9 @@ namespace daw::basically::check::detail {
 				                             alt->checked_type->extents };
 				item.enum_name = t->identifier;
 				item.index = i;
+				if( not alt->is_unit_alternative ) {
+					item.known_type = alt->checked_type;
+				}
 				item.is_unit_alternative = alt->is_unit_alternative;
 				item.target.owner_class = ci->decl;
 				item.target.var_decl = alt;
@@ -1866,6 +1872,7 @@ namespace daw::basically::check::detail {
 			                                   type->identifier,
 			                                   type->rank,
 			                                   type->extents };
+			item.known_type = type;
 			item.index = index;
 			item.allow_private = true;
 			item.target.owner_class = ci->decl;
@@ -1994,6 +2001,7 @@ namespace daw::basically::check::detail {
 					                                   m->checked_type->identifier,
 					                                   m->checked_type->rank,
 					                                   m->checked_type->extents };
+					item.known_type = m->checked_type;
 					item.index = list.size( );
 					item.allow_private = all;
 					item.target.owner_class = ci->decl;
@@ -2098,6 +2106,7 @@ namespace daw::basically::check::detail {
 				              : ast::reflected_member{ p->name };
 				item.index = list.size( );
 				item.has_type = t != nullptr;
+				item.known_type = t;
 				item.is_mutable = p->is_mutable;
 				item.is_readonly = p->is_readonly;
 				item.has_default = static_cast<bool>( p->default_value );

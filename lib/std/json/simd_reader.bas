@@ -1,8 +1,8 @@
 ' PROVIDES: std.json.SimdReader
-' Reads JSON from token to token of an index, as JSON Link's from_json_simd
-' does.  The grammar is checked on the entries, so space is never looked at, and
-' each value ends where the entry after it says.  A Reader converts the value
-' that reading is at
+' Reads JSON from token to token of an index.  The grammar of what is parsed is
+' checked on the entries, so space is never looked at, and each value ends where
+' the entry after it says.  A Reader converts the value that reading is at.
+' What is skipped is checked only as skip and __skip_object_tail say
 namespace std.json
 	class SimdReader
 		private var index as std.json.__TokenIndex
@@ -222,8 +222,8 @@ namespace std.json
 			wend
 		endfunction
 
-		' An integer of up to 16 digits with the next entry right after it, as
-		' in JSON Link's from_json_simd.  The entry says where it ends, so the 16
+		' An integer of up to 16 digits with the next entry right after it.  The
+		' entry says where it ends, so the 16
 		' bytes that end there are converted at once, with those before the number
 		' taken as zeros.  Gives false, having read nothing, for anything else,
 		' which values then reads or reports
@@ -657,9 +657,14 @@ namespace std.json
 			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8
 		} as UInt8[const 256]
 
-		' Passes over the next value.  As in simdjson's on-demand parser, a scalar
-		' is skipped in one token (checking its first byte) and an array or object
-		' is skipped by counting {} / [] brackets to its matching close
+		' Passes over the next value.
+		' A string, number, true, false or null: only its first byte is checked,
+		' so 01, nul, a bad escape or a raw control character in a string pass.
+		' An array or object: passed over to its matching close, counting { and
+		' [ alike.  Nothing inside is checked: not commas, colons, keys, values
+		' or which kind of bracket closes which.  There is no depth limit.
+		' It is an error when a value cannot start with that byte, or the text
+		' ends first.  The text as a whole is already known to be UTF-8
 		unsafe function skip( )
 			index.ensure( input )
 			var raw = input.__Data( )
@@ -712,7 +717,10 @@ namespace std.json
 		endfunction
 
 		' Skips the rest of an open object up to and including its closing }.
-		' Used by non-strict classes once all declared members have been read
+		' Used by non-strict classes once all declared members have been read.
+		' A , or } must be next.  After it only brackets are counted, as in skip,
+		' so a trailing comma or a repeated key is accepted, but the bracket that
+		' closes the object must be }
 		unsafe function __skip_object_tail( )
 			index.ensure( input )
 			var raw = input.__Data( )

@@ -93,6 +93,12 @@ skipped value are not checked, and a program cannot rely on malformed JSON
 inside a skipped value being refused. Use `@std.json.strict` on a class (or
 `std.json.Reader` directly) if every skipped value must be validated in full.
 
+Once every member of a class has been read, the rest of its object is passed
+over in the same way, so a trailing comma is accepted there: `{"x":1,"y":2,}`
+reads as a class with members `x` and `y`. It is refused in an array, in an
+object that ends with a member still not found, and on a class marked
+`@std.json.strict`.
+
 ## Types
 
 | Basically                                     | JSON                                         |

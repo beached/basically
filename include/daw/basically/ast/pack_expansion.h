@@ -41,6 +41,9 @@ namespace daw::basically::ast {
 		unsigned rank = 0;
 		/// For a fixed array member, the size of each dimension
 		std::vector<std::int64_t> extents{ };
+		/// The interned type itself, as its name can mean something else where
+		/// the copy is made
+		ASTNodeExpressionTypeName const *known_type = nullptr;
 		/// For an enumerator, the enum's name and index
 		std::string enum_name{ };
 		std::size_t enum_index = 0;

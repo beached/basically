@@ -1,9 +1,10 @@
 ' PROVIDES: std.json.__TokenIndex
-' Where the tokens of JSON text are, found 64 bytes at a time as in simdjson:
-' the {}[],: outside of strings, the quote that opens a string and the first
-' byte of a number or literal.  Only a window of them is kept, which is filled as
-' reading goes, as in JSON Link's from_json_simd, so its size does not depend on
-' the text's
+' Where the tokens of JSON text are: the {}[],: outside of strings, the quote
+' that opens a string and the first byte of a number or literal.  They are found
+' 64 bytes at a time.  The whole text is not indexed at once: a window of at most
+' capacity positions is held in the object, nothing is allocated, and it is
+' filled further as reading goes.  The behind positions before where reading is
+' are kept, so that reading can go back to them
 namespace std.json
 	class __TokenIndex
 		' The most entries kept, with room for what one block can write past it

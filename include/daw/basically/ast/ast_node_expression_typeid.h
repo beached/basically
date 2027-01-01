@@ -54,6 +54,10 @@ namespace daw::basically::ast {
 		/// generic class, N AS Int64 CONST: a CONST with its value.  The identifier
 		/// is its text.  It is only ever what such a name stands for, never a type
 		ASTNodeStatementConst const *number = nullptr;
+		/// For a type the checking pass writes itself, the interned type it is.
+		/// The name is not looked up again, as it can mean something else where
+		/// it is written, such as a ( of O ) there when the type is a class O
+		ASTNodeExpressionTypeName const *known = nullptr;
 		/// For an argument in ( of ... ) that can only be a number, its value
 		ASTNodeExpressionPtr value{ };
 		/// A type that a reflection query gives, std.refl.typeof( x ) or

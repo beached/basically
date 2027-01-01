@@ -96,11 +96,29 @@ A mapping for a number that the library cannot convert reads it with `reader.rea
 
 ## What reading checks
 
-The rules are those of simdjson's on-demand parser and JSON Link's `from_json_simd`:
+**Always checked, over the whole input**
 
-* The structure is checked
-* A value that is parsed is fully checked
-* Anything else, such as the spelling of a number or the escapes of a string that is skipped, is checked only if it can be at no real cost. A program cannot rely on it, and a test should not require it
+* The text is UTF-8
+
+**Checked in everything that is parsed**
+
+* The brackets, commas, colons and keys of every object and array that is read
+* The spelling and range of every number, `true`, `false` and `null`
+* The escapes of every string, and that it is closed and has no control characters
+* Nothing but space follows the value
+
+**Skipped values**, such as the value of a key that no member has
+
+* A string, number, `true`, `false` or `null` is passed over by its first character. The rest of its spelling is not checked, so `01`, `nul`, `"\q"` and a string holding a raw control character are accepted
+* An object or array is passed over to its matching close. Brackets are counted, `{` and `[` alike, so nothing inside is checked: not commas, colons, keys, values or which kind of bracket closes which
+* There is no depth limit
+* The text ending before the close is an error
+
+**The rest of an object**, once every member of the class has been read
+
+* A `,` or `}` must be next. The rest is skipped to the object's close in the same way, except that the closing bracket must be `}`, so a trailing comma there is accepted, as are later duplicate keys, whatever they hold
+
+A program cannot rely on anything listed as not checked being refused, and a test should not require it. `@std.json.strict` on a class, or reading with `std.json.Reader`, checks more: see `doc/json.md`
 
 ## Goals
 
@@ -1031,7 +1049,9 @@ The structure follows JSON Link's `from_json_simd`, with Basically's own parts. 
 * An entry is the offset of a `{}[],:`, of the quote that opens a string, or of the first byte of a number or literal
 * Going back past the window starts the index again at that place. **It may only start at a token**, never inside a string. Starting inside a string was a bug found by `tests/programs/json_simd_read.bas`
 
-**Skipping** keeps a bit for each open array or object. It checks the brackets, commas, colons and names, and only the first byte of a string, number or literal, which [what reading checks](#what-reading-checks) allows. A control character or bad escape in a skipped string is found by `from_json` and not by `from_json_simd`, and the two can give different errors for text that both refuse. UTF-8 is checked over the whole input by both. JSON Link counts brackets by default
+**Trailing commas** are accepted where the rest of an object is skipped, once every member of the class has been read, and `@std.json.strict` refuses them. Possibly later: an option that refuses them without also refusing unknown keys. Not built
+
+**Skipping** counts brackets to the matching close, as [what reading checks](#what-reading-checks) says, so it keeps no stack and has no depth limit. UTF-8 is checked over the whole input.
 
 **Choosing by CPU**, later: `std.target.has( "avx2" )` inside a function already chooses when compiling, as `find` does, so the scanner needs nothing new for it.
 
