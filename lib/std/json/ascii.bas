@@ -9,6 +9,15 @@ namespace std.json.__ascii
 	function __byte_len( readonly text as String ) as Int64
 		return std.as_bytes( text ).size( )
 	endfunction
+endnamespace
+
+namespace std.json
+	unsafe function __bytes_match_text( readonly bytes as View( of Byte[] ), readonly expected as String ) as Boolean
+		return expected.__IsText( bytes.__Data( ), bytes.size( ) )
+	endfunction
+endnamespace
+
+namespace std.json.__ascii
 
 	const space = __unit( " " )
 	const tab = __unit( "\t" )

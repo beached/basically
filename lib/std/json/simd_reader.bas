@@ -148,6 +148,89 @@ namespace std.json
 			return true
 		endfunction
 
+		' Reads a whole dynamic array of fixed-size float arrays (such as
+		' Point[] where Point = Float64[const 2]) in a tight loop.  Returns
+		' false without advancing if anything is unexpected so the caller can
+		' fall back to element-by-element parsing and report the exact error
+		unsafe function __read_fixed_float_arrays( of A )( result as A mutable ) as Boolean
+			alias Elem = std.refl.elementtype( A )
+			alias Num = std.refl.elementtype( Elem )
+			var sample as Elem
+			var count = sample.size( )
+			var stride = 2 * count + 1
+			if stride + 2 > std.json.__TokenIndex.headroom or depth + 1 >= max_depth then
+				return false
+			endif
+			var raw = input.__Data( )
+			var size = input.size( )
+			if at >= size or std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.open_bracket then
+				return false
+			endif
+			var start_at = at
+			at = index.advance( 1 )
+			var first = true
+			while true
+				index.ensure( input )
+				if std.optimization.unlikely( at >= size ) then
+					result.clear( )
+					at = index.seek( input, start_at )
+					return false
+				endif
+				var unit = std.__from_chars_fp.load_u8( raw, at )
+				if unit = std.json.__ascii.close_bracket then
+					at = index.advance( 1 )
+					return true
+				endif
+				if not first then
+					if std.optimization.unlikely( unit <> std.json.__ascii.comma ) then
+						result.clear( )
+						at = index.seek( input, start_at )
+						return false
+					endif
+					at = index.advance( 1 )
+					if std.optimization.unlikely( at >= size ) then
+						result.clear( )
+						at = index.seek( input, start_at )
+						return false
+					endif
+					unit = std.__from_chars_fp.load_u8( raw, at )
+				endif
+				first = false
+				if std.optimization.unlikely( unit <> std.json.__ascii.open_bracket ) then
+					result.clear( )
+					at = index.seek( input, start_at )
+					return false
+				endif
+				var item as Elem
+				for n = 0 to count
+					var after = index.peek( 2 * n + 2 )
+					var wanted = std.json.__ascii.comma
+					if n + 1 = count then
+						wanted = std.json.__ascii.close_bracket
+					endif
+					if std.optimization.unlikely( after >= size or std.__from_chars_fp.load_u8( raw, after ) <> wanted ) then
+						result.clear( )
+						at = index.seek( input, start_at )
+						return false
+					endif
+					var pos = index.peek( 2 * n + 1 )
+					var val as Num
+					if not std.optimization.inline( __bounded_float( raw, pos, after, val ) ) then
+						var parsed = std.__from_chars_fp.parse_float( raw, size, pos, val, std.__from_chars_fp.JsonSpelling( ) )
+						if std.optimization.unlikely( parsed.count = 0 or not parsed.ok( ) ) then
+							result.clear( )
+							at = index.seek( input, start_at )
+							return false
+						endif
+						check_end( pos + parsed.count, after )
+					endif
+					item[n] = val
+				next
+				at = index.advance( stride )
+				result.append( item )
+			wend
+		endfunction
+
 		' An integer of up to 16 digits with the next entry right after it, as
 		' in JSON Link's from_json_simd.  The entry says where it ends, so the 16
 		' bytes that end there are converted at once, with those before the number

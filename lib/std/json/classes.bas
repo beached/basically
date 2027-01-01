@@ -1812,9 +1812,40 @@ namespace std.json.maps
 				return reader.read_number( UInt8 ) as Byte
 			elsewhen T is Char8 then
 				var start = reader.position( )
+				when R is std.json.SimdReader then
+					var got = 0 as Char8
+					var ok = false
+					if reader.__read_plain_string_bytes( function( bytes )
+						if bytes.size( ) = 1 then
+							got = bytes[0] as Char8
+							ok = true
+						endif
+					endfunction ) then
+						if not ok then
+							reader.seek( start )
+							throw reader.error( std.json.ParseReason.wrong_size, "Expected a string of one code unit" )
+						endif
+						return got
+					endif
+				endwhen
 				return __to_char8( reader, start, reader.read_string( ) )
 			elsewhen T is CodePoint then
 				var start = reader.position( )
+				when R is std.json.SimdReader then
+					var got as CodePoint
+					var ok = false
+					if reader.__read_plain_string_bytes( function( bytes )
+						if bytes.size( ) = 1 then
+							got = bytes[0] as UInt8 as UInt32 as CodePoint
+							ok = true
+						endif
+					endfunction ) then
+						if ok then
+							return got
+						endif
+						reader.seek( start )
+					endif
+				endwhen
 				return __to_code_point( reader, start, reader.read_string( ) )
 			elsewhen T is std.Char then
 				var start = reader.position( )
@@ -1854,9 +1885,18 @@ namespace std.json.maps
 				return result
 			elsewhen std.refl.is_valid( std.refl.rank( T ) ) then
 				var result as T
+				alias Element = std.refl.elementtype( T )
+				when R is std.json.SimdReader and std.refl.is_fixed_array( Element ) then
+					alias Inner = std.refl.elementtype( Element )
+					when __is_float( Inner ) then
+						if reader.__read_fixed_float_arrays( result ) then
+							return result
+						endif
+					endwhen
+				endwhen
 				reader.begin_array( )
 				while reader.has_element( )
-					result.append( parse( std.refl.elementtype( T ), reader ) )
+					result.append( parse( Element, reader ) )
 				wend
 				return result
 			elsewhen std.refl.is_instantiation_of( T, std.Tuple ) then
@@ -1873,12 +1913,12 @@ namespace std.json.maps
 
 		' start is where the string is, for what is wrong with it
 		private function __to_char8( of R )( reader as R mutable, start as Int64, readonly text as String ) as Char8
-			var units = text.code_units( )
+			var units = std.as_bytes( text )
 			if units.size( ) <> 1 then
 				reader.seek( start )
 				throw reader.error( std.json.ParseReason.wrong_size, "Expected a string of one code unit" )
 			endif
-			return units[0]
+			return units[0] as Char8
 		endfunction
 
 		private unsafe function __to_code_point( of R )( reader as R mutable, start as Int64, readonly text as String ) as CodePoint
@@ -2025,6 +2065,58 @@ namespace std.json.maps
 			when text then
 				const unique_names = std.json.__check_enum_names( T )
 				if not either or reader.kind( ) = std.json.Kind.string then
+					when R is std.json.SimdReader then
+						var matched = false
+						var ascii_only = true
+						var got as T
+						if reader.__read_plain_string_bytes( function( bytes )
+							var bsize = bytes.size( )
+							var bfirst = 0u8
+							if bsize > 0 then
+								bfirst = bytes[0] as UInt8
+							endif
+							foreach e in std.refl.enumerators( T )
+								when std.refl.has_annotation( e, std.json.name ) then
+									const expected = std.refl.annotation( e, std.json.name ).value
+								else
+									const expected = e.name
+								endwhen
+								const plain = std.json.__is_plain_key( expected )
+								when plain then
+									const elen = std.json.__ascii.__byte_len( expected )
+									when elen > 0 then
+										const efirst = std.json.__ascii.__unit( expected )
+										if not matched and bsize = elen and bfirst = efirst and std.json.__bytes_match_text( bytes, expected ) then
+											got = e.value
+											matched = true
+										endif
+									else
+										if not matched and bsize = 0 then
+											got = e.value
+											matched = true
+										endif
+									endwhen
+								endwhen
+							next
+							if not matched then
+								for n = 0 to bsize
+									if ( bytes[n] as UInt8 ) >= 128u8 then
+										ascii_only = false
+										break
+									endif
+								next
+							endif
+						endfunction ) then
+							if matched then
+								return got
+							endif
+							if ascii_only then
+								reader.seek( start )
+								throw reader.error( std.json.ParseReason.unknown_enumerator, "Not a name in " + std.refl.typename( T ) )
+							endif
+							reader.seek( start )
+						endif
+					endwhen
 					var name = reader.read_string( )
 					foreach e in std.refl.enumerators( T )
 						when std.refl.has_annotation( e, std.json.name ) then
