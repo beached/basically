@@ -132,7 +132,12 @@ namespace std.io
 		unsafe function File( readonly path as CStringView, readonly mode as String )
 			pre( not path.is_null( ), "file path cannot be null" )
 			self.path = path.to_string_lossy( )
-			file = __FOpen( path, mode )
+			' A program that this one runs does not get the file
+			var full = mode
+			when std.target.os <> "windows" then
+				full.append( "e" )
+			endwhen
+			file = __FOpen( path, full )
 			if is_null( file ) then
 				__FileFailed( "Cannot open", self.path )
 			endif

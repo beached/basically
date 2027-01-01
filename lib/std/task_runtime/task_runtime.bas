@@ -42,6 +42,38 @@ namespace std.platform.posix
 	declare function memcpy lib "c" ( into as Handle, from as Handle, count as UInt64 ) as Handle
 	declare function write_text lib "c" alias "write" ( fd as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
 	declare function write_view lib "c" alias "write" ( fd as Int32, text as CStringView, count as UInt64 ) as Int64
+
+	' For descriptors and pipes
+	class PollFd layout c
+		var fd = 0 as Int32
+		var events = 0 as Int16
+		var revents = 0 as Int16
+	endclass
+
+	declare function poll lib "c" ( fds as PollFd[] mutable, count as UInt64, milliseconds as Int32 ) as Int32
+	declare function pipe lib "c" ( ends as Int32[const 2] mutable ) as Int32
+	declare function pipe2 lib "c" ( ends as Int32[const 2] mutable, flags as Int32 ) as Int32
+	declare function write lib "c" ( fd as Int32, bytes as Byte[const 1] mutable, count as UInt64 ) as Int64
+	declare function write_memory lib "c" alias "write" ( fd as Int32, memory as Handle, count as UInt64 ) as Int64
+	declare function read_memory lib "c" alias "read" ( fd as Int32, memory as Handle, count as UInt64 ) as Int64
+	declare function fcntl lib "c" ( fd as Int32, command as Int32, argument as Int32 ) as Int32
+	' On arm64 macOS a variadic argument goes on the stack, where the ninth
+	' parameter does
+	declare function fcntl_apple_arm lib "c" alias "fcntl" ( fd as Int32, command as Int32, a as Int64, b as Int64, c as Int64, d as Int64, e as Int64, f as Int64, argument as Int64 ) as Int32
+	declare function sigemptyset lib "c" ( set as Handle ) as Int32
+	declare function sigaddset lib "c" ( set as Handle, number as Int32 ) as Int32
+	declare function sigismember lib "c" ( set as Handle, number as Int32 ) as Int32
+	declare function sigpending lib "c" ( set as Handle ) as Int32
+	declare function sigtimedwait lib "c" ( set as Handle, info as Handle, time as std.platform.posix.Timespec mutable ) as Int32
+	declare function pthread_sigmask lib "c" ( how as Int32, set as Handle, previous as Handle ) as Int32
+
+	unsafe function set_descriptor_option( fd as Int32, command as Int32, value as Int32 ) as Boolean
+		when std.target.os = "macos" and std.target.arch = "aarch64" then
+			return fcntl_apple_arm( fd, command, 0, 0, 0, 0, 0, 0, value as Int64 ) = 0 as Int32
+		else
+			return fcntl( fd, command, value ) = 0 as Int32
+		endwhen
+	endfunction
 endnamespace
 
 const __Never = 9223372036854775807
@@ -225,6 +257,8 @@ const __PoolLimit = 432
 ' Copies of the queue's size and of the busy threads, to read without the mutex
 const __QueuedCount = 440
 const __BusyCount = 448
+' The first of the threads that wait for descriptors
+const __PollingHead = 456
 const __RuntimeBytes = 512
 
 ' Made the first time, and never destroyed, as threads can still use it while
@@ -548,6 +582,7 @@ endfunction
 unsafe function __WakeAll( )
 	var runtime = __Runtime( )
 	__Lock( __At( runtime, __SchedulerMutex ) )
+	__WakePolling( runtime )
 	var waiter = __GetHandle( runtime, __WaitingHead )
 	while not std.is_null( waiter )
 		var condition = __GetHandle( waiter, __WaiterCondition )
@@ -844,6 +879,314 @@ endfunction
 ' Sleeps, unless the token is cancelled, which wakes it.  A null token never is
 unsafe function __TokenSleep( token as Handle, duration as Int64 )
 	__WaitForWord( token, __TimeAfter( duration ), __AddressHandle( 0 ) )
+endfunction
+
+' ----------------------------------------------------------------------------
+' Descriptors
+' ----------------------------------------------------------------------------
+' A thread that waits for descriptors also waits for a pipe of its own, which
+' cancelling a token writes to.  It is not in the list of waiters that deadlock
+' detection looks at, as something outside the program can end its wait
+const __PollingPrevious = 0
+const __PollingNext = 8
+const __PollingWake = 16
+
+' What a wait for descriptors, a read or a write gives
+const __DescriptorReady = 0
+const __DescriptorCancelled = 1
+const __DescriptorTimedOut = 2
+const __DescriptorFailed = 3
+
+' With the scheduler's mutex locked
+unsafe function __WakePolling( runtime as Handle )
+	when std.target.os <> "windows" then
+		var polling = __GetHandle( runtime, __PollingHead )
+		while not std.is_null( polling )
+			var byte as Byte[const 1]
+			' It does not block, and a full pipe wakes just as well
+			_ = std.platform.posix.write( __Get( polling, __PollingWake ) as Int32, byte, 1 as UInt64 )
+			polling = __GetHandle( polling, __PollingNext )
+		wend
+	endwhen
+endfunction
+
+' The token of the task that the thread runs, which is null outside one
+unsafe function __CurrentToken( ) as Handle
+	return __GetHandle( __TaskTokenWord( ), 0 )
+endfunction
+
+' The errno of a call that would have had to wait
+function __WouldBlock( ) as Int32
+	if std.target.os = "macos" then
+		return 35 as Int32
+	endif
+	return 11 as Int32
+endfunction
+
+unsafe function __SetNonblocking( fd as Int32 ) as Boolean
+	when std.target.os = "windows" then
+		return false
+	else
+		var nonblocking = 2048 as Int32
+		if std.target.os = "macos" then
+			nonblocking = 4 as Int32
+		endif
+		' F_SETFL
+		return std.platform.posix.set_descriptor_option( fd, 4 as Int32, nonblocking )
+	endwhen
+endfunction
+
+' Makes a pipe whose ends are closed by exec, and which block.  Writing to one
+' on macOS gives EPIPE rather than a signal.  Gives 0, or the errno
+unsafe function __OpenPipe( reader as Int32 mutable, writer as Int32 mutable ) as Int32
+	when std.target.os = "windows" then
+		return -1 as Int32
+	else
+		var ends as Int32[const 2]
+		when std.target.os = "linux" then
+			' O_CLOEXEC
+			if std.platform.posix.pipe2( ends, 524288 as Int32 ) <> 0 as Int32 then
+				return __Errno( )
+			endif
+		else
+			if std.platform.posix.pipe( ends ) <> 0 as Int32 then
+				return __Errno( )
+			endif
+			' F_SETFD with FD_CLOEXEC, and F_SETNOSIGPIPE
+			if not std.platform.posix.set_descriptor_option( ends[0], 2 as Int32, 1 as Int32 ) or not std.platform.posix.set_descriptor_option( ends[1], 2 as Int32, 1 as Int32 ) or not std.platform.posix.set_descriptor_option( ends[1], 73 as Int32, 1 as Int32 ) then
+				var code = __Errno( )
+				_ = std.platform.posix.close( ends[0] )
+				_ = std.platform.posix.close( ends[1] )
+				return code
+			endif
+		endwhen
+		reader = ends[0]
+		writer = ends[1]
+		return 0 as Int32
+	endwhen
+endfunction
+
+' Milliseconds from now to a time, rounded up, or -1 for never
+unsafe function __PollTime( time as Int64 ) as Int32
+	if time = __Never then
+		return -1 as Int32
+	endif
+	var left = time - __Now( )
+	if time = 0 or left <= 0 then
+		return 0 as Int32
+	endif
+	var milliseconds = left / 1000000
+	if milliseconds >= 1000000000 then
+		return 1000000000 as Int32
+	endif
+	return ( milliseconds + 1 ) as Int32
+endfunction
+
+' Waits until one of the descriptors has one of its events, the current task or
+' the token is cancelled, or the time.  A null token never is.  The revents say
+' which are ready.  code is the errno when it fails
+unsafe function __WaitForDescriptors( fds as std.platform.posix.PollFd[] mutable, token as Handle, time as Int64, code as Int32 mutable ) as Int64
+	when std.target.os = "windows" then
+		return __DescriptorFailed
+	else
+		var current = __CurrentToken( )
+		var count = fds.size( )
+		if __TokenIsCancelled( current ) or __TokenIsCancelled( token ) then
+			return __DescriptorCancelled
+		endif
+		' What is ready now needs no pipe to wake it
+		var ready = std.platform.posix.poll( fds, count as UInt64, 0 as Int32 )
+		if ready > 0 as Int32 then
+			return __DescriptorReady
+		endif
+		if ready = 0 as Int32 and time <> __Never and __Now( ) >= time then
+			return __DescriptorTimedOut
+		endif
+		var wake_reader = 0 as Int32
+		var wake_writer = 0 as Int32
+		code = __OpenPipe( wake_reader, wake_writer )
+		if code <> 0 as Int32 then
+			return __DescriptorFailed
+		endif
+		if not __SetNonblocking( wake_writer ) then
+			code = __Errno( )
+			_ = std.platform.posix.close( wake_reader )
+			_ = std.platform.posix.close( wake_writer )
+			return __DescriptorFailed
+		endif
+		var memory as Int64[const 3]
+		var polling = std.sys.handle_to( memory )
+		__Put( polling, __PollingWake, wake_writer as Int64 )
+		var runtime = __Runtime( )
+		var mutex = __At( runtime, __SchedulerMutex )
+		__BeginBlocked( )
+		__Lock( mutex )
+		var first = __GetHandle( runtime, __PollingHead )
+		__PutHandle( polling, __PollingNext, first )
+		if not std.is_null( first ) then
+			__PutHandle( first, __PollingPrevious, polling )
+		endif
+		__PutHandle( runtime, __PollingHead, polling )
+		__Unlock( mutex )
+
+		var wake = std.platform.posix.PollFd( )
+		wake.fd = wake_reader
+		wake.events = 1 as Int16
+		fds.append( wake )
+		var result = -1
+		' Cancelling after this look writes to the pipe, so it is not missed
+		while result < 0
+			if __TokenIsCancelled( current ) or __TokenIsCancelled( token ) then
+				result = __DescriptorCancelled
+				continue
+			endif
+			var wait = __PollTime( __Earliest( time, current, token ) )
+			ready = std.platform.posix.poll( fds, ( count + 1 ) as UInt64, wait )
+			if ready < 0 as Int32 then
+				code = __Errno( )
+				' EINTR
+				if code <> 4 as Int32 then
+					result = __DescriptorFailed
+				endif
+				continue
+			endif
+			for n = 0 to count
+				if fds[n].revents <> 0 as Int16 then
+					result = __DescriptorReady
+				endif
+			next
+			if fds[count].revents <> 0 as Int16 then
+				var drained as Byte[const 1]
+				_ = std.platform.posix.read( wake_reader, drained, 1 as UInt64 )
+			endif
+			if result < 0 and time <> __Never and __Now( ) >= time then
+				result = __DescriptorTimedOut
+			endif
+		wend
+		_ = fds.pop( )
+
+		__Lock( mutex )
+		var previous = __GetHandle( polling, __PollingPrevious )
+		var following = __GetHandle( polling, __PollingNext )
+		if std.is_null( previous ) then
+			__PutHandle( runtime, __PollingHead, following )
+		else
+			__PutHandle( previous, __PollingNext, following )
+		endif
+		if not std.is_null( following ) then
+			__PutHandle( following, __PollingPrevious, previous )
+		endif
+		__Unlock( mutex )
+		_ = std.platform.posix.close( wake_reader )
+		_ = std.platform.posix.close( wake_writer )
+		__EndBlocked( )
+		return result
+	endwhen
+endfunction
+
+' Waits for one descriptor.  events is POLLIN, 1, or POLLOUT, 4
+unsafe function __WaitForDescriptor( fd as Int32, events as Int16, token as Handle, time as Int64, code as Int32 mutable ) as Int64
+	var fds as std.platform.posix.PollFd[]
+	var one = std.platform.posix.PollFd( )
+	one.fd = fd
+	one.events = events
+	fds.append( one )
+	return __WaitForDescriptors( fds, token, time, code )
+endfunction
+
+' Reads up to size bytes from a descriptor that does not block, waiting for the
+' first.  count is how many there were, 0 at the end.  Gives a status above
+unsafe function __ReadDescriptor( fd as Int32, into as Handle, size as Int64, token as Handle, time as Int64, count as Int64 mutable, code as Int32 mutable ) as Int64
+	count = 0
+	when std.target.os = "windows" then
+		return __DescriptorFailed
+	else
+		loop
+			' Looked at even when there is data, so that a busy writer does not
+			' keep a cancelled reader going
+			if __TokenIsCancelled( __CurrentToken( ) ) or __TokenIsCancelled( token ) then
+				return __DescriptorCancelled
+			endif
+			var got = std.platform.posix.read_memory( fd, into, size as UInt64 )
+			if got >= 0 then
+				count = got
+				return __DescriptorReady
+			endif
+			code = __Errno( )
+			if code = __WouldBlock( ) then
+				var status = __WaitForDescriptor( fd, 1 as Int16, token, time, code )
+				if status <> __DescriptorReady then
+					return status
+				endif
+			elseif code <> 4 as Int32 then
+				return __DescriptorFailed
+			endif
+		endloop
+	endwhen
+endfunction
+
+' write( ), which gives EPIPE when there is no reader, without the SIGPIPE that
+' would end the program.  code is the errno when it gives -1
+unsafe function __WriteWithoutSignal( fd as Int32, from as Handle, size as Int64, code as Int32 mutable ) as Int64
+	when std.target.os = "windows" then
+		return -1
+	elsewhen std.target.os = "macos" then
+		' __OpenPipe turned the signal off
+		var written = std.platform.posix.write_memory( fd, from, size as UInt64 )
+		if written < 0 then
+			code = __Errno( )
+		endif
+		return written
+	else
+		' A sigset_t is 128 bytes, and SIGPIPE is 13
+		var pipe_memory as Int64[const 16]
+		var previous_memory as Int64[const 16]
+		var pending_memory as Int64[const 16]
+		var only_pipe = std.sys.handle_to( pipe_memory )
+		var previous = std.sys.handle_to( previous_memory )
+		var pending = std.sys.handle_to( pending_memory )
+		_ = std.platform.posix.sigemptyset( only_pipe )
+		_ = std.platform.posix.sigaddset( only_pipe, 13 as Int32 )
+		' SIG_BLOCK
+		_ = std.platform.posix.pthread_sigmask( 0 as Int32, only_pipe, previous )
+		_ = std.platform.posix.sigpending( pending )
+		var was_pending = std.platform.posix.sigismember( pending, 13 as Int32 ) = 1 as Int32
+		var written = std.platform.posix.write_memory( fd, from, size as UInt64 )
+		if written < 0 then
+			code = __Errno( )
+			' EPIPE.  Takes the signal that this write made
+			if code = 32 as Int32 and not was_pending then
+				var none = std.platform.posix.Timespec( )
+				_ = std.platform.posix.sigtimedwait( only_pipe, __AddressHandle( 0 ), none )
+			endif
+		endif
+		' SIG_SETMASK
+		_ = std.platform.posix.pthread_sigmask( 2 as Int32, previous, __AddressHandle( 0 ) )
+		return written
+	endwhen
+endfunction
+
+' Writes all size bytes to a descriptor that does not block.  count is how many
+' were written, which is fewer when it does not give __DescriptorReady
+unsafe function __WriteDescriptor( fd as Int32, from as Handle, size as Int64, token as Handle, time as Int64, count as Int64 mutable, code as Int32 mutable ) as Int64
+	count = 0
+	while count < size
+		if __TokenIsCancelled( __CurrentToken( ) ) or __TokenIsCancelled( token ) then
+			return __DescriptorCancelled
+		endif
+		var written = __WriteWithoutSignal( fd, std.sys.offset( from, count ), size - count, code )
+		if written >= 0 then
+			count = count + written
+		elseif code = __WouldBlock( ) then
+			var status = __WaitForDescriptor( fd, 4 as Int16, token, time, code )
+			if status <> __DescriptorReady then
+				return status
+			endif
+		elseif code <> 4 as Int32 then
+			return __DescriptorFailed
+		endif
+	wend
+	return __DescriptorReady
 endfunction
 
 ' ----------------------------------------------------------------------------

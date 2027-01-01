@@ -33,8 +33,12 @@ namespace std.platform.posix
 	' Maps the whole of a file, to read.  An empty file has no memory.  Gives 0,
 	' or the errno of what failed
 	unsafe function map_file( readonly path as CStringView, memory as Handle mutable, count as Int64 mutable ) as Int32
-		' O_RDONLY
-		var fd = open( path, 0 as Int32 )
+		' O_RDONLY and O_CLOEXEC
+		var flags = 524288 as Int32
+		if std.target.os = "macos" then
+			flags = 16777216 as Int32
+		endif
+		var fd = open( path, flags )
 		if fd < 0 as Int32 then
 			return __Errno( )
 		endif
