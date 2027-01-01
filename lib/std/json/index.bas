@@ -15,6 +15,8 @@ namespace std.json
 		private var count = 0
 		' The entry that reading is at
 		private var current = 0
+		' Absolute token index of window[0]
+		private var window_base = 0
 		' The bytes from first up to indexed have their tokens in window
 		private var first = 0
 		private var indexed = 0
@@ -23,11 +25,6 @@ namespace std.json
 		private var escaped = 0u64
 		private var in_string = 0u64
 		private var in_scalar = 0u64
-		' UTF-8 validation state fused into fill, tracked up to utf8_checked
-		private var utf8_before = std.simd.UInt8x32( 0u8 )
-		private var utf8_errors = std.simd.UInt8x32( 0u8 )
-		private var utf8_incomplete = std.simd.UInt8x32( 0u8 )
-		private var utf8_checked = 0
 
 		' The entries ensure has ready from current on: a comma, name, colon and
 		' value, and what bounds them
@@ -41,10 +38,20 @@ namespace std.json
 			endif
 		endfunction
 
+		function ensure_n( readonly input as View( of Byte[] ), need as Int64 )
+			if std.optimization.unlikely( count - current < need and indexed < input.size( ) ) then
+				fill( input )
+			endif
+		endfunction
+
 		' Where the token ahead entries on starts, or the size when the text has
 		' no such token.  ahead is less than headroom
 		function peek( ahead as Int64 ) as Int64
 			return window[current + ahead] as Int64
+		endfunction
+
+		unsafe function __peek_unchecked( ahead as Int64 ) as Int64
+			return std.__from_chars_fp.load_u32( std.sys.handle_of( window ), ( current + ahead ) * 4 ) as Int64
 		endfunction
 
 		' Moves over entries, and gives the token then at
@@ -53,12 +60,18 @@ namespace std.json
 			return window[current] as Int64
 		endfunction
 
+		unsafe function __advance_unchecked( entries as Int64 ) as Int64
+			current = current + entries
+			return std.__from_chars_fp.load_u32( std.sys.handle_of( window ), current * 4 ) as Int64
+		endfunction
+
 		' Goes to the token that starts at from.  Indexing may only start at a
 		' token, not in the middle of one
 		function seek( readonly input as View( of Byte[] ), from as Int64 ) as Int64
 			if from < first or from >= indexed then
 				count = 0
 				current = 0
+				window_base = 0
 				first = from
 				indexed = from
 				escaped = 0u64
@@ -75,6 +88,22 @@ namespace std.json
 			endif
 			ensure( input )
 			return peek( 0 )
+		endfunction
+
+		' Absolute token index of the current entry
+		function token_position( ) as Int64
+			return window_base + current
+		endfunction
+
+		' O(1) seek when hint still points to from in the current window
+		unsafe function seek_hint( readonly input as View( of Byte[] ), from as Int64, hint as Int64 ) as Int64
+			var idx = hint - window_base
+			if std.optimization.likely( idx >= 0 and idx < count and ( std.__from_chars_fp.load_u32( std.sys.handle_of( window ), idx * 4 ) as Int64 ) = from ) then
+				current = idx
+				ensure( input )
+				return from
+			endif
+			return seek( input, from )
 		endfunction
 
 		' Whether what is indexed ends inside a string
@@ -110,160 +139,79 @@ namespace std.json
 				endif
 				count = keep
 				current = current - drop
+				window_base = window_base + drop
 				first = window[0] as Int64
 			endif
-			while indexed < input.size( ) and count + 64 <= capacity
-				var size = std.math.min( 64, input.size( ) - indexed )
+			var local_count = count
+			var local_indexed = indexed
+			var local_escaped = escaped
+			var local_in_string = in_string
+			var local_in_scalar = in_scalar
+			var input_size = input.size( )
+			var win_view = window.mutable_view( )
+			while local_indexed + 64 <= input_size and local_count + 64 <= capacity
 				var bits = 0u64
-				if size = 64 then
-					when std.target.has( "avx512bw" ) then
-						readonly var block = std.simd.UInt8x64( input, indexed )
-						if indexed = utf8_checked then
-							if std.simd.is_zero( block & std.simd.UInt8x64( 128u8 ) ) then
-								utf8_errors = utf8_errors | utf8_incomplete
-								utf8_incomplete = std.simd.UInt8x32( 0u8 )
-								utf8_before = std.simd.UInt8x32( input, indexed + 32 )
-							else
-								check_utf8_64( std.simd.UInt8x32( input, indexed ), std.simd.UInt8x32( input, indexed + 32 ) )
-							endif
-							utf8_checked = indexed + 64
-						elseif indexed + 64 > utf8_checked then
-							check_utf8_range( input, utf8_checked, indexed + 64 )
-							utf8_checked = indexed + 64
-						endif
-						bits = classify64( block )
-					else
-						readonly var a = std.simd.UInt8x32( input, indexed )
-						readonly var b = std.simd.UInt8x32( input, indexed + 32 )
-						if indexed = utf8_checked then
-							check_utf8_64( a, b )
-							utf8_checked = indexed + 64
-						elseif indexed + 64 > utf8_checked then
-							check_utf8_range( input, utf8_checked, indexed + 64 )
-							utf8_checked = indexed + 64
-						endif
-						bits = classify( a, b )
-					endwhen
+				when std.target.has( "avx512bw" ) then
+					readonly var block = std.simd.UInt8x64( input, local_indexed )
+					bits = std.optimization.inline( classify64_local( block, local_escaped, local_in_string, local_in_scalar ) )
 				else
-					' The zeros that fill the block out are left out of what it gives
-					var a = std.simd.load_partial( std.simd.UInt8x32, input, indexed, std.math.min( 32, size ) )
-					var b = std.simd.UInt8x32( 0u8 )
-					if size > 32 then
-						b = std.simd.load_partial( std.simd.UInt8x32, input, indexed + 32, size - 32 )
-					endif
-					if indexed = utf8_checked then
-						check_utf8_64( a, b )
-						utf8_checked = indexed + size
-					elseif indexed + size > utf8_checked then
-						check_utf8_range( input, utf8_checked, indexed + size )
-						utf8_checked = indexed + size
-					endif
-					bits = classify( a, b ) & ( ( 1u64 << size ) - 1u64 )
-				endif
-				count = count + std.simd.flatten_bits( bits, indexed as UInt32, window.mutable_view( ), count )
-				indexed = indexed + size
+					readonly var a = std.simd.UInt8x32( input, local_indexed )
+					readonly var b = std.simd.UInt8x32( input, local_indexed + 32 )
+					bits = std.optimization.inline( classify_local( a, b, local_escaped, local_in_string, local_in_scalar ) )
+				endwhen
+				local_count = local_count + std.simd.flatten_bits( bits, local_indexed as UInt32, win_view, local_count )
+				local_indexed = local_indexed + 64
 			wend
-			if std.optimization.unlikely( not std.simd.is_zero( utf8_errors ) or ( indexed >= input.size( ) and not std.simd.is_zero( utf8_incomplete ) ) ) then
-				refuse_utf8( input )
+			if local_indexed < input_size and local_count + 64 <= capacity then
+				' The zeros that fill the block out are left out of what it gives
+				var size = input_size - local_indexed
+				var a = std.simd.load_partial( std.simd.UInt8x32, input, local_indexed, std.math.min( 32, size ) )
+				var b = std.simd.UInt8x32( 0u8 )
+				if size > 32 then
+					b = std.simd.load_partial( std.simd.UInt8x32, input, local_indexed + 32, size - 32 )
+				endif
+				var bits = classify_local( a, b, local_escaped, local_in_string, local_in_scalar ) & ( ( 1u64 << size ) - 1u64 )
+				local_count = local_count + std.simd.flatten_bits( bits, local_indexed as UInt32, win_view, local_count )
+				local_indexed = local_indexed + size
 			endif
-			if indexed >= input.size( ) then
+			count = local_count
+			indexed = local_indexed
+			escaped = local_escaped
+			in_string = local_in_string
+			in_scalar = local_in_scalar
+			if indexed >= input_size then
 				for n = 0 to headroom
-					window[count + n] = input.size( ) as UInt32
+					win_view[count + n] = input_size as UInt32
 				next
 			endif
 		endfunction
 
-		private function check_utf8_64( a as std.simd.UInt8x32, b as std.simd.UInt8x32 )
-			readonly var high = std.simd.UInt8x32( 128u8 )
-			if std.simd.is_zero( ( a | b ) & high ) then
-				utf8_errors = utf8_errors | utf8_incomplete
-				utf8_incomplete = std.simd.UInt8x32( 0u8 )
-				utf8_before = b
-			else
-				readonly var last_may_be = std.simd.UInt8x32( 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 239u8, 223u8, 191u8 )
-				if std.simd.is_zero( a & high ) then
-					utf8_errors = utf8_errors | utf8_incomplete
-					utf8_incomplete = std.simd.UInt8x32( 0u8 )
-				else
-					utf8_errors = utf8_errors | __Utf8Errors( utf8_before, a )
-					utf8_incomplete = a.sub_saturated( last_may_be )
-				endif
-				if std.simd.is_zero( b & high ) then
-					utf8_errors = utf8_errors | utf8_incomplete
-					utf8_incomplete = std.simd.UInt8x32( 0u8 )
-				else
-					utf8_errors = utf8_errors | __Utf8Errors( a, b )
-					utf8_incomplete = b.sub_saturated( last_may_be )
-				endif
-				utf8_before = b
-			endif
-		endfunction
-
-		private cold function check_utf8_range( readonly input as View( of Byte[] ), from as Int64, stop as Int64 )
-			readonly var high = std.simd.UInt8x32( 128u8 )
-			readonly var last_may_be = std.simd.UInt8x32( 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 239u8, 223u8, 191u8 )
-			var pos = from
-			while pos < stop
-				var n = std.math.min( 32, stop - pos )
-				var block = std.simd.load_partial( std.simd.UInt8x32, input, pos, n )
-				if std.simd.is_zero( block & high ) then
-					utf8_errors = utf8_errors | utf8_incomplete
-					utf8_incomplete = std.simd.UInt8x32( 0u8 )
-				else
-					utf8_errors = utf8_errors | __Utf8Errors( utf8_before, block )
-					utf8_incomplete = block.sub_saturated( last_may_be )
-				endif
-				utf8_before = block
-				pos = pos + n
-			wend
-		endfunction
-
-		private cold function refuse_utf8( readonly input as View( of Byte[] ) )
-			var pos = 0
-			while pos < input.size( )
-				var lead = input[pos] as UInt8
-				var length = 1
-				if lead >= 240u8 then
-					length = 4
-				elseif lead >= 224u8 then
-					length = 3
-				elseif lead >= 192u8 then
-					length = 2
-				endif
-				if pos + length > input.size( ) or not __IsValidUtf8( input.view( pos, length ) ) then
-					break
-				endif
-				pos = pos + length
-			wend
-			throw std.json.ParseError( std.json.ParseReason.invalid_string, pos, "The text is not valid UTF-8" )
-		endfunction
-
 		' The bits of 64 bytes that start a token (AVX-512BW 64-byte path)
-		private function classify64( block as std.simd.UInt8x64 ) as UInt64
+		private function classify64_local( block as std.simd.UInt8x64, esc as UInt64 mutable, in_str as UInt64 mutable, in_sc as UInt64 mutable ) as UInt64
 			readonly var backslash_byte = std.simd.UInt8x64( 92u8 )
 			var backslash = std.simd.bits( block = backslash_byte )
-			var escaped_bits = escaped
+			var escaped_bits = esc
 			if backslash = 0u64 then
-				escaped = 0u64
+				esc = 0u64
 			else
 				readonly var even = &H5555555555555555u64
-				backslash = backslash & ( !escaped )
-				readonly var follows = ( backslash << 1 ) | escaped
+				backslash = backslash & ( !esc )
+				readonly var follows = ( backslash << 1 ) | esc
 				readonly var odd_starts = backslash & ( !even ) & ( !follows )
 				readonly var sum = odd_starts.add_overflowing( backslash )
-				escaped = 0u64
+				esc = 0u64
 				if sum.overflowed then
-					escaped = 1u64
+					esc = 1u64
 				endif
 				escaped_bits = ( even ^ ( sum.value << 1 ) ) & follows
 			endif
 
 			readonly var quote_byte = std.simd.UInt8x64( 34u8 )
 			readonly var quote = std.simd.bits( block = quote_byte ) & ( !escaped_bits )
-			readonly var string_bits = std.simd.prefix_xor( quote ) ^ in_string
-			in_string = 0u64
+			readonly var string_bits = std.simd.prefix_xor( quote ) ^ in_str
+			in_str = 0u64
 			if ( string_bits >> 63 ) <> 0u64 then
-				in_string = !0u64
+				in_str = !0u64
 			endif
 
 			readonly var white_table = std.simd.UInt8x16( 32u8, 100u8, 100u8, 100u8, 17u8, 100u8, 113u8, 2u8, 100u8, 9u8, 10u8, 112u8, 100u8, 13u8, 100u8, 100u8 )
@@ -273,38 +221,38 @@ namespace std.json
 			readonly var op = std.simd.bits( std.simd.lookup16( op_table, block ) = ( block | space ) )
 			readonly var scalar = !( op | white )
 			readonly var plain = scalar & ( !quote )
-			readonly var follows_scalar = ( plain << 1 ) | in_scalar
-			in_scalar = plain >> 63
+			readonly var follows_scalar = ( plain << 1 ) | in_sc
+			in_sc = plain >> 63
 			return ( op | ( scalar & ( !follows_scalar ) ) ) & ( !( string_bits ^ quote ) )
 		endfunction
 
 		' The bits of 64 bytes that start a token (AVX2 / 32-byte fallback)
-		private function classify( a as std.simd.UInt8x32, b as std.simd.UInt8x32 ) as UInt64
+		private function classify_local( a as std.simd.UInt8x32, b as std.simd.UInt8x32, esc as UInt64 mutable, in_str as UInt64 mutable, in_sc as UInt64 mutable ) as UInt64
 			readonly var backslash_byte = std.simd.UInt8x32( 92u8 )
 			var backslash = std.simd.pack_bits( a = backslash_byte, b = backslash_byte )
-			var escaped_bits = escaped
+			var escaped_bits = esc
 			if backslash = 0u64 then
-				escaped = 0u64
+				esc = 0u64
 			else
 				' A \ escapes what follows it when it ends an odd number of them
 				readonly var even = &H5555555555555555u64
-				backslash = backslash & ( !escaped )
-				readonly var follows = ( backslash << 1 ) | escaped
+				backslash = backslash & ( !esc )
+				readonly var follows = ( backslash << 1 ) | esc
 				readonly var odd_starts = backslash & ( !even ) & ( !follows )
 				readonly var sum = odd_starts.add_overflowing( backslash )
-				escaped = 0u64
+				esc = 0u64
 				if sum.overflowed then
-					escaped = 1u64
+					esc = 1u64
 				endif
 				escaped_bits = ( even ^ ( sum.value << 1 ) ) & follows
 			endif
 
 			readonly var quote_byte = std.simd.UInt8x32( 34u8 )
 			readonly var quote = std.simd.pack_bits( a = quote_byte, b = quote_byte ) & ( !escaped_bits )
-			readonly var string_bits = std.simd.prefix_xor( quote ) ^ in_string
-			in_string = 0u64
+			readonly var string_bits = std.simd.prefix_xor( quote ) ^ in_str
+			in_str = 0u64
 			if ( string_bits >> 63 ) <> 0u64 then
-				in_string = !0u64
+				in_str = !0u64
 			endif
 
 			' Each table has the byte that its low 4 bits find, if that is one of
@@ -316,8 +264,8 @@ namespace std.json
 			readonly var op = std.simd.pack_bits( std.simd.lookup16( op_table, a ) = ( a | space ), std.simd.lookup16( op_table, b ) = ( b | space ) )
 			readonly var scalar = !( op | white )
 			readonly var plain = scalar & ( !quote )
-			readonly var follows_scalar = ( plain << 1 ) | in_scalar
-			in_scalar = plain >> 63
+			readonly var follows_scalar = ( plain << 1 ) | in_sc
+			in_sc = plain >> 63
 			return ( op | ( scalar & ( !follows_scalar ) ) ) & ( !( string_bits ^ quote ) )
 		endfunction
 	endclass

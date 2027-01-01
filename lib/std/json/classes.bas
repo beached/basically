@@ -1695,10 +1695,26 @@ namespace std.json
 		return tags
 	endfunction
 
+	' Whether a value of type V consumes at most one token in __TokenIndex
+	function __is_single_token( V as Type const ) as Boolean
+		when V is Boolean or V is String or __is_integer( V ) or __is_float( V ) then
+			return true
+		elsewhen std.refl.is_customized( std.Nullable( of V ) ) then
+			return __is_single_token( std.Nullable( of V ).Value )
+		else
+			return false
+		endwhen
+	endfunction
+
+	class __Item( of N as Int64 const )
+	endclass
+
 	' Where the values of an object's members are, while it is read
 	class __Object( of N as Int64 const )
 		' 1 past where each starts, or 0 until it is found
 		var at as Int64[const N + 1]
+		' Token index of each found value, for O(1) seek in SimdReader
+		var token as Int64[const N + 1]
 		' The } has been read
 		var done = false
 		' Where the object begins
@@ -1848,10 +1864,17 @@ namespace std.json.maps
 				return __read_base64( T, reader )
 			elsewhen std.refl.is_customized( std.Nullable( of T ) ) then
 				var point as std.Nullable( of T )
-				if reader.kind( ) = std.json.Kind.null then
-					reader.read_null( )
-					return point.construct_empty( )
-				endif
+				when R is std.json.SimdReader then
+					if std.optimization.inline( reader.__is_null( ) ) then
+						reader.read_null( )
+						return point.construct_empty( )
+					endif
+				else
+					if reader.kind( ) = std.json.Kind.null then
+						reader.read_null( )
+						return point.construct_empty( )
+					endif
+				endwhen
 				alias Value = std.Nullable( of T ).Value
 				return point.construct_value( parse( Value, reader ) )
 			elsewhen std.refl.is_valid( std.refl.rank( T ) ) and std.json.__has_sizes( T ) then
@@ -2163,7 +2186,8 @@ namespace std.json.maps
 				const no_default = std.json.__refuse( "std.json cannot read " + std.refl.typename( T ) + ": an ignored member needs a std.json.default_value, or a construct in a std.json.Mapping block" )
 			else
 				const checked = std.json.__check_mapping( T, M )
-				var state as std.json.__Object( of std.json.__item_count( T, M ) )
+				const item_count = std.json.__item_count( T, M )
+				var state as std.json.__Object( of item_count )
 				state.start = reader.position( )
 				when std.json.__is_as_value( T, M ) then
 					' The value is here, and there is no object to look through
@@ -2172,6 +2196,9 @@ namespace std.json.maps
 					state.done = true
 				else
 					reader.begin_object( )
+					when R is std.json.SimdReader and 4 * item_count + 8 <= 256 then
+						reader.__ensure( 4 * item_count + 8 )
+					endwhen
 				endwhen
 				return __build( T, M, reader, state )
 			endwhen
@@ -2272,6 +2299,7 @@ namespace std.json.maps
 							throw reader.error( std.json.ParseReason.missing_member, "An ignored member of " + std.refl.typename( T ) + " has no default" )
 						else
 							var stepped = false
+							const batched = 4 * std.json.__item_count( T, M ) + 8 <= 256
 							when R is std.json.SimdReader then
 								when std.refl.has_annotation( line, std.json.name ) then
 									const line_key = std.refl.annotation( line, std.json.name ).value
@@ -2281,69 +2309,14 @@ namespace std.json.maps
 								const line_plain = std.json.__is_plain_key( line_key )
 								when line_plain then
 									const line_key_len = std.json.__ascii.__byte_len( line_key )
-									if not state.done and state.at[item] = 0 and std.optimization.inline( reader.__step_plain_member( line_key, line_key_len ) ) then
+									if not state.done and state.at[item] = 0 and std.optimization.inline( reader.__step_plain_member( line_key, line_key_len, batched ) ) then
 										state.at[item] = reader.position( ) + 1
 										stepped = true
 									endif
 								endwhen
 							endwhen
 							var present = stepped or __present( T, M, reader, state, item )
-							foreach a in std.refl.annotations( line )
-								alias A = std.refl.typeof( a )
-								when std.refl.is_instantiation_of( A, std.json.__Default ) then
-									if not present then
-										const fits = std.json.__check_default( V, a.value )
-										return __build( T, M, reader, state, ...args, std.json.__as_default( V, a.value ) )
-									endif
-								endwhen
-							next
-							when ( std.json.__any_item_option( M ) and std.json.__item_has_option( M, line.name ) ) or ( std.json.__any_item_mapping( M ) and std.json.__item_has_mapping( M, line.name ) ) then
-								when std.refl.has_annotation( line, std.json.__EnumString ) then
-									alias Mode = std.json.__EnumString
-								elsewhen std.refl.has_annotation( line, std.json.__EnumStringOrNumber ) then
-									alias Mode = std.json.__EnumStringOrNumber
-								else
-									alias Mode = std.json.__AsDeclared
-								endwhen
-								if present then
-									var list = std.json.__item_mappings( M, line.name )
-									var mapped = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( list ), Call )( )
-									mapped.chosen = list
-									alias Listed = std.refl.typeof( list )
-									when std.json.__is_listed( Listed, std.json.maps.Tagged ) then
-										const one_only = std.json.__check_one_applies( V, Listed )
-										var picked = std.json.__taken( V, list )
-										var rest = std.json.__without( V, list )
-										var values = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( rest ), Call )( )
-										values.chosen = rest
-										return __build( T, M, reader, state, ...args, __tagged( V, reader, state.start, state.at[item], picked, values ) )
-									else
-										return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], mapped ) )
-									endwhen
-								endif
-							elsewhen std.refl.has_annotation( line, std.json.use ) then
-								foreach a in std.refl.annotations( line )
-									alias A = std.refl.typeof( a )
-									when std.refl.is_instantiation_of( A, std.json.use ) then
-										if present then
-											return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) ) )
-										endif
-									endwhen
-								next
-							elsewhen std.refl.has_annotation( line, std.json.__EnumString ) then
-								if present then
-									return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( ) ) )
-								endif
-							elsewhen std.refl.has_annotation( line, std.json.__EnumStringOrNumber ) then
-								if present then
-									return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of Alt, std.json.__EnumStringOrNumber, std.json.__NoMapping, Call )( ) ) )
-								endif
-							else
-								if present then
-									return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of Alt, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) ) )
-								endif
-							endwhen
-							return __build( T, M, reader, state, ...args, __missing( T, V, reader ) )
+							return std.optimization.inline( __build( T, M, reader, state, ...args, std.optimization.inline( __line_value( V, T, M, reader, state, std.json.__Item( of item )( ), present ) ) ) )
 						endwhen
 					endwhen
 				next
@@ -2362,6 +2335,7 @@ namespace std.json.maps
 							throw reader.error( std.json.ParseReason.missing_member, "An ignored member of " + std.refl.typename( T ) + " has no default" )
 						else
 							var stepped = false
+							const batched = 4 * std.json.__item_count( T, M ) + 8 <= 256
 							when R is std.json.SimdReader then
 								when std.refl.has_annotation( m, std.json.name ) then
 									const m_key = std.refl.annotation( m, std.json.name ).value
@@ -2371,73 +2345,128 @@ namespace std.json.maps
 								const m_plain = std.json.__is_plain_key( m_key )
 								when m_plain then
 									const m_key_len = std.json.__ascii.__byte_len( m_key )
-									if not state.done and state.at[item] = 0 and std.optimization.inline( reader.__step_plain_member( m_key, m_key_len ) ) then
+									if not state.done and state.at[item] = 0 and std.optimization.inline( reader.__step_plain_member( m_key, m_key_len, batched ) ) then
 										state.at[item] = reader.position( ) + 1
 										stepped = true
 									endif
 								endwhen
 							endwhen
 							var present = stepped or __present( T, M, reader, state, item )
-							foreach a in std.refl.annotations( m )
-								alias A = std.refl.typeof( a )
-								when std.refl.is_instantiation_of( A, std.json.__Default ) then
-									if not present then
-										const fits = std.json.__check_default( V, a.value )
-										return __build( T, M, reader, state, ...args, std.json.__as_default( V, a.value ) )
-									endif
-								endwhen
-							next
-							when ( std.json.__any_member_option( T ) and std.json.__member_has_option( T, m.name ) ) or ( std.json.__any_member_mapping( T ) and std.json.__member_has_mapping( T, m.name ) ) then
-								when std.refl.has_annotation( m, std.json.__EnumString ) then
-									alias Mode = std.json.__EnumString
-								elsewhen std.refl.has_annotation( m, std.json.__EnumStringOrNumber ) then
-									alias Mode = std.json.__EnumStringOrNumber
-								else
-									alias Mode = std.json.__AsDeclared
-								endwhen
-								if present then
-									var list = std.json.__member_mappings( T, m.name )
-									var mapped = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( list ), Call )( )
-									mapped.chosen = list
-									alias Listed = std.refl.typeof( list )
-									when std.json.__is_listed( Listed, std.json.maps.Tagged ) then
-										const one_only = std.json.__check_one_applies( V, Listed )
-										var picked = std.json.__taken( V, list )
-										var rest = std.json.__without( V, list )
-										var values = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( rest ), Call )( )
-										values.chosen = rest
-										return __build( T, M, reader, state, ...args, __tagged( V, reader, state.start, state.at[item], picked, values ) )
-									else
-										return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], mapped ) )
-									endwhen
-								endif
-							elsewhen std.refl.has_annotation( m, std.json.use ) then
-								foreach a in std.refl.annotations( m )
-									alias A = std.refl.typeof( a )
-									when std.refl.is_instantiation_of( A, std.json.use ) then
-										if present then
-											return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) ) )
-										endif
-									endwhen
-								next
-							elsewhen std.refl.has_annotation( m, std.json.__EnumString ) then
-								if present then
-									return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( ) ) )
-								endif
-							elsewhen std.refl.has_annotation( m, std.json.__EnumStringOrNumber ) then
-								if present then
-									return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of Alt, std.json.__EnumStringOrNumber, std.json.__NoMapping, Call )( ) ) )
-								endif
-							else
-								if present then
-									return __build( T, M, reader, state, ...args, __value( V, reader, state.at[item], std.json.maps.__Auto( of Alt, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) ) )
-								endif
-							endwhen
-							return __build( T, M, reader, state, ...args, __missing( T, V, reader ) )
+							return std.optimization.inline( __build( T, M, reader, state, ...args, std.optimization.inline( __field_value( V, T, M, reader, state, std.json.__Item( of item )( ), present ) ) ) )
 						endwhen
 					endwhen
 				next
 			endwhen
+		endfunction
+
+		private function __line_value( of R, S, Item as Int64 const )( V as Type const, T as Type const, M as Type const, reader as R mutable, state as S mutable, _ as std.json.__Item( of Item ), present as Boolean ) as V
+			foreach line in std.refl.member_lines( M )
+				when line.index = Item then
+					foreach a in std.refl.annotations( line )
+						alias A = std.refl.typeof( a )
+						when std.refl.is_instantiation_of( A, std.json.__Default ) then
+							if not present then
+								const fits = std.json.__check_default( V, a.value )
+								return std.json.__as_default( V, a.value )
+							endif
+						endwhen
+					next
+					if std.optimization.likely( present ) then
+						when ( std.json.__any_item_option( M ) and std.json.__item_has_option( M, line.name ) ) or ( std.json.__any_item_mapping( M ) and std.json.__item_has_mapping( M, line.name ) ) then
+							when std.refl.has_annotation( line, std.json.__EnumString ) then
+								alias Mode = std.json.__EnumString
+							elsewhen std.refl.has_annotation( line, std.json.__EnumStringOrNumber ) then
+								alias Mode = std.json.__EnumStringOrNumber
+							else
+								alias Mode = std.json.__AsDeclared
+							endwhen
+							var list = std.json.__item_mappings( M, line.name )
+							var mapped = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( list ), Call )( )
+							mapped.chosen = list
+							alias Listed = std.refl.typeof( list )
+							when std.json.__is_listed( Listed, std.json.maps.Tagged ) then
+								const one_only = std.json.__check_one_applies( V, Listed )
+								var picked = std.json.__taken( V, list )
+								var rest = std.json.__without( V, list )
+								var values = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( rest ), Call )( )
+								values.chosen = rest
+								return __tagged( V, reader, state.start, state.at[Item], picked, values )
+							else
+								return __value( V, reader, state.at[Item], state.token[Item], mapped )
+							endwhen
+						elsewhen std.refl.has_annotation( line, std.json.use ) then
+							foreach a in std.refl.annotations( line )
+								alias A = std.refl.typeof( a )
+								when std.refl.is_instantiation_of( A, std.json.use ) then
+									return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) )
+								endwhen
+							next
+						elsewhen std.refl.has_annotation( line, std.json.__EnumString ) then
+							return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( ) )
+						elsewhen std.refl.has_annotation( line, std.json.__EnumStringOrNumber ) then
+							return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of Alt, std.json.__EnumStringOrNumber, std.json.__NoMapping, Call )( ) )
+						else
+							return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of Alt, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) )
+						endwhen
+					endif
+					return __missing( T, V, reader )
+				endwhen
+			next
+		endfunction
+
+		private function __field_value( of R, S, Item as Int64 const )( V as Type const, T as Type const, M as Type const, reader as R mutable, state as S mutable, _ as std.json.__Item( of Item ), present as Boolean ) as V
+			foreach m in std.refl.all_members( T )
+				when m.index = Item then
+					foreach a in std.refl.annotations( m )
+						alias A = std.refl.typeof( a )
+						when std.refl.is_instantiation_of( A, std.json.__Default ) then
+							if not present then
+								const fits = std.json.__check_default( V, a.value )
+								return std.json.__as_default( V, a.value )
+							endif
+						endwhen
+					next
+					if std.optimization.likely( present ) then
+						when ( std.json.__any_member_option( T ) and std.json.__member_has_option( T, m.name ) ) or ( std.json.__any_member_mapping( T ) and std.json.__member_has_mapping( T, m.name ) ) then
+							when std.refl.has_annotation( m, std.json.__EnumString ) then
+								alias Mode = std.json.__EnumString
+							elsewhen std.refl.has_annotation( m, std.json.__EnumStringOrNumber ) then
+								alias Mode = std.json.__EnumStringOrNumber
+							else
+								alias Mode = std.json.__AsDeclared
+							endwhen
+							var list = std.json.__member_mappings( T, m.name )
+							var mapped = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( list ), Call )( )
+							mapped.chosen = list
+							alias Listed = std.refl.typeof( list )
+							when std.json.__is_listed( Listed, std.json.maps.Tagged ) then
+								const one_only = std.json.__check_one_applies( V, Listed )
+								var picked = std.json.__taken( V, list )
+								var rest = std.json.__without( V, list )
+								var values = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( rest ), Call )( )
+								values.chosen = rest
+								return __tagged( V, reader, state.start, state.at[Item], picked, values )
+							else
+								return __value( V, reader, state.at[Item], state.token[Item], mapped )
+							endwhen
+						elsewhen std.refl.has_annotation( m, std.json.use ) then
+							foreach a in std.refl.annotations( m )
+								alias A = std.refl.typeof( a )
+								when std.refl.is_instantiation_of( A, std.json.use ) then
+									return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) )
+								endwhen
+							next
+						elsewhen std.refl.has_annotation( m, std.json.__EnumString ) then
+							return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( ) )
+						elsewhen std.refl.has_annotation( m, std.json.__EnumStringOrNumber ) then
+							return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of Alt, std.json.__EnumStringOrNumber, std.json.__NoMapping, Call )( ) )
+						else
+							return __value( V, reader, state.at[Item], state.token[Item], std.json.maps.__Auto( of Alt, std.json.__AsDeclared, std.json.__NoMapping, Call )( ) )
+						endwhen
+					endif
+					return __missing( T, V, reader )
+				endwhen
+			next
 		endfunction
 
 		' Whether the object has item number index, going on through it until it
@@ -2448,15 +2477,36 @@ namespace std.json.maps
 
 		' The value that was found at 1 before at, read with mapping.  It is
 		' where reading is, unless it was passed over on the way to an earlier one
-		private function __value( of R, A )( V as Type const, reader as R mutable, at as Int64, mapping as A ) as V
+		private unsafe function __value( of R, A )( V as Type const, reader as R mutable, at as Int64, tok as Int64, mapping as A ) as V
 			var here = reader.position( )
-			if here = at - 1 then
-				return mapping.parse( V, reader )
+			if std.optimization.likely( here = at - 1 ) then
+				when R is std.json.SimdReader and not std.json.__is_single_token( V ) then
+					var result = mapping.parse( V, reader )
+					reader.__ensure( 256 )
+					return result
+				elsewhen R is std.json.SimdReader and V is Boolean then
+					return std.optimization.inline( mapping.parse( V, reader ) )
+				else
+					return mapping.parse( V, reader )
+				endwhen
 			endif
-			reader.seek( at - 1 )
-			var value = mapping.parse( V, reader )
-			reader.seek( here )
-			return value
+			return __value_seek( V, reader, here, at - 1, tok, mapping )
+		endfunction
+
+		private cold unsafe function __value_seek( of R, A )( V as Type const, reader as R mutable, here as Int64, target as Int64, tok as Int64, mapping as A ) as V
+			when R is std.json.SimdReader then
+				var here_tok = reader.__token_position( )
+				reader.__seek_hint( target, tok )
+				var value = mapping.parse( V, reader )
+				reader.__seek_hint( here, here_tok )
+				reader.__ensure( 256 )
+				return value
+			else
+				reader.seek( target )
+				var value = mapping.parse( V, reader )
+				reader.seek( here )
+				return value
+			endwhen
 		endfunction
 
 		' The value of a variant member whose tag is another member of its object,
@@ -2473,13 +2523,17 @@ namespace std.json.maps
 			return value
 		endfunction
 
+		private cold function __missing_error( of R )( T as Type const, reader as R mutable ) as std.json.ParseError
+			return reader.error( std.json.ParseReason.missing_member, "An object is without a member of " + std.refl.typename( T ) )
+		endfunction
+
 		' The value of a member that the object does not have
 		private function __missing( of R )( T as Type const, V as Type const, reader as R mutable ) as V
 			when std.refl.is_customized( std.Nullable( of V ) ) then
 				var point as std.Nullable( of V )
 				return point.construct_empty( )
 			else
-				throw reader.error( std.json.ParseReason.missing_member, "An object is without a member of " + std.refl.typename( T ) )
+				throw __missing_error( T, reader )
 			endwhen
 		endfunction
 
@@ -2517,7 +2571,13 @@ namespace std.json.maps
 					' The first of a key is the one used, and the rest are passed over
 					if state.at[index] = 0 then
 						state.at[index] = reader.position( ) + 1
+						when R is std.json.SimdReader then
+							state.token[index] = reader.__token_position( )
+						endwhen
 						if index = wanted then
+							when R is std.json.SimdReader then
+								reader.__ensure( 256 )
+							endwhen
 							return index
 						endif
 					endif
@@ -2531,32 +2591,34 @@ namespace std.json.maps
 		' tried first, without making a String.  An ignored member has no key
 		private function __member_index( of R )( T as Type const, M as Type const, reader as R mutable, expected as Int64 ) as Int64
 			when std.refl.member_line_count( M ) <> 0 then
-				if expected >= 0 then
-					foreach line in std.refl.member_lines( M )
-						when not std.refl.has_annotation( line, std.json.__Ignored ) then
-							if line.index = expected then
-								when std.refl.has_annotation( line, std.json.name ) then
-									const expected_key = std.refl.annotation( line, std.json.name ).value
-								else
-									const expected_key = line.name
-								endwhen
-								const plain = std.json.__is_plain_key( expected_key )
-								when plain then
-									if reader.__match_plain_key( expected_key ) then
-										return line.index
-									endif
-								endwhen
-							endif
-						endwhen
-					next
-				endif
+				when not ( R is std.json.SimdReader ) then
+					if expected >= 0 then
+						foreach line in std.refl.member_lines( M )
+							when not std.refl.has_annotation( line, std.json.__Ignored ) then
+								if line.index = expected then
+									when std.refl.has_annotation( line, std.json.name ) then
+										const expected_key = std.refl.annotation( line, std.json.name ).value
+									else
+										const expected_key = line.name
+									endwhen
+									const plain = std.json.__is_plain_key( expected_key )
+									when plain then
+										if reader.__match_plain_key( expected_key ) then
+											return line.index
+										endif
+									endwhen
+								endif
+							endwhen
+						next
+					endif
+				endwhen
 				when R is std.json.SimdReader then
 					var key_start = 0
 					var key_size = 0
-					if reader.__peek_raw_key( key_start, key_size ) then
+					if std.optimization.inline( reader.__peek_raw_key( key_start, key_size ) ) then
 						var key_first = 0u8
 						if key_size > 0 then
-							key_first = reader.__key_byte( key_start )
+							key_first = std.optimization.inline( reader.__key_byte( key_start ) )
 						endif
 						foreach line in std.refl.member_lines( M )
 							when not std.refl.has_annotation( line, std.json.__Ignored ) then
@@ -2603,32 +2665,34 @@ namespace std.json.maps
 					endwhen
 				next
 			else
-				if expected >= 0 then
-					foreach m in std.refl.all_members( T )
-						when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
-							if m.index = expected then
-								when std.refl.has_annotation( m, std.json.name ) then
-									const expected_key = std.refl.annotation( m, std.json.name ).value
-								else
-									const expected_key = m.name
-								endwhen
-								const plain = std.json.__is_plain_key( expected_key )
-								when plain then
-									if reader.__match_plain_key( expected_key ) then
-										return m.index
-									endif
-								endwhen
-							endif
-						endwhen
-					next
-				endif
+				when not ( R is std.json.SimdReader ) then
+					if expected >= 0 then
+						foreach m in std.refl.all_members( T )
+							when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
+								if m.index = expected then
+									when std.refl.has_annotation( m, std.json.name ) then
+										const expected_key = std.refl.annotation( m, std.json.name ).value
+									else
+										const expected_key = m.name
+									endwhen
+									const plain = std.json.__is_plain_key( expected_key )
+									when plain then
+										if reader.__match_plain_key( expected_key ) then
+											return m.index
+										endif
+									endwhen
+								endif
+							endwhen
+						next
+					endif
+				endwhen
 				when R is std.json.SimdReader then
 					var key_start = 0
 					var key_size = 0
-					if reader.__peek_raw_key( key_start, key_size ) then
+					if std.optimization.inline( reader.__peek_raw_key( key_start, key_size ) ) then
 						var key_first = 0u8
 						if key_size > 0 then
-							key_first = reader.__key_byte( key_start )
+							key_first = std.optimization.inline( reader.__key_byte( key_start ) )
 						endif
 						foreach m in std.refl.all_members( T )
 							when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then

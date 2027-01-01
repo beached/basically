@@ -589,9 +589,7 @@ endfunction
 
 private unsafe function __AreValidUnits( readonly units as Char8[] ) as Boolean
 	when std.target.has( "ssse3" ) or std.target.arch = "aarch64" then
-		if units.size( ) >= 16 then
-			return __IsValidUtf8ByBlock( units )
-		endif
+		return __IsValidUtf8ByBlock( units )
 	endwhen
 	return __UnitsState( units ) >= 0
 endfunction
@@ -884,6 +882,10 @@ namespace std
 		' read, which the caller has checked to be UTF-8
 		unsafe function __SetValidView( readonly bytes as View( of Byte[] ) )
 			set_units( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ), __TrustedState( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ) ) )
+		endfunction
+
+		unsafe function __SetValidNonAsciiView( readonly bytes as View( of Byte[] ) )
+			set_units( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ), 3 )
 		endfunction
 
 		' For a new String.  Every UInt64 has at most 20 digits, which fit in it

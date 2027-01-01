@@ -393,6 +393,9 @@ namespace std.json
 				start = pos
 			wend
 			pos = pos + 1
+			if std.optimization.unlikely( used > 0 and not __IsValidUtf8ByBlock( std.sys.view( Char8, dest, used ) ) ) then
+				refuse_utf8( )
+			endif
 			result.__Filled( used )
 			return result
 		endfunction
