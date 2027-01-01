@@ -6,6 +6,10 @@ namespace std.json.__ascii
 		return std.as_bytes( text )[0] as UInt8
 	endfunction
 
+	function __byte_len( readonly text as String ) as Int64
+		return std.as_bytes( text ).size( )
+	endfunction
+
 	const space = __unit( " " )
 	const tab = __unit( "\t" )
 	const line_feed = __unit( "\n" )

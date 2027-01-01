@@ -106,6 +106,19 @@ namespace std.json
 			endif
 		endfunction
 
+		' For SimdReader, which validates UTF-8 in __TokenIndex.fill
+		function __set_input( bytes as View( of Byte[] ) )
+			input = bytes
+			pos = 0
+			opened = false
+			depth = 0
+		endfunction
+
+		' Throws at the first code point that is not UTF-8
+		cold function __refuse_utf8( )
+			refuse_utf8( )
+		endfunction
+
 		' Throws at the first code point that is not UTF-8
 		private cold function refuse_utf8( )
 			while pos < input.size( )

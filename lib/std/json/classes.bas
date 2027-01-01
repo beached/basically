@@ -2419,23 +2419,64 @@ namespace std.json.maps
 		' tried first, without making a String.  An ignored member has no key
 		private function __member_index( of R )( T as Type const, M as Type const, reader as R mutable, expected as Int64 ) as Int64
 			when std.refl.member_line_count( M ) <> 0 then
-				foreach line in std.refl.member_lines( M )
-					when not std.refl.has_annotation( line, std.json.__Ignored ) then
-						if line.index = expected then
-							when std.refl.has_annotation( line, std.json.name ) then
-								const expected_key = std.refl.annotation( line, std.json.name ).value
-							else
-								const expected_key = line.name
-							endwhen
-							const plain = std.json.__is_plain_key( expected_key )
-							when plain then
-								if reader.__match_plain_key( expected_key ) then
-									return line.index
-								endif
-							endwhen
+				if expected >= 0 then
+					foreach line in std.refl.member_lines( M )
+						when not std.refl.has_annotation( line, std.json.__Ignored ) then
+							if line.index = expected then
+								when std.refl.has_annotation( line, std.json.name ) then
+									const expected_key = std.refl.annotation( line, std.json.name ).value
+								else
+									const expected_key = line.name
+								endwhen
+								const plain = std.json.__is_plain_key( expected_key )
+								when plain then
+									if reader.__match_plain_key( expected_key ) then
+										return line.index
+									endif
+								endwhen
+							endif
+						endwhen
+					next
+				endif
+				when R is std.json.SimdReader then
+					var key_start = 0
+					var key_size = 0
+					if reader.__peek_raw_key( key_start, key_size ) then
+						var key_first = 0u8
+						if key_size > 0 then
+							key_first = reader.__key_byte( key_start )
 						endif
-					endwhen
-				next
+						foreach line in std.refl.member_lines( M )
+							when not std.refl.has_annotation( line, std.json.__Ignored ) then
+								when std.refl.has_annotation( line, std.json.name ) then
+									const name = std.refl.annotation( line, std.json.name ).value
+								else
+									const name = line.name
+								endwhen
+								const plain = std.json.__is_plain_key( name )
+								when plain then
+									const name_len = std.json.__ascii.__byte_len( name )
+									when name_len > 0 then
+										const name_first = std.json.__ascii.__unit( name )
+										if key_size = name_len and key_first = name_first and reader.__raw_key_is( key_start, name_len, name ) then
+											reader.__consume_raw_key( )
+											return line.index
+										endif
+									else
+										if key_size = 0 then
+											reader.__consume_raw_key( )
+											return line.index
+										endif
+									endwhen
+								endwhen
+							endwhen
+						next
+						if reader.__is_plain_ascii_key( key_start, key_size ) then
+							reader.__consume_raw_key( )
+							return -1
+						endif
+					endif
+				endwhen
 				var key = reader.read_key( )
 				foreach line in std.refl.member_lines( M )
 					when not std.refl.has_annotation( line, std.json.__Ignored ) then
@@ -2450,23 +2491,64 @@ namespace std.json.maps
 					endwhen
 				next
 			else
-				foreach m in std.refl.all_members( T )
-					when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
-						if m.index = expected then
-							when std.refl.has_annotation( m, std.json.name ) then
-								const expected_key = std.refl.annotation( m, std.json.name ).value
-							else
-								const expected_key = m.name
-							endwhen
-							const plain = std.json.__is_plain_key( expected_key )
-							when plain then
-								if reader.__match_plain_key( expected_key ) then
-									return m.index
-								endif
-							endwhen
+				if expected >= 0 then
+					foreach m in std.refl.all_members( T )
+						when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
+							if m.index = expected then
+								when std.refl.has_annotation( m, std.json.name ) then
+									const expected_key = std.refl.annotation( m, std.json.name ).value
+								else
+									const expected_key = m.name
+								endwhen
+								const plain = std.json.__is_plain_key( expected_key )
+								when plain then
+									if reader.__match_plain_key( expected_key ) then
+										return m.index
+									endif
+								endwhen
+							endif
+						endwhen
+					next
+				endif
+				when R is std.json.SimdReader then
+					var key_start = 0
+					var key_size = 0
+					if reader.__peek_raw_key( key_start, key_size ) then
+						var key_first = 0u8
+						if key_size > 0 then
+							key_first = reader.__key_byte( key_start )
 						endif
-					endwhen
-				next
+						foreach m in std.refl.all_members( T )
+							when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
+								when std.refl.has_annotation( m, std.json.name ) then
+									const name = std.refl.annotation( m, std.json.name ).value
+								else
+									const name = m.name
+								endwhen
+								const plain = std.json.__is_plain_key( name )
+								when plain then
+									const name_len = std.json.__ascii.__byte_len( name )
+									when name_len > 0 then
+										const name_first = std.json.__ascii.__unit( name )
+										if key_size = name_len and key_first = name_first and reader.__raw_key_is( key_start, name_len, name ) then
+											reader.__consume_raw_key( )
+											return m.index
+										endif
+									else
+										if key_size = 0 then
+											reader.__consume_raw_key( )
+											return m.index
+										endif
+									endwhen
+								endwhen
+							endwhen
+						next
+						if reader.__is_plain_ascii_key( key_start, key_size ) then
+							reader.__consume_raw_key( )
+							return -1
+						endif
+					endif
+				endwhen
 				var key = reader.read_key( )
 				foreach m in std.refl.all_members( T )
 					when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then

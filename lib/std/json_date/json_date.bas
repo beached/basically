@@ -96,28 +96,22 @@ namespace std.json.maps
 		' the unit of a time cannot hold are dropped
 		function parse( of R, C )( T as Type const, reader as R mutable, values as C ) as T
 			var start = reader.position( )
-			var text = reader.read_string( )
 			var result as T
 			var good = false
-			if pattern <> "" then
-				good = __read_as( text, pattern, result )
-			else
-				when T is std.calendar.YearMonth then
-					good = __read_as( text, "%Y-%m", result )
-				elsewhen T is std.calendar.MonthDay then
-					good = __read_as( text, "%m-%d", result )
-				elsewhen T is std.calendar.Weekday then
-					good = __read_as( text, "%a", result )
-				elsewhen T is std.calendar.YearMonthDay or T is std.time.SysDays then
-					' The length of 2024-02-29
-					good = std.time.parse( text, result ).ok( ) and std.as_bytes( text ).size( ) = 10
-				elsewhen T is std.time.BasicTimePoint( of std.time.SystemClock, T.Duration ) then
-					good = std.time.parse( text, result ).ok( )
-				else
-					' Only a time of the SystemClock has an offset
-					good = __read_as( text, "%FT%T", result )
-				endwhen
-			endif
+			when R is std.json.SimdReader then
+				if reader.__read_plain_string_bytes( function( bytes )
+					good = __parse_bytes( T, bytes, result )
+				endfunction ) then
+					if not good then
+						reader.seek( start )
+						throw reader.error( std.json.ParseReason.invalid_date, "Not a " + std.refl.typename( T ) + " as it is written here" )
+					endif
+					return result
+				endif
+			endwhen
+			var text = reader.read_string( )
+			var bytes = std.as_bytes( text )
+			good = __parse_bytes( T, bytes, result )
 			if not good then
 				reader.seek( start )
 				throw reader.error( std.json.ParseReason.invalid_date, "Not a " + std.refl.typename( T ) + " as it is written here" )
@@ -125,10 +119,31 @@ namespace std.json.maps
 			return result
 		endfunction
 
-		' Whether the whole of text is what pattern says
-		private function __read_as( of V )( readonly text as String, readonly pattern as String, value as V mutable ) as Boolean
-			var parsed = std.time.parse( text, pattern, value )
-			return parsed.ok( ) and parsed.count( ) = text.size( )
+		function __parse_bytes( T as Type const, readonly bytes as View( of Byte[] ), result as T mutable ) as Boolean
+			if pattern <> "" then
+				return __read_as( bytes, pattern, result )
+			endif
+			when T is std.calendar.YearMonth then
+				return __read_as( bytes, "%Y-%m", result )
+			elsewhen T is std.calendar.MonthDay then
+				return __read_as( bytes, "%m-%d", result )
+			elsewhen T is std.calendar.Weekday then
+				return __read_as( bytes, "%a", result )
+			elsewhen T is std.calendar.YearMonthDay or T is std.time.SysDays then
+				' The length of 2024-02-29
+				return std.time.parse( bytes, result ).ok( ) and bytes.size( ) = 10
+			elsewhen T is std.time.BasicTimePoint( of std.time.SystemClock, T.Duration ) then
+				return std.time.parse( bytes, result ).ok( )
+			else
+				' Only a time of the SystemClock has an offset
+				return __read_as( bytes, "%FT%T", result )
+			endwhen
+		endfunction
+
+		' Whether the whole of bytes is what pattern says
+		private function __read_as( of V )( readonly bytes as View( of Byte[] ), readonly pattern as String, value as V mutable ) as Boolean
+			var parsed = std.time.parse( bytes, pattern, value )
+			return parsed.ok( ) and parsed.count( ) = bytes.size( )
 		endfunction
 	endclass
 

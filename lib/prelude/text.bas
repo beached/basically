@@ -427,11 +427,11 @@ function __UnitsState( readonly units as Char8[] ) as Int64
 	endif
 	' Checking by block needs instructions that look up 16 bytes at once to be
 	' quicker, and a few units are quicker one at a time anyway
-	if std.target.has( "ssse3" ) or std.target.arch = "aarch64" then
+	when std.target.has( "ssse3" ) or std.target.arch = "aarch64" then
 		if units.size( ) >= 16 then
 			return __UnitsStateByBlock( units )
 		endif
-	endif
+	endwhen
 	return __UnitsStateByChar( units )
 endfunction
 
@@ -466,9 +466,8 @@ function __UnitsStateByBlock( readonly units as Char8[] ) as Int64
 	var incomplete = std.simd.UInt8x32( 0u8 )
 	var after_return = 0u64
 	readonly var last_may_be = std.simd.UInt8x32( 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 239u8, 223u8, 191u8 )
-	while offset < units.size( )
-		' What is past the end is zeros, which end no code point
-		readonly var block = std.simd.load_partial( std.simd.UInt8x32, units, offset, std.math.min( 32, units.size( ) - offset ) )
+	while offset + 32 <= units.size( )
+		readonly var block = std.simd.UInt8x32( units, offset )
 		if std.simd.is_zero( block & std.simd.UInt8x32( 128u8 ) ) then
 			errors = errors | incomplete
 			incomplete = std.simd.UInt8x32( 0u8 )
@@ -486,10 +485,58 @@ function __UnitsStateByBlock( readonly units as Char8[] ) as Int64
 		before = block
 		offset += 32
 	wend
+	if offset < units.size( ) then
+		' What is past the end is zeros, which end no code point
+		readonly var block = std.simd.load_partial( std.simd.UInt8x32, units, offset, units.size( ) - offset )
+		if std.simd.is_zero( block & std.simd.UInt8x32( 128u8 ) ) then
+			errors = errors | incomplete
+			incomplete = std.simd.UInt8x32( 0u8 )
+		else
+			state = 3
+			errors = errors | __Utf8Errors( before, block )
+			incomplete = block.sub_saturated( last_may_be )
+		endif
+		readonly var returns = std.simd.bits( block = std.simd.UInt8x32( 13u8 ) )
+		if ( ( ( returns << 1 ) | after_return ) & std.simd.bits( block = std.simd.UInt8x32( 10u8 ) ) ) <> 0u64 then
+			state = 3
+		endif
+	endif
 	if not std.simd.is_zero( errors | incomplete ) then
 		return -1
 	endif
 	return state
+endfunction
+
+' UTF-8 validity only (no "\r\n" check), for __IsValidUtf8
+function __IsValidUtf8ByBlock( readonly units as Char8[] ) as Boolean
+	var offset = 0
+	var before = std.simd.UInt8x32( 0u8 )
+	var errors = std.simd.UInt8x32( 0u8 )
+	var incomplete = std.simd.UInt8x32( 0u8 )
+	readonly var last_may_be = std.simd.UInt8x32( 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 239u8, 223u8, 191u8 )
+	while offset + 32 <= units.size( )
+		readonly var block = std.simd.UInt8x32( units, offset )
+		if std.simd.is_zero( block & std.simd.UInt8x32( 128u8 ) ) then
+			errors = errors | incomplete
+			incomplete = std.simd.UInt8x32( 0u8 )
+		else
+			errors = errors | __Utf8Errors( before, block )
+			incomplete = block.sub_saturated( last_may_be )
+		endif
+		before = block
+		offset += 32
+	wend
+	if offset < units.size( ) then
+		readonly var block = std.simd.load_partial( std.simd.UInt8x32, units, offset, units.size( ) - offset )
+		if std.simd.is_zero( block & std.simd.UInt8x32( 128u8 ) ) then
+			errors = errors | incomplete
+			incomplete = std.simd.UInt8x32( 0u8 )
+		else
+			errors = errors | __Utf8Errors( before, block )
+			incomplete = block.sub_saturated( last_may_be )
+		endif
+	endif
+	return std.simd.is_zero( errors | incomplete )
 endfunction
 
 ' __UnitsState one Char at a time, for a CPU where checking by block is slow
@@ -535,7 +582,13 @@ endfunction
 
 ' Whether bytes that are lent are valid UTF-8, without making a String of them
 unsafe function __IsValidUtf8( readonly bytes as View( of Byte[] ) ) as Boolean
-	return __UnitsState( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ) ) >= 0
+	var units = std.sys.view( Char8, bytes.__Data( ), bytes.size( ) )
+	when std.target.has( "ssse3" ) or std.target.arch = "aarch64" then
+		if units.size( ) >= 16 then
+			return __IsValidUtf8ByBlock( units )
+		endif
+	endwhen
+	return __UnitsState( units ) >= 0
 endfunction
 
 ' Whether the units are all ASCII, without "\r\n", so that each is a Char.  Units

@@ -922,7 +922,7 @@ namespace std.__from_chars_fp
 			endwhen
 		endif
 
-		if digit_count = 0 then
+		if std.optimization.unlikely( digit_count = 0 ) then
 			if at = start_digits then
 				return std.__from_chars_fp.parse_special( raw, size, start, at, negative, value )
 			endif
@@ -978,7 +978,7 @@ namespace std.__from_chars_fp
 		endif
 
 		var count = at - start
-		if digit_count > 19 then
+		if std.optimization.unlikely( digit_count > 19 ) then
 			return std.__from_chars_fp.finish_long_float( raw, start, at, start_digits, mantissa_end, negative, exp_val, count, value )
 		endif
 

@@ -28,7 +28,7 @@ namespace std.json
 
 		function SimdReader( bytes as View( of Byte[] ) )
 			input = bytes
-			values = std.json.Reader( bytes )
+			values.__set_input( bytes )
 			at = index.seek( input, 0 )
 		endfunction
 
@@ -37,24 +37,58 @@ namespace std.json
 			return values.kind( )
 		endfunction
 
-		function read_null( )
+		unsafe function read_null( )
+			var following = index.peek( 1 )
+			if following - at = 4 and at + 4 <= input.size( ) and std.__from_chars_fp.load_u32( input.__Data( ), at ) = &H6c6c756eu32 then
+				at = index.advance( 1 )
+				return
+			endif
 			values.seek( at )
 			values.read_null( )
 			end_scalar( )
 		endfunction
 
-		function read_boolean( ) as Boolean
+		unsafe function read_boolean( ) as Boolean
+			var following = index.peek( 1 )
+			var len = following - at
+			if len = 4 and at + 4 <= input.size( ) then
+				if std.__from_chars_fp.load_u32( input.__Data( ), at ) = &H65757274u32 then
+					at = index.advance( 1 )
+					return true
+				endif
+			elseif len = 5 and at + 5 <= input.size( ) then
+				if ( input[at] as UInt8 ) = std.json.__ascii.lower_f and std.__from_chars_fp.load_u32( input.__Data( ), at + 1 ) = &H65736c61u32 then
+					at = index.advance( 1 )
+					return false
+				endif
+			endif
 			values.seek( at )
 			var result = values.read_boolean( )
 			end_scalar( )
 			return result
 		endfunction
 
-		function read_number( T as Type const ) as T
-			when T is Int64 or T is UInt64 then
+		unsafe function read_number( T as Type const ) as T
+			when __is_integer( T ) then
 				var bounded as T
 				if __bounded_integer( bounded ) then
 					return bounded
+				endif
+			elsewhen __is_float( T ) then
+				if at < input.size( ) then
+					var result as T
+					var following = index.peek( 1 )
+					if __bounded_float( input.__Data( ), at, following, result ) then
+						at = index.advance( 1 )
+						return result
+					endif
+					var parsed = std.__from_chars_fp.parse_float( input.__Data( ), input.size( ), at, result, std.__from_chars_fp.JsonSpelling( ) )
+					if parsed.count > 0 and parsed.ok( ) then
+						var end = at + parsed.count
+						at = index.advance( 1 )
+						check_end( end, at )
+						return result
+					endif
 				endif
 			endwhen
 			values.seek( at )
@@ -67,7 +101,7 @@ namespace std.json
 		' [, then each number with a , or the ] after it.  Gives false, having
 		' read nothing, when they show anything else, for the caller to read it
 		' element by element and report what is wrong
-		function __read_numbers( of A )( result as A mutable ) as Boolean
+		unsafe function __read_numbers( of A )( result as A mutable ) as Boolean
 			var count = result.size( )
 			index.ensure( input )
 			if 2 * count + 1 > std.json.__TokenIndex.headroom or depth = max_depth then
@@ -87,11 +121,29 @@ namespace std.json
 				endif
 			next
 			alias E = std.refl.elementtype( A )
-			for n = 0 to count
-				values.seek( index.peek( 2 * n + 1 ) )
-				result[n] = values.read_number( E )
-				check_end( values.__at( ), index.peek( 2 * n + 2 ) )
-			next
+			when __is_float( E ) then
+				var raw = input.__Data( )
+				var size = input.size( )
+				for n = 0 to count
+					var pos = index.peek( 2 * n + 1 )
+					var following = index.peek( 2 * n + 2 )
+					var val as E
+					if not __bounded_float( raw, pos, following, val ) then
+						var parsed = std.__from_chars_fp.parse_float( raw, size, pos, val, std.__from_chars_fp.JsonSpelling( ) )
+						if std.optimization.unlikely( parsed.count = 0 or not parsed.ok( ) ) then
+							return false
+						endif
+						check_end( pos + parsed.count, following )
+					endif
+					result[n] = val
+				next
+			else
+				for n = 0 to count
+					values.seek( index.peek( 2 * n + 1 ) )
+					result[n] = values.read_number( E )
+					check_end( values.__at( ), index.peek( 2 * n + 2 ) )
+				next
+			endwhen
 			at = index.advance( 2 * count + 1 )
 			return true
 		endfunction
@@ -107,10 +159,10 @@ namespace std.json
 				return false
 			endif
 			var first = at
-			var negative = false
-			when T is Int64 then
+			var neg = 0u64
+			when T.Min < ( 0 as T ) then
 				if ( input[at] as UInt8 ) = std.json.__ascii.minus then
-					negative = true
+					neg = 1u64
 					first = at + 1
 				endif
 			endwhen
@@ -137,15 +189,132 @@ namespace std.json
 				return false
 			endif
 			var value = std.numeric.__ParseEightDigitValues( high_values ) * 100000000u64 + std.numeric.__ParseEightDigitValues( low_values )
-			when T is Int64 then
-				result = value as Int64
-				if negative then
-					result = -result
+			when not ( T is UInt64 ) and not ( T is Int64 ) then
+				var limit = ( T.Max as UInt64 ) + neg
+				if value > limit then
+					return false
 				endif
+			endwhen
+			when T.Min < ( 0 as T ) then
+				var neg_mask = 0u64.sub_wrapped( neg )
+				result = T.from_wrapped( ( value ^ neg_mask ).sub_wrapped( neg_mask ) )
 			else
-				result = value
+				result = T.from_wrapped( value )
 			endwhen
 			at = index.advance( 1 )
+			return true
+		endfunction
+
+		const __pow10_u64 = {
+			1u64, 10u64, 100u64, 1000u64, 10000u64, 100000u64, 1000000u64, 10000000u64, 100000000u64,
+			1000000000u64, 10000000000u64, 100000000000u64, 1000000000000u64, 10000000000000u64,
+			100000000000000u64, 1000000000000000u64, 10000000000000000u64
+		} as UInt64[const 17]
+
+		' A float of up to 19 digits with no exponent and the next token right
+		' after it: [-]digits[.digits].  The fractional part (up to 16 digits) is
+		' parsed in one 16-byte SWAR load ending at following
+		private unsafe function __bounded_float( of T )( raw as Handle, pos as Int64, following as Int64, result as T mutable ) as Boolean
+			var len = following - pos
+			if len < 1 or len > 21 then
+				return false
+			endif
+			var p = pos
+			var negative = false
+			if std.__from_chars_fp.load_u8( raw, p ) = std.json.__ascii.minus then
+				negative = true
+				p = p + 1
+				if p = following then
+					return false
+				endif
+			endif
+			var int_start = p
+			var d0 = std.__from_chars_fp.load_u8( raw, p ).sub_wrapped( 48u8 ) as UInt64
+			if d0 > 9u64 then
+				return false
+			endif
+			var sig = d0
+			p = p + 1
+			if p < following and d0 <> 0u64 then
+				while p < following
+					var d = std.__from_chars_fp.load_u8( raw, p ).sub_wrapped( 48u8 ) as UInt64
+					if d > 9u64 then
+						break
+					endif
+					sig = sig.mul_wrapped( 10u64 ).add_wrapped( d )
+					p = p + 1
+				wend
+			endif
+			var exp_adj = 0
+			if p < following then
+				if std.__from_chars_fp.load_u8( raw, p ) <> std.json.__ascii.dot then
+					return false
+				endif
+				p = p + 1
+				var frac_len = following - p
+				if frac_len < 1 or frac_len > 16 or following < 16 or following - int_start - 1 > 19 then
+					return false
+				endif
+				readonly var zeros = &H3030303030303030u64
+				var high = std.__from_chars_fp.load_u64( raw, following - 16 )
+				var low = std.__from_chars_fp.load_u64( raw, following - 8 )
+				if frac_len <= 8 then
+					var before = ( 1u64 << ( 8 * ( 8 - frac_len ) ) ) - 1u64
+					low = ( low & ( !before ) ) | ( zeros & before )
+					high = zeros
+				else
+					var before = ( 1u64 << ( 8 * ( 16 - frac_len ) ) ) - 1u64
+					high = ( high & ( !before ) ) | ( zeros & before )
+				endif
+				var high_values = high.sub_wrapped( zeros )
+				var low_values = low.sub_wrapped( zeros )
+				var wrong = high.add_wrapped( &H4646464646464646u64 ) | high_values | low.add_wrapped( &H4646464646464646u64 ) | low_values
+				if ( wrong & &H8080808080808080u64 ) <> 0u64 then
+					return false
+				endif
+				var frac_val = std.numeric.__ParseEightDigitValues( high_values ) * 100000000u64 + std.numeric.__ParseEightDigitValues( low_values )
+				sig = sig.mul_wrapped( __pow10_u64[frac_len] ).add_wrapped( frac_val )
+				exp_adj = -frac_len
+			else
+				if following - int_start > 19 then
+					return false
+				endif
+			endif
+			if sig = 0u64 then
+				when T is Float64 then
+					result = std.bit_cast( Float64, std.__from_chars_fp.pack_bits( negative, 0u64, 0, 52, 63 ) ) as T
+				else
+					result = std.bit_cast( Float32, UInt32.from_wrapped( std.__from_chars_fp.pack_bits( negative, 0u64, 0, 23, 31 ) ) ) as T
+				endwhen
+				return true
+			endif
+			when T is Float64 then
+				if sig < ( 1u64 << 53 ) then
+					var f = sig as Float64
+					if exp_adj < 0 then
+						f = f / std.__from_chars_fp.pow10_f64[-exp_adj]
+					endif
+					if negative then
+						f = -f
+					endif
+					result = f as T
+					return true
+				endif
+				result = std.bit_cast( Float64, std.__from_chars_fp.eisellemire( Float64, negative, exp_adj, sig ) ) as T
+			else
+				if sig < ( 1u64 << 24 ) and exp_adj >= -10 then
+					var f = sig as Float32
+					if exp_adj < 0 then
+						f = f / std.__from_chars_fp.pow10_f32[-exp_adj]
+					endif
+					if negative then
+						f = -f
+					endif
+					result = f as T
+					return true
+				endif
+				result = std.bit_cast( Float32, UInt32.from_wrapped( std.__from_chars_fp.eisellemire( Float32, negative, exp_adj, sig ) ) ) as T
+			endwhen
 			return true
 		endfunction
 
@@ -156,7 +325,90 @@ namespace std.json
 			return result
 		endfunction
 
-		function read_string( ) as String
+		' If the next token is a plain unescaped string, advances past it, calls
+		' work with a view of its raw bytes, and returns true.  Otherwise leaves
+		' reading where it is and returns false
+		unsafe function __read_plain_string_bytes( work ) as Boolean
+			var size = input.size( )
+			if at < size and ( input[at] as UInt8 ) = std.json.__ascii.quote then
+				var first = at + 1
+				var pos = first
+				var found = false
+				while pos + 32 <= size
+					readonly var block = std.simd.UInt8x32( input, pos )
+					readonly var special = std.simd.bits( ( block < std.simd.UInt8x32( 32u8 ) ) or ( block = std.simd.UInt8x32( 34u8 ) ) or ( block = std.simd.UInt8x32( 92u8 ) ) )
+					if special <> 0u64 then
+						pos = pos + ( special.count_trailing_zeros( ) as Int64 )
+						found = true
+						break
+					endif
+					pos = pos + 32
+				wend
+				if not found then
+					while pos < size
+						var unit = input[pos] as UInt8
+						if unit < 32u8 or unit = 34u8 or unit = 92u8 then
+							break
+						endif
+						pos = pos + 1
+					wend
+				endif
+				if pos < size and ( input[pos] as UInt8 ) = std.json.__ascii.quote then
+					var count = pos - first
+					at = index.advance( 1 )
+					work( input.view( first, count ) )
+					return true
+				endif
+			endif
+			return false
+		endfunction
+
+		unsafe function read_string( ) as String
+			var size = input.size( )
+			if at < size and ( input[at] as UInt8 ) = std.json.__ascii.quote then
+				var start = at + 1
+				var pos = start
+				var non_ascii = 0u64
+				var found = false
+				while pos + 32 <= size
+					readonly var block = std.simd.UInt8x32( input, pos )
+					readonly var special = std.simd.bits( ( block < std.simd.UInt8x32( 32u8 ) ) or ( block = std.simd.UInt8x32( 34u8 ) ) or ( block = std.simd.UInt8x32( 92u8 ) ) )
+					readonly var high = std.simd.bits( block > std.simd.UInt8x32( 127u8 ) )
+					if special <> 0u64 then
+						var off = special.count_trailing_zeros( ) as Int64
+						non_ascii = non_ascii | ( high & ( ( 1u64 << off ) - 1u64 ) )
+						pos = pos + off
+						found = true
+						break
+					endif
+					non_ascii = non_ascii | high
+					pos = pos + 32
+				wend
+				if not found then
+					while pos < size
+						var unit = input[pos] as UInt8
+						if unit < 32u8 or unit = 34u8 or unit = 92u8 then
+							break
+						endif
+						non_ascii = non_ascii | ( ( unit & 128u8 ) as UInt64 )
+						pos = pos + 1
+					wend
+				endif
+				if pos < size and ( input[pos] as UInt8 ) = std.json.__ascii.quote then
+					var count = pos - start
+					var result = ""
+					if non_ascii = 0u64 then
+						var dest = result.__FillAscii( count )
+						if count > 0 then
+							std.copy_to_handle( std.sys.view( Byte, std.sys.offset( input.__Data( ), start ), count ), dest )
+						endif
+					else
+						result.__SetValidView( input.view( start, count ) )
+					endif
+					at = index.advance( 1 )
+					return result
+				endif
+			endif
 			values.seek( at )
 			var result = values.read_string( )
 			' What follows a string is the next token, whatever it is
@@ -215,6 +467,58 @@ namespace std.json
 			return true
 		endfunction
 
+		' Whether the next two entries are a quoted key immediately followed by
+		' :.  Sets key_start and key_size to the raw bytes between the quotes
+		function __peek_raw_key( key_start as Int64 mutable, key_size as Int64 mutable ) as Boolean
+			var after = index.peek( 1 )
+			if at >= input.size( ) or after >= input.size( ) or after < at + 2 then
+				return false
+			endif
+			if ( input[after] as UInt8 ) <> std.json.__ascii.colon or ( input[at] as UInt8 ) <> std.json.__ascii.quote or ( input[after - 1] as UInt8 ) <> std.json.__ascii.quote then
+				return false
+			endif
+			key_start = at + 1
+			key_size = after - at - 2
+			return true
+		endfunction
+
+		' First byte of a non-empty raw key
+		function __key_byte( start as Int64 ) as UInt8
+			return input[start] as UInt8
+		endfunction
+
+		' Whether the raw key bytes at [start, start + size) equal name
+		unsafe function __raw_key_is( key_start as Int64, key_size as Int64, readonly name as String ) as Boolean
+			return name.__IsText( std.sys.offset( input.__Data( ), key_start ), key_size )
+		endfunction
+
+		' Advances past a raw key and its :
+		function __consume_raw_key( )
+			at = index.advance( 2 )
+		endfunction
+
+		' Whether the raw key bytes at [start, start + size) are plain ASCII
+		' (no quotes, backslashes, control characters, or non-ASCII bytes)
+		function __is_plain_ascii_key( start as Int64, size as Int64 ) as Boolean
+			var pos = start
+			var stop = start + size
+			while pos + 16 <= stop
+				readonly var block = std.simd.UInt8x16( input, pos )
+				if std.simd.any( ( block < std.simd.UInt8x16( 32u8 ) ) or ( block > std.simd.UInt8x16( 127u8 ) ) or ( block = std.simd.UInt8x16( 34u8 ) ) or ( block = std.simd.UInt8x16( 92u8 ) ) ) then
+					return false
+				endif
+				pos = pos + 16
+			wend
+			while pos < stop
+				var unit = input[pos] as UInt8
+				if unit < 32u8 or unit > 127u8 or unit = 34u8 or unit = 92u8 then
+					return false
+				endif
+				pos = pos + 1
+			wend
+			return true
+		endfunction
+
 		' Where the next value starts, to go back to with seek
 		function position( ) as Int64
 			return at
@@ -226,39 +530,58 @@ namespace std.json
 
 		' Passes over the next value.  The brackets, commas, colons and names are
 		' checked, and of each other value only its first byte
-		function skip( )
+		unsafe function skip( )
+			index.ensure( input )
+			var raw = input.__Data( )
+			var size = input.size( )
+			if std.optimization.unlikely( at >= size ) then
+				throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+			endif
+			var unit = std.__from_chars_fp.load_u8( raw, at )
+			if unit <> std.json.__ascii.open_bracket and unit <> std.json.__ascii.open_brace then
+				if unit = std.json.__ascii.quote or unit = std.json.__ascii.minus or ( unit >= std.json.__ascii.digit_0 and unit <= std.json.__ascii.digit_9 ) or unit = std.json.__ascii.lower_t or unit = std.json.__ascii.lower_f or unit = std.json.__ascii.lower_n then
+					at = index.advance( 1 )
+					if at >= size and index.is_in_string( ) then
+						throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+					endif
+					return
+				endif
+				throw error( std.json.ParseReason.unexpected_token, "Expected a value" )
+			endif
 			' A bit for each array and object that is open, set for an object
 			var objects as UInt64[const 8]
 			var open = 0
 			var in_object = false
 			var expects = std.json.__Expects.value
-			var unit = current( )
 			while true
 				index.ensure( input )
-				var is_close = unit = std.json.__ascii.close_bracket or unit = std.json.__ascii.close_brace
-				var closes = is_close and in_object = ( unit = std.json.__ascii.close_brace )
 				var completed = false
 				switch expects
 					case std.json.__Expects.name, std.json.__Expects.first_name
-						if closes and expects = std.json.__Expects.first_name then
+						if unit = std.json.__ascii.close_brace and expects = std.json.__Expects.first_name then
 							open = open - 1
 							completed = true
 						else
-							if unit <> std.json.__ascii.quote then
+							if std.optimization.unlikely( unit <> std.json.__ascii.quote ) then
 								throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
 							endif
 							at = index.advance( 1 )
-							if current( ) <> std.json.__ascii.colon then
+							if std.optimization.unlikely( at >= size ) then
+								throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+							endif
+							if std.optimization.unlikely( std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.colon ) then
 								throw error( std.json.ParseReason.unexpected_token, "Expected :" )
 							endif
 							expects = std.json.__Expects.value
 						endif
 					case std.json.__Expects.value, std.json.__Expects.first_value
-						if closes and expects = std.json.__Expects.first_value then
+						if unit = std.json.__ascii.close_bracket and expects = std.json.__Expects.first_value and not in_object then
 							open = open - 1
 							completed = true
+						elseif unit = std.json.__ascii.quote or unit = std.json.__ascii.minus or ( unit >= std.json.__ascii.digit_0 and unit <= std.json.__ascii.digit_9 ) or unit = std.json.__ascii.lower_t or unit = std.json.__ascii.lower_f or unit = std.json.__ascii.lower_n then
+							completed = true
 						elseif unit = std.json.__ascii.open_bracket or unit = std.json.__ascii.open_brace then
-							if depth + open = max_depth then
+							if std.optimization.unlikely( depth + open = max_depth ) then
 								throw error( std.json.ParseReason.too_deep, "Arrays and objects are too deep" )
 							endif
 							in_object = unit = std.json.__ascii.open_brace
@@ -271,19 +594,32 @@ namespace std.json
 								expects = std.json.__Expects.first_value
 							endif
 							open = open + 1
-						elseif unit = std.json.__ascii.quote or unit = std.json.__ascii.minus or ( unit >= std.json.__ascii.digit_0 and unit <= std.json.__ascii.digit_9 ) or unit = std.json.__ascii.lower_t or unit = std.json.__ascii.lower_f or unit = std.json.__ascii.lower_n then
-							completed = true
 						else
 							throw error( std.json.ParseReason.unexpected_token, "Expected a value" )
 						endif
 					case std.json.__Expects.comma_or_close
 						if unit = std.json.__ascii.comma then
 							if in_object then
-								expects = std.json.__Expects.name
+								' Fast-consume ,"key": in one turn (headroom >= 8 guarantees room)
+								at = index.advance( 1 )
+								if std.optimization.unlikely( at >= size ) then
+									throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+								endif
+								if std.optimization.unlikely( std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.quote ) then
+									throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
+								endif
+								at = index.advance( 1 )
+								if std.optimization.unlikely( at >= size ) then
+									throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+								endif
+								if std.optimization.unlikely( std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.colon ) then
+									throw error( std.json.ParseReason.unexpected_token, "Expected :" )
+								endif
+								expects = std.json.__Expects.value
 							else
 								expects = std.json.__Expects.value
 							endif
-						elseif closes then
+						elseif ( in_object and unit = std.json.__ascii.close_brace ) or ( not in_object and unit = std.json.__ascii.close_bracket ) then
 							open = open - 1
 							completed = true
 						else
@@ -294,7 +630,7 @@ namespace std.json
 				if completed then
 					if open = 0 then
 						' Only a string that the text ends in has nothing after it
-						if at >= input.size( ) and index.is_in_string( ) then
+						if at >= size and index.is_in_string( ) then
 							throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
 						endif
 						return
@@ -302,7 +638,10 @@ namespace std.json
 					in_object = ( ( objects[( open - 1 ) / 64] >> ( ( open - 1 ) % 64 ) ) & 1u64 ) <> 0u64
 					expects = std.json.__Expects.comma_or_close
 				endif
-				unit = current( )
+				if std.optimization.unlikely( at >= size ) then
+					throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+				endif
+				unit = std.__from_chars_fp.load_u8( raw, at )
 			wend
 		endfunction
 

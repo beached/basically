@@ -426,50 +426,53 @@ namespace std.simd
 
 	' Native byte-vector width for the target CPU (64 on AVX-512BW, 32 on AVX2, 16 otherwise)
 	function native_byte_lanes( ) as Int64
-		if std.target.has( "avx512bw" ) then
+		when std.target.has( "avx512bw" ) then
 			return 64
-		elseif std.target.has( "avx2" ) then
+		elsewhen std.target.has( "avx2" ) then
 			return 32
-		endif
-		return 16
+		else
+			return 16
+		endwhen
 	endfunction
 
 	' Bit n of the result is the xor of bits 0 through n.  Uses carry-less
 	' multiply (PCLMULQDQ) on x86-64 when available, otherwise a shift ladder
 	unsafe function prefix_xor( bits as UInt64 ) as UInt64
-		if std.target.arch = "x86_64" and std.target.has( "pclmul" ) then
+		when std.target.arch = "x86_64" and std.target.has( "pclmul" ) then
 			var a = std.simd.Int64x2( bits.as_signed( ), 0 )
 			var all_ones = std.simd.Int64x2( -1, -1 )
 			return __Pclmulqdq( a, all_ones, 0 as Int8 )[0].as_unsigned( )
-		endif
-		var b = bits
-		b = b ^ ( b << 1u )
-		b = b ^ ( b << 2u )
-		b = b ^ ( b << 4u )
-		b = b ^ ( b << 8u )
-		b = b ^ ( b << 16u )
-		b = b ^ ( b << 32u )
-		return b
+		else
+			var b = bits
+			b = b ^ ( b << 1u )
+			b = b ^ ( b << 2u )
+			b = b ^ ( b << 4u )
+			b = b ^ ( b << 8u )
+			b = b ^ ( b << 16u )
+			b = b ^ ( b << 32u )
+			return b
+		endwhen
 	endfunction
 
 	' Packs the bits of values selected by selection into the low bits of the
 	' result in ascending bit order (BMI2 PEXT on x86-64 when available)
 	unsafe function compress_bits( values as UInt64, selection as UInt64 ) as UInt64
-		if std.target.arch = "x86_64" and std.target.has( "bmi2" ) then
+		when std.target.arch = "x86_64" and std.target.has( "bmi2" ) then
 			return __Pext64( values, selection )
-		endif
-		var result = 0u
-		var out_bit = 1u
-		var sel = selection
-		while sel <> 0u
-			var lowest = sel & ( ( !sel ).add_wrapped( 1u ) )
-			if ( values & lowest ) <> 0u then
-				result = result | out_bit
-			endif
-			sel = sel & sel.sub_wrapped( 1u )
-			out_bit = out_bit << 1u
-		wend
-		return result
+		else
+			var result = 0u
+			var out_bit = 1u
+			var sel = selection
+			while sel <> 0u
+				var lowest = sel & ( ( !sel ).add_wrapped( 1u ) )
+				if ( values & lowest ) <> 0u then
+					result = result | out_bit
+				endif
+				sel = sel & sel.sub_wrapped( 1u )
+				out_bit = out_bit << 1u
+			wend
+			return result
+		endwhen
 	endfunction
 
 	function compress_bits( readonly values, selection as UInt64 ) as UInt64 where std.refl.is_valid( std.simd.bits( values ) )
@@ -486,7 +489,7 @@ namespace std.simd
 	unsafe function flatten_bits( bits as UInt64, base as UInt32, output as MutableView( of UInt32[] ), start as Int64 = 0 ) as Int64
 		pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits needs room for 64 entries from start {}", start )
 		var count = bits.count_ones( )
-		if std.target.arch = "x86_64" and std.target.has( "avx512vbmi2" ) then
+		when std.target.arch = "x86_64" and std.target.has( "avx512vbmi2" ) then
 			var lanes = std.simd.UInt8x64( 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 )
 			var packed = __CompressB512( lanes, std.simd.UInt8x64( 0 ), std.simd.from_bits( std.simd.Booleanx64, bits ) )
 			var off = std.simd.UInt32x16( base )
@@ -501,8 +504,7 @@ namespace std.simd
 				std.simd.store( q3.add_wrapped( off ), output, start + 48 )
 			endif
 			return count
-		endif
-		if std.target.arch = "aarch64" then
+		elsewhen std.target.arch = "aarch64" then
 			var rev = bits.reverse_bits( )
 			var entry = 0
 			while entry < count
@@ -516,24 +518,26 @@ namespace std.simd
 				entry = entry + 4
 			wend
 			return count
-		endif
-		var b = bits
-		var entry = 0
-		var group = 8
-		if std.target.has( "avx2" ) then
-			group = 4
-		endif
-		while entry < count
-			var k = 0
-			while k < group
-				var lane = b.count_trailing_zeros( )
-				output[start + entry + k] = base.add_wrapped( lane as UInt32 )
-				b = b & b.sub_wrapped( 1u )
-				k = k + 1
+		else
+			var b = bits
+			var entry = 0
+			when std.target.has( "avx2" ) then
+				const group = 4
+			else
+				const group = 8
+			endwhen
+			while entry < count
+				var k = 0
+				while k < group
+					var lane = b.count_trailing_zeros( )
+					output[start + entry + k] = base.add_wrapped( lane as UInt32 )
+					b = b & b.sub_wrapped( 1u )
+					k = k + 1
+				wend
+				entry = entry + group
 			wend
-			entry = entry + group
-		wend
-		return count
+			return count
+		endwhen
 	endfunction
 
 	function flatten_bits( bits as UInt64, base as UInt32, output as UInt32[] mutable, start as Int64 = 0 ) as Int64
@@ -544,7 +548,7 @@ namespace std.simd
 	' entries unconditionally on AArch64 before looping in groups of 4
 	unsafe function flatten_bits_dense( bits as UInt64, base as UInt32, output as MutableView( of UInt32[] ), start as Int64 = 0 ) as Int64
 		pre( start >= 0 and output.size( ) - start >= 64, "flatten_bits_dense needs room for 64 entries from start {}", start )
-		if std.target.arch = "aarch64" then
+		when std.target.arch = "aarch64" then
 			var count = bits.count_ones( )
 			var rev = bits.reverse_bits( )
 			var entry = 0
@@ -565,8 +569,9 @@ namespace std.simd
 				entry = entry + 4
 			wend
 			return count
-		endif
-		return std.simd.flatten_bits( bits, base, output, start )
+		else
+			return std.simd.flatten_bits( bits, base, output, start )
+		endwhen
 	endfunction
 
 	function flatten_bits_dense( bits as UInt64, base as UInt32, output as UInt32[] mutable, start as Int64 = 0 ) as Int64
