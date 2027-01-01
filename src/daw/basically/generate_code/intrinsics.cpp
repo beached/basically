@@ -1347,6 +1347,122 @@ namespace daw::basically::ast {
 			}
 		}
 
+		/// The number of the entry whose function is f's first parameter
+		[[nodiscard]] std::size_t
+		isolated_number( compile::generate_code_state &state,
+		                 ASTNodeStatementFunction const &f ) {
+			auto const *adapter = static_cast<ASTNodeStatementFunctionUser const *>(
+			  f.params[0]->callback_adapter );
+			auto const &entries = state.prog->isolated;
+			for( std::size_t n = 0; n < entries.size( ); ++n ) {
+				if( entries[n].adapter == adapter ) {
+					return n;
+				}
+			}
+			daw_fail_if( true, "Unknown isolated entry" );
+			return 0;
+		}
+
+		/// Runs the entry with the number given, replying with the error it
+		/// throws
+		void generate_isolated_run( compile::generate_code_state &state,
+		                            ASTNodeStatementFunction const &f ) {
+			auto &b = state.builder;
+			auto *function = b.GetInsertBlock( )->getParent( );
+			auto new_block = [&]( char const *name ) {
+				return llvm::BasicBlock::Create( state.ctx, name, function );
+			};
+			auto *number =
+			  b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[0].get( ) ) );
+			auto *done = new_block( "done" );
+			auto const &entries = state.prog->isolated;
+			auto *sw = b.CreateSwitch( number, done );
+			for( std::size_t n = 0; n < entries.size( ); ++n ) {
+				auto const &adapter = *entries[n].adapter;
+				auto const callable = adapter.params[0]->checked_type;
+				auto const result = adapter.checked_result_type;
+				auto *entry = new_block( "entry" );
+				sw->addCase( b.getInt64( n ), entry );
+				b.SetInsertPoint( entry );
+				// The function has no captures, so there is nothing in it
+				auto *object =
+				  state.create_local( state.llvm_type( callable ), "callable" );
+				auto args = std::vector<llvm::Value *>( );
+				if( state.passes_result( adapter ) ) {
+					args.push_back(
+					  state.create_local( state.llvm_type( result ), "served" ) );
+				}
+				if( state.passes_param( *adapter.params[0] ) ) {
+					args.push_back(
+					  state.passes_param_by_value( adapter, *adapter.params[0] )
+					    ? state.load_register_object( callable, object )
+							: object );
+				}
+				llvm::Value *error = nullptr;
+				if( state.can_throw( adapter ) ) {
+					error = state.create_local(
+					  state.error_type( state.error_payload( adapter ) ), "error" );
+					b.CreateStore( b.getInt64( 0 ), state.error_tag( error ) );
+					args.push_back( error );
+				}
+				llvm::Value *given =
+				  b.CreateCall( state.get_function( adapter ), args );
+				if( not error ) {
+					b.CreateBr( done );
+					continue;
+				}
+				auto const split = state.split_outcome( given );
+				auto *failed = new_block( "failed" );
+				b.CreateCondBr( split.failed, failed, done );
+				b.SetInsertPoint( failed );
+				auto *unknown = new_block( "unknown" );
+				auto *errors = b.CreateSwitch(
+				  b.CreateLoad( b.getInt64Ty( ), state.error_tag( error ) ), unknown );
+				for( auto const &e : entries[n].errors ) {
+					auto *block = new_block( "send" );
+					errors->addCase( b.getInt64( state.tag_of( e.type ) ), block );
+					b.SetInsertPoint( block );
+					auto sent = std::vector<llvm::Value *>( );
+					// An object with nothing in it is not passed
+					if( state.passes_param( *e.send->params[0] ) ) {
+						auto *value = state.error_value( error, e.type );
+						if( not check::is_object( e.type ) ) {
+							value = b.CreateLoad( state.llvm_type( e.type ), value );
+						} else if( state.passes_param_by_value( *e.send,
+						                                        *e.send->params[0] ) ) {
+							value = state.load_register_object( e.type, value );
+						}
+						sent.push_back( value );
+					}
+					b.CreateCall( state.get_function( *e.send ), sent );
+					state.destroy_error( error );
+					b.CreateBr( done );
+				}
+				b.SetInsertPoint( unknown );
+				b.CreateBr( done );
+			}
+			b.SetInsertPoint( done );
+			b.CreateRetVoid( );
+		}
+
+		/// Throws the error of a reply, as the type that it was thrown as
+		void generate_isolated_throw( compile::generate_code_state &state,
+		                              ASTNodeStatementFunctionUser const &f ) {
+			auto &b = state.builder;
+			auto const &entry = state.prog->isolated[isolated_number( state, f )];
+			auto *id =
+			  b.CreateLoad( b.getInt64Ty( ), state.storage.at( f.params[1].get( ) ) );
+			auto *reply = state.storage.at( f.params[2].get( ) );
+			for( auto const &e : entry.errors ) {
+				auto const array = e.rethrow->params[0]->checked_type;
+				auto *none = state.create_local( state.llvm_type( array ), "example" );
+				state.construct_default( array, none );
+				(void)state.call_with(
+				  *e.rethrow, { none, id, reply }, nullptr, nullptr );
+			}
+			state.give_result( nullptr );
+		}
+
 		/// Whether a channel keeps a T in its slots.  A larger one, one that needs
 		/// more alignment, or one whose move can copy what it captures, is on the
 		/// heap, and the slot holds where it is.  As for errors
@@ -1740,6 +1856,23 @@ namespace daw::basically::ast {
 		}
 		if( name == "task_layout" or name == "task_move_in" ) {
 			generate_task_new( state, f, name == "task_layout" );
+			return;
+		}
+		if( name == "isolated_target" ) {
+			b.CreateRetVoid( );
+			return;
+		}
+		if( name == "isolated_entry" ) {
+			b.CreateRet( b.getInt64( isolated_number( state, f ) ) );
+			return;
+		}
+		if( name == "isolated_run" ) {
+			generate_isolated_run( state, f );
+			return;
+		}
+		if( name == "isolated_throw" ) {
+			generate_isolated_throw(
+			  state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
 			return;
 		}
 		if( name == "task_take" ) {

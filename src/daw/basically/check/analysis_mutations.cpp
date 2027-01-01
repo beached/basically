@@ -803,6 +803,8 @@ namespace daw::basically::check::detail {
 		                    "write_units",
 		                    "syscall",
 		                    "call_task_entry",
+		                    "isolated_run",
+		                    "isolated_throw",
 		                    "task_move_in",
 		                    "task_take",
 		                    "channel_offer",

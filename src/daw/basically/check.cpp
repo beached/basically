@@ -237,6 +237,24 @@ namespace daw::basically::check::detail {
 		}
 		check_all_invariants( );
 		analyse_throws( );
+		// The functions for the errors of isolated entries are made once what
+		// they throw is known, and then checked as the rest were
+		while( add_isolated_errors( ) ) {
+			finish_class_instances( );
+			fill_function_values( );
+			for( auto &[t, ci] : prog.classes ) {
+				(void)compute_needs_destroy( ci );
+			}
+			evaluate_pending( std::exchange( pending_constants, { } ) );
+			for( auto &[t, ci] : prog.classes ) {
+				(void)compute_copyable( ci );
+			}
+			check_all_invariants( );
+			analyse_throws( );
+		}
+		fail_if( not prog.isolated.empty( ) and not prog.main,
+		         "std.process.isolate starts this program again, so it needs a "
+		         "Main" );
 		analyse_changes( );
 		check_function_targets( );
 		restrict_lambda_copies( );

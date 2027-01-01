@@ -419,7 +419,8 @@ var copy = std.binary.decode( Document, bytes )
 
 * The bytes are in the machine's own order and do not name any types, so only the same build can read them. They are not a format for files that must last or for other programs
 * Numbers, `Boolean`, `Char8`, `Byte`, `CodePoint`, `String`, `enum`s, variants, one dimensional arrays, `Optional`, `std.Box`, `std.Tuple`, `std.HashMap` and `std.HashSet` are handled
-* So is a class that declares no constructor and no destructor, has only public members, and holds nothing that belongs to this program, such as a `Handle`, view, open file or `std.Function`. Anything else is a compile error that names the member
+* So is a class that has no destructor, has only public members, and holds nothing that belongs to this program, such as a `Handle`, view, open file or `std.Function`, when it either declares no constructor, or has an `invariant` and a constructor that takes no arguments. Anything else is a compile error that names the member
+* An `invariant` is about `private` members, so such a class also needs `allow_private`, below. `decode` makes the object with the constructor that takes no arguments, puts the members in it and checks the invariant, so a rule that the other constructors check has to be in the invariant
 * `import std.binary_bigint`, `std.binary_bitset` or `std.binary_time` for `std.BigInt`, the bitsets, or durations and time points
 
 `customize std.Binary( of T )` changes how a class is handled:
@@ -443,6 +444,8 @@ customize std.Binary( of Id )
 	endfunction
 endcustomize
 ```
+
+A file descriptor kept as a plain number cannot be told from any other number, so do not encode one: it means nothing to the program that reads it.
 
 `decode` does not trust the bytes. It throws `std.binary.DecodeError` for bytes that are too few or too many, a value that its type does not have, or a class whose `invariant` does not hold. A constructor that it calls checks its own rules as it always does, so a failure there stops the program.
 

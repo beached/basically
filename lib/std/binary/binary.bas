@@ -290,30 +290,64 @@ namespace std.binary
 		endwhen
 	endfunction
 
-	function __problem_class( T as Type const, private_allowed as Boolean, writing as Boolean, seen as String[] mutable ) as String
-		var constructors = 0
+	' Why a class with constructors cannot be handled, or "".  One that takes no
+	' arguments makes the object that the members are put in, and the invariant
+	' says what they have to be.  Only a class with a Handle, which is refused
+	' for that, can have a copy constructor
+	function __constructor_problem( T as Type const ) as String
+		var count = 0
+		var makes = false
 		foreach c in std.refl.all_constructors( T )
 			_ = c.name
-			constructors += 1
-		next
-		if constructors > 0 then
-			return std.refl.typename( T ) + " declares a constructor, so its customize std.Binary block has to list the members to give one, or have a write and read"
-		endif
-		if not private_allowed and std.refl.all_member_count( T ) > std.refl.member_count( T ) then
-			return std.refl.typename( T ) + " has private members, which const allow_private = true in its customize std.Binary block allows"
-		endif
-		foreach m in std.refl.all_members( T )
-			alias V = std.refl.typeof( m )
-			var why = std.binary.__problem( V, writing, seen )
-			if why <> "" then
-				return "its member " + m.name + ": " + why
+			count += 1
+			var needed = 0
+			foreach p in std.refl.parameters( c )
+				when not std.refl.has_default( p ) then
+					needed += 1
+				endwhen
+			next
+			if needed = 0 and not std.refl.is_private( c ) then
+				makes = true
 			endif
 		next
-		' A class with a destructor cannot be made while compiling
-		when not std.refl.can_evaluate( T( ) ) then
-			return std.refl.typename( T ) + " has a destructor, or cannot be made while compiling"
+		if count = 0 then
+			return ""
+		endif
+		var what = std.refl.typename( T ) + " declares a constructor"
+		var instead = ", so its customize std.Binary block has to list the members to give one, or have a write and read"
+		when not std.refl.has_invariant( T ) then
+			return what + " and has no invariant" + instead
+		else
+			if not makes then
+				return what + " but none that takes no arguments" + instead
+			endif
+			return ""
 		endwhen
-		return ""
+	endfunction
+
+	function __problem_class( T as Type const, private_allowed as Boolean, writing as Boolean, seen as String[] mutable ) as String
+		' Nothing below is compiled for one, which may have no constructor that
+		' takes no arguments
+		when std.binary.__constructor_problem( T ) <> "" then
+			return std.binary.__constructor_problem( T )
+		else
+			if not private_allowed and std.refl.all_member_count( T ) > std.refl.member_count( T ) then
+				return std.refl.typename( T ) + " has private members, which const allow_private = true in its customize std.Binary block allows"
+			endif
+			foreach m in std.refl.all_members( T )
+				alias V = std.refl.typeof( m )
+				var why = std.binary.__problem( V, writing, seen )
+				if why <> "" then
+					return "its member " + m.name + ": " + why
+				endif
+			next
+			' A class with a destructor cannot be made while compiling
+			when not std.refl.can_evaluate( T( ) ) then
+				return std.refl.typename( T ) + " has a destructor, or cannot be made while compiling"
+			else
+				return ""
+			endwhen
+		endwhen
 	endfunction
 
 	' A number for what a T is made of, which is the same in every program that
@@ -639,4 +673,15 @@ endcustomize
 
 ' Only its constructor keeps its number to standard output or standard error
 customize std.Binary( of std.io.StandardStream )
+endcustomize
+
+' So that an isolated task can throw it to the program that started it
+customize std.Binary( of std.binary.DecodeError )
+	function write( out as std.binary.Writer mutable, readonly value as std.binary.DecodeError )
+		out.write( value.text )
+	endfunction
+
+	function read( from as std.binary.Reader mutable ) as std.binary.DecodeError
+		return std.binary.DecodeError( from.read( String ) )
+	endfunction
 endcustomize

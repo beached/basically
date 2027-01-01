@@ -1484,6 +1484,15 @@ namespace daw::basically::check::detail {
 			                      ci->decl->layout == ast::ClassLayout::Union;
 			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
 			  is_union and not is_array( t ) and not is_fixed_array( t ) );
+		} else if( q == "has_invariant" ) {
+			auto const t = resolve_type(
+			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );
+			auto const *ci = class_of( t );
+			bool const has = ci != nullptr and ci->decl != nullptr and
+			                 ci->decl->invariant_fn and
+			                 not ci->decl->invariant_fn->contracts.empty( );
+			r.value = daw::make_unique<ASTNodeExpressionValueBoolean>(
+			  has and not is_array( t ) and not is_fixed_array( t ) );
 		} else if( q == "is_variant" ) {
 			auto const t = resolve_type(
 			  dynamic_cast<ASTNodeExpressionTypeName &>( *r.params[0] ) );

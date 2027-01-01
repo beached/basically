@@ -2541,6 +2541,15 @@ namespace daw::basically::check::detail {
 		/// calls until nothing changes.  Then makes sure that what runs while an
 		/// error leaves, or that the compiler calls on its own, cannot throw
 		void analyse_throws( );
+
+		/// The function of a library that has this name
+		[[nodiscard]] ASTNodeStatementFunctionUser &
+		library_function( std::string const &name ) const;
+		/// Makes the error functions of isolated entries, for the types their
+		/// throw analysis found.  Whether any were made
+		[[nodiscard]] bool add_isolated_errors( );
+		/// Fails when std.process.isolate cannot call a function of type t
+		void check_isolated_target( TypePtr t );
 		/// Finds the moves of one function.  Gives whether it made a parameter
 		/// owned, which can make more moves in the functions that call it
 		bool analyse_function_moves( ASTNodeStatementFunctionUser &f );

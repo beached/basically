@@ -1224,6 +1224,36 @@ namespace daw::basically::check::detail {
 			}
 			return;
 		}
+		if( name.starts_with( "isolated_" ) ) {
+			fail_if( not ast::is_system( f.file ),
+			         describe + " is for the std libraries" );
+			if( name == "isolated_run" ) {
+				fail_if( f.params.size( ) != 1 or f.params[0]->checked_type != int64 or
+				           f.checked_result_type,
+				         describe + " takes an Int64" );
+				return;
+			}
+			fail_if( f.params.empty( ) or not class_of( f.params[0]->checked_type ),
+			         describe + " needs a function" );
+			if( name == "isolated_target" ) {
+				check_isolated_target( f.params[0]->checked_type );
+				return;
+			}
+			auto const *adapter = task_adapter( f.params[0]->checked_type );
+			f.params[0]->callback_adapter = adapter;
+			if( std::none_of(
+			      prog.isolated.begin( ), prog.isolated.end( ), [&]( auto const &e ) {
+				      return e.adapter == adapter;
+			      } ) ) {
+				prog.isolated.push_back( { adapter, { } } );
+			}
+			if( not prog.isolated_start ) {
+				auto &start = library_function( "std.process.__StartIsolated" );
+				ensure_checked( start );
+				prog.isolated_start = &start;
+			}
+			return;
+		}
 		if( name == "task_take" ) {
 			auto const *task =
 			  f.params.size( ) == 2 ? class_of( f.params[0]->checked_type ) : nullptr;
@@ -1649,6 +1679,91 @@ namespace daw::basically::check::detail {
 		ensure_checked( *result );
 		return result;
 	}
+	ASTNodeStatementFunctionUser &
+	checker::library_function( std::string const &name ) const {
+		for( auto const &c : callables ) {
+			if( c.name == name and not c.is_operator and
+			    ast::is_system( c.function->file ) ) {
+				return *c.function;
+			}
+		}
+		fail( "There is no library function " + name );
+	}
+
+	/// std.process.isolate runs the function in a program started again, which
+	/// has none of the caller's variables and cannot change them
+	void checker::check_isolated_target( TypePtr t ) {
+		auto &ci = prog.classes.at( t );
+		fail_if( not ci.captures.empty( ),
+		         std::format( "std.process.isolate needs a function, or a lambda "
+		                      "with no captures, and the {} has one",
+		                      type_name( t ) ) );
+		auto refuse = [&]( ASTNodeStatementFunctionUser &called ) {
+			if( not called.is_generic( ) ) {
+				ensure_checked( called );
+				fail_if( not called.checked_result_type,
+				         std::format( "std.process.isolate needs a function with a "
+				                      "result, and the {} has none",
+				                      type_name( t ) ) );
+			}
+			for( auto const &p : called.params ) {
+				fail_if( p->is_mutable,
+				         std::format( "std.process.isolate cannot call a function "
+				                      "with a mutable parameter, and {} of the {} "
+				                      "is one",
+				                      p->name,
+				                      type_name( t ) ) );
+			}
+		};
+		for( auto const *called : class_functions( ci ) ) {
+			refuse( const_cast<ASTNodeStatementFunctionUser &>( *called ) );
+		}
+		// A function's name used as a value calls whichever has the name
+		for( auto const &[name, type] : function_objects ) {
+			if( type != t ) {
+				continue;
+			}
+			for( auto const &c : callables ) {
+				if( not c.is_operator and c.name == name ) {
+					refuse( *c.function );
+				}
+			}
+		}
+	}
+
+	bool checker::add_isolated_errors( ) {
+		bool made = false;
+		// Making a function can check code with another isolate
+		for( std::size_t n = 0; n < prog.isolated.size( ); ++n ) {
+			auto const *adapter = prog.isolated[n].adapter;
+			auto const it = prog.throws.find( adapter );
+			if( it == prog.throws.end( ) ) {
+				continue;
+			}
+			auto const thrown =
+			  std::vector<TypePtr>( it->second.begin( ), it->second.end( ) );
+			for( auto const t : thrown ) {
+				auto const &known = prog.isolated[n].errors;
+				if( std::any_of( known.begin( ), known.end( ), [&]( auto const &e ) {
+					    return e.type == t;
+				    } ) ) {
+					continue;
+				}
+				auto &send = library_function( "std.process.__SendError" );
+				auto &rethrow = library_function( "std.process.__Rethrow" );
+				auto const here = impl::location_scope( adapter->line, adapter->file );
+				auto const *sends = instantiate( send, { t } );
+				auto const *rethrows = instantiate( rethrow,
+				                                    { prog.types.array_of( t ),
+				                                      prog.types.find( "UInt64", 0 ),
+				                                      prog.types.find( "Byte", 1 ) } );
+				prog.isolated[n].errors.push_back( { t, sends, rethrows } );
+				made = true;
+			}
+		}
+		return made;
+	}
+
 	void checker::check_foreign( ASTNodeStatementFunctionUser &f ) {
 		for( auto const &p : f.params ) {
 			if( p->callback ) {

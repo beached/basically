@@ -874,6 +874,33 @@ namespace std.process
 
 	' What to run.  It is a value, and holds nothing of the system's
 	class Command
+		' For isolate: what the program is told it is called, and descriptors of
+		' this program that it gets, each at a number
+		private var shown = ""
+		private var shared_numbers as Int64[]
+		private var shared_descriptors as Int32[]
+
+		function __Show( readonly name as String )
+			shown = name
+		endfunction
+
+		function __Shown( ) as String
+			return shown
+		endfunction
+
+		function __Share( number as Int64, descriptor as Int32 )
+			shared_numbers.append( number )
+			shared_descriptors.append( descriptor )
+		endfunction
+
+		function __SharedNumbers( ) as Int64[]
+			return shared_numbers
+		endfunction
+
+		function __SharedDescriptors( ) as Int32[]
+			return shared_descriptors
+		endfunction
+
 		var program = ""
 		var arguments as String[]
 		' The directory it starts in.  Empty is this program's
@@ -1613,6 +1640,28 @@ namespace std.process
 	endclass
 
 	' The pipes of a spawn.  The ends still held are closed at the end
+	' A copy of a descriptor, at least lowest, which programs do not inherit
+	unsafe function __Duplicate( fd as Int32, lowest as Int32 ) as Int32
+		when std.target.os = "windows" then
+			return fd
+		else
+			var made = -1 as Int32
+			' F_DUPFD_CLOEXEC
+			when std.target.os = "macos" and std.target.arch = "aarch64" then
+				made = std.platform.posix.fcntl_apple_arm( fd, 67 as Int32, 0, 0, 0, 0, 0, 0, lowest as Int64 )
+			elsewhen std.target.os = "macos" then
+				made = std.platform.posix.fcntl( fd, 67 as Int32, lowest )
+			else
+				made = std.platform.posix.fcntl( fd, 1030 as Int32, lowest )
+			endwhen
+			if made < 0 as Int32 then
+				var code = __Errno( )
+				throw std.process.ProcessError( "Cannot pass descriptor " + ( fd as Int64 ) as String + ": " + std.platform.posix.error_text( code ), code )
+			endif
+			return made
+		endwhen
+	endfunction
+
 	class __SpawnPipes
 		' Each plus one, or 0
 		private var ours as Int32[const 3]
@@ -1620,6 +1669,7 @@ namespace std.process
 		' The same of the other pipes
 		private var passed_ours as Int32[]
 		private var passed_child as Int32[]
+		private var extra as Int32[]
 
 		function __SpawnPipes( )
 		endfunction
@@ -1642,7 +1692,15 @@ namespace std.process
 				foreach held in passed_child
 					_ = std.platform.posix.close( held - ( 1 as Int32 ) )
 				next
+				foreach held in extra
+					_ = std.platform.posix.close( held - ( 1 as Int32 ) )
+				next
 			endwhen
+		endfunction
+
+		' Closes fd with the child's ends
+		function hold( fd as Int32 )
+			extra.append( fd + ( 1 as Int32 ) )
 		endfunction
 
 		unsafe function make( input as std.process.Stdio, output as std.process.Stdio, errors as std.process.Stdio )
@@ -1724,7 +1782,11 @@ namespace std.process
 
 			var argument_units as Char8[]
 			var argument_starts as Int64[]
-			std.process.__AddText( argument_units, argument_starts, command.program )
+			var shown = command.__Shown( )
+			if shown.size( ) = 0 then
+				shown = command.program
+			endif
+			std.process.__AddText( argument_units, argument_starts, shown )
 			foreach argument in command.arguments
 				std.process.__CheckText( argument, "An argument" )
 				std.process.__AddText( argument_units, argument_starts, argument )
@@ -1794,6 +1856,25 @@ namespace std.process
 					highest = numbers[n]
 				endif
 			next
+			var shared = command.__SharedNumbers( )
+			var descriptors = command.__SharedDescriptors( )
+			foreach number in shared
+				if numbers.contains( number ) then
+					throw std.process.ProcessError( "Two things are passed as " + number as String )
+				endif
+				if number > highest then
+					highest = number
+				endif
+			next
+			for n = 0 to shared.size( )
+				' A copy above all of the numbers, as with the pipes
+				var held = std.process.__Duplicate( descriptors[n], highest as Int32 + ( 1 as Int32 ) )
+				pipes.hold( held )
+				var result = std.platform.posix.posix_spawn_file_actions_adddup2( actions, held, shared[n] as Int32 )
+				if result <> 0 as Int32 then
+					throw std.process.ProcessError( "Cannot pass a descriptor: " + std.platform.posix.error_text( result ), result )
+				endif
+			next
 			for n = 0 to numbers.size( )
 				pipes.pass( to_child[n], highest as Int32 + ( 1 as Int32 ) )
 				var result = std.platform.posix.posix_spawn_file_actions_adddup2( actions, pipes.passed_theirs( n ), numbers[n] as Int32 )
@@ -1826,7 +1907,7 @@ namespace std.process
 			else
 				' What is between the passed pipes, and then all above them
 				for fd = 3 to highest + 1
-					if not numbers.contains( fd ) then
+					if not numbers.contains( fd ) and not shared.contains( fd ) then
 						_ = std.platform.posix.posix_spawn_file_actions_addclose( actions, fd as Int32 )
 					endif
 				next
@@ -2504,4 +2585,403 @@ namespace std.process
 	unsafe function run( readonly pipeline as std.process.Pipeline, readonly input as Byte[], readonly token as std.task.Token ) as std.process.PipelineResult
 		return std.process.__RunPipeline( pipeline, input, true, token.__State( ) )
 	endfunction
+endnamespace
+
+' Isolated tasks: a function that runs in this program started again, so that
+' what it does cannot harm this one.  The arguments are sent to it on
+' descriptor 3, and its result or error comes back on descriptor 4
+
+' So that an error of this library can come back from an isolated task
+customize std.Binary( of std.process.ProcessError )
+	function write( out as std.binary.Writer mutable, readonly value as std.process.ProcessError )
+		var text = value.message( )
+		var code = value.code
+		out.write( text )
+		out.write( code )
+	endfunction
+
+	function read( from as std.binary.Reader mutable ) as std.process.ProcessError
+		var text = from.read( String )
+		return std.process.ProcessError( text, from.read( Int32 ) )
+	endfunction
+endcustomize
+
+namespace std.process
+
+	' The error of an isolated task that did not answer: it crashed, or was ended
+	class IsolatedError
+		var text = ""
+
+		function IsolatedError( )
+		endfunction
+
+		function IsolatedError( readonly text as String )
+			self.text = text
+		endfunction
+
+		operator as String
+			return text
+		endoperator
+	endclass
+
+	' What an isolated task gets besides its arguments
+	class Isolation
+		private var numbers as Int64[]
+		private var descriptors as Int32[]
+
+		function Isolation( )
+		endfunction
+
+		' The task gets a descriptor of this program at number, which is from 5
+		' to 1023.  Both then use the same file or socket, including its position
+		function pass_descriptor( descriptor as Int32, number as Int64 )
+			if number < 5 or number > 1023 then
+				throw std.process.ProcessError( "The number of a passed descriptor is from 5 to 1023, not " + number as String )
+			endif
+			if numbers.contains( number ) then
+				throw std.process.ProcessError( "Two descriptors are passed as " + number as String )
+			endif
+			if descriptor < 0 as Int32 then
+				throw std.process.ProcessError( "There is no descriptor to pass" )
+			endif
+			numbers.append( number )
+			descriptors.append( descriptor )
+		endfunction
+
+		function __Numbers( ) as Int64[]
+			return numbers
+		endfunction
+
+		function __Descriptors( ) as Int32[]
+			return descriptors
+		endfunction
+	endclass
+
+	' The copies of the passed descriptors that a task has until it starts
+	class __HeldDescriptors
+		private var numbers as Int64[]
+		' Each plus one
+		private var held as Int32[]
+
+		function __HeldDescriptors( )
+		endfunction
+
+		unsafe function ~__HeldDescriptors( )
+			when std.target.os <> "windows" then
+				foreach fd in held
+					_ = std.platform.posix.close( fd - ( 1 as Int32 ) )
+				next
+			endwhen
+		endfunction
+
+		unsafe function hold( number as Int64, fd as Int32 )
+			var copy = std.process.__Duplicate( fd, 5 as Int32 )
+			numbers.append( number )
+			held.append( copy + ( 1 as Int32 ) )
+		endfunction
+
+		function share( command as std.process.Command mutable )
+			for n = 0 to held.size( )
+				command.__Share( numbers[n], held[n] - ( 1 as Int32 ) )
+			next
+		endfunction
+	endclass
+
+	' A list of types, as the parameters of the function that gets the arguments
+	class __NoTypes
+	endclass
+
+	class __Cons( of H, T )
+		alias Head = H
+		alias Tail = T
+	endclass
+
+	' What an entry gives, which no other task does
+	class __Served
+	endclass
+
+	function __TypeList( readonly ...args )
+		when args.size( ) = 0 then
+			var none as std.process.__NoTypes
+			return none
+		else
+			return std.process.__ConsList( ...args )
+		endwhen
+	endfunction
+
+	function __ConsList( readonly first, readonly ...rest )
+		alias R = std.refl.typeof( std.process.__TypeList( ...rest ) )
+		var cell as std.process.__Cons( of std.refl.typeof( first ), R )
+		return cell
+	endfunction
+
+	declare function __IsolatedTarget intrinsic "isolated_target" ( work )
+
+	declare function __IsolatedEntry intrinsic "isolated_entry" ( serve ) as Int64
+
+	declare function __IsolatedRun intrinsic "isolated_run" ( number as Int64 )
+
+	declare function __IsolatedThrow intrinsic "isolated_throw" ( serve, id as UInt64, reply as Byte[] )
+
+	' Before Main: a program started by isolate runs its entry and ends here
+	unsafe function __StartIsolated( count as Int32, arguments as Handle )
+		when std.target.os <> "windows" then
+			if count <> 2 as Int32 then
+				return
+			endif
+			var held as Handle[]
+			std.copy_from_handle( arguments, 2, held )
+			if __TextAt( held[0] ) <> "basically-isolated" then
+				return
+			endif
+			' Anyone can start a program this way, which would give one with more
+			' rights than they have a function to call
+			if std.platform.posix.getuid( ) <> std.platform.posix.geteuid( ) or std.platform.posix.getgid( ) <> std.platform.posix.getegid( ) then
+				std.platform.posix.exit_process( 126 as Int32 )
+			endif
+			var number = 0
+			foreach unit in __TextAt( held[1] ).code_units( )
+				number = number * 10 + ( unit as Int64 - 48 )
+			next
+			try
+				std.process.__Claim( 3, false )
+				std.process.__Claim( 4, true )
+			catch( _ )
+				std.platform.posix.exit_process( 126 as Int32 )
+			endtry
+			' A program that ends does not wait for tasks that std.task.timeout gave
+			' up on, which would leave this one running with nothing to end it
+			when std.target.os = "linux" then
+				' PR_SET_PDEATHSIG and SIGKILL
+				_ = std.platform.posix.process_option( 1 as Int32, 9 )
+			endwhen
+			std.process.__IsolatedRun( number )
+			std.platform.posix.exit_program( 0 as Int32 )
+		endwhen
+	endfunction
+
+	unsafe function __Reply( readonly bytes as Byte[] )
+		var replies = std.process.__Writer( 4 as Int32 )
+		replies.write_bytes( bytes )
+	endfunction
+
+	unsafe function __Serve( Work as Type const, List as Type const ) as std.process.__Served
+		var requests = std.process.__Reader( 3 as Int32 )
+		var limits as std.binary.Limits
+		var from = std.binary.Reader( requests.read_bytes( ), limits )
+		std.process.__Invoke( Work, List, from )
+		var served as std.process.__Served
+		return served
+	endfunction
+
+	' Decodes the arguments that List has left, and then calls
+	unsafe function __Invoke( Work as Type const, List as Type const, from as std.binary.Reader mutable, readonly ...values )
+		when List is std.process.__NoTypes then
+			from.__finish( )
+			var work as Work
+			var out = std.binary.Writer( )
+			out.write( 0 as UInt8 )
+			out.write( work( ...values ) )
+			std.process.__Reply( out.__finish( ) )
+		else
+			alias T = List.Head
+			alias Rest = List.Tail
+			var value = from.read( T )
+			std.process.__Invoke( Work, Rest, from, ...values, value )
+		endwhen
+	endfunction
+
+	function __EntryFunction( Work as Type const, List as Type const )
+		return function( ) as std.process.__Served std.process.__Serve( Work, List )
+	endfunction
+
+	' What an entry does with an error of its function.  The compiler makes one
+	' for each type that it can throw
+	unsafe function __SendError( readonly error )
+		alias T = std.refl.typeof( error )
+		when std.binary.__can( T, true ) then
+			try
+				var out = std.binary.Writer( )
+				out.write( 1 as UInt8 )
+				out.write( std.binary.__TypeId( T ) )
+				out.write( error )
+				std.process.__Reply( out.__finish( ) )
+			catch( _ )
+				' The task that waits sees that there was no answer
+			endtry
+		else
+			const refused = std.binary.__require( T, true )
+		endwhen
+	endfunction
+
+	' Throws the error in the reply, if it is of the type of example's elements
+	function __Rethrow( readonly example, id as UInt64, readonly reply as Byte[] )
+		alias T = std.refl.typeof( example[0] )
+		when std.binary.__can( T, false ) then
+			if id = std.binary.__TypeId( T ) then
+				var limits as std.binary.Limits
+				var from = std.binary.Reader( reply, limits )
+				_ = from.read( UInt8 )
+				_ = from.read( UInt64 )
+				var error = from.read( T )
+				from.__finish( )
+				throw error
+			endif
+		else
+			const refused = std.binary.__require( T, false )
+		endwhen
+	endfunction
+
+	' The path of this program
+	unsafe function __ThisProgram( ) as String
+		when std.target.os = "macos" then
+			var units as Char8[]
+			units.resize( 4096 )
+			var size = 4096 as UInt32
+			if std.platform.posix.executable_path( units, size ) <> 0 as Int32 then
+				throw std.process.IsolatedError( "Cannot find this program" )
+			endif
+			return __TextAt( std.sys.handle_of( units ) )
+		else
+			' Read by posix_spawn in the child, while it is still this program
+			return "/proc/self/exe"
+		endwhen
+	endfunction
+
+	unsafe function __RunIsolated( R as Type const, Serve as Type const, number as Int64, readonly request as Byte[], readonly held as std.process.__HeldDescriptors ) as R
+		var command = std.process.Command( std.process.__ThisProgram( ) )
+		command.__Show( "basically-isolated" )
+		command.arguments = { number as String }
+		command.input = std.process.Stdio.discard
+		' One that this program does not have is not left for the task to use
+		if std.platform.posix.fcntl( 1 as Int32, 1 as Int32, 0 as Int32 ) < 0 as Int32 then
+			command.output = std.process.Stdio.discard
+		endif
+		if std.platform.posix.fcntl( 2 as Int32, 1 as Int32, 0 as Int32 ) < 0 as Int32 then
+			command.errors = std.process.Stdio.discard
+		endif
+		command.pipe_to_child( 3 )
+		command.pipe_from_child( 4 )
+		held.share( command )
+		var child = std.process.start( command )
+		var requests = child.take_writer( 3 )
+		var replies = child.take_reader( 4 )
+		try
+			requests.write_bytes( request )
+		catch( _ as std.process.ProcessError )
+			' It ended before reading them, which its status says
+		endtry
+		requests.close( )
+		var reply = replies.read_bytes( )
+		var status = child.wait( )
+		if reply.size( ) = 0 or not status.success( ) then
+			var how = "it did not answer"
+			if status.code( ).has_value( ) then
+				how = "it exited with code " + status.code( ).value( ) as String
+			elseif status.signal_number( ).has_value( ) then
+				how = "signal " + status.signal_number( ).value( ) as String + " ended it"
+			endif
+			throw std.process.IsolatedError( "The isolated task failed: " + how )
+		endif
+		var limits as std.binary.Limits
+		var from = std.binary.Reader( reply, limits )
+		var kind = from.read( UInt8 )
+		if kind = 0 as UInt8 then
+			var result = from.read( R )
+			from.__finish( )
+			return result
+		endif
+		var id = from.read( UInt64 )
+		var serve as Serve
+		std.process.__IsolatedThrow( serve, id, reply )
+		throw std.binary.DecodeError( "the isolated task threw an error of an unknown type" )
+	endfunction
+
+	' A compile error, when a CONST is given its result
+	function __Refuse( readonly why as String ) as Boolean
+		std.compile_error( why )
+		return true
+	endfunction
+
+	unsafe function __Isolate( readonly options as std.process.Isolation, work, readonly ...args )
+		alias Work = std.refl.typeof( work )
+		' Only one thing is compiled after a refusal, so that it is the error
+		when std.target.os = "windows" then
+			const refused = std.process.__Refuse( "std.process.isolate is not supported on Windows yet" )
+		elsewhen std.refl.is_instantiation_of( Work, std.Function ) then
+			const refused = std.process.__Refuse( "std.process.isolate needs a function by name, or a lambda with no captures, not a std.Function" )
+		else
+			std.process.__IsolatedTarget( work )
+			var out = std.binary.Writer( )
+			std.process.__WriteAll( out, ...args )
+			var request = out.__finish( )
+
+			var held = std.process.__HeldDescriptors( )
+			var numbers = options.__Numbers( )
+			var descriptors = options.__Descriptors( )
+			for n = 0 to numbers.size( )
+				held.hold( numbers[n], descriptors[n] )
+			next
+
+			alias R = std.refl.typeof( work( ...args ) )
+			alias List = std.refl.typeof( std.process.__TypeList( ...args ) )
+			var serve = std.process.__EntryFunction( Work, List )
+			alias Serve = std.refl.typeof( serve )
+			var number = std.process.__IsolatedEntry( serve )
+			return std.task.run( std.process.__Waiting( R, Serve, number, request, held ) )
+		endwhen
+	endfunction
+
+	' What the task in this program does.  A lambda can use type parameters
+	unsafe function __Waiting( R as Type const, Serve as Type const, number as Int64, readonly request as Byte[], readonly held as std.process.__HeldDescriptors )
+		return function( ) as R std.process.__RunIsolated( R, Serve, number, request, held )
+	endfunction
+
+	function __WriteAll( out as std.binary.Writer mutable, readonly ...args )
+		when args.size( ) > 0 then
+			std.process.__WriteFirst( out, ...args )
+		endwhen
+	endfunction
+
+	function __WriteFirst( out as std.binary.Writer mutable, readonly first, readonly ...rest )
+		out.write( first )
+		std.process.__WriteAll( out, ...rest )
+	endfunction
+
+	' A task that calls work with args in this program started again.  work is a
+	' function, or a lambda with no captures
+	unsafe function isolate( work, readonly ...args )
+		var options = std.process.Isolation( )
+		return std.process.__Isolate( options, work, ...args )
+	endfunction
+
+	unsafe function isolate( readonly options as std.process.Isolation, work, readonly ...args )
+		return std.process.__Isolate( options, work, ...args )
+	endfunction
+
+endnamespace
+
+customize std.Binary( of std.process.IsolatedError )
+	function write( out as std.binary.Writer mutable, readonly value as std.process.IsolatedError )
+		out.write( value.text )
+	endfunction
+
+	function read( from as std.binary.Reader mutable ) as std.process.IsolatedError
+		return std.process.IsolatedError( from.read( String ) )
+	endfunction
+endcustomize
+
+namespace std.platform.posix
+
+	declare function getuid lib "c" ( ) as UInt32
+	declare function geteuid lib "c" ( ) as UInt32
+	declare function getgid lib "c" ( ) as UInt32
+	declare function getegid lib "c" ( ) as UInt32
+	' Ends at once, and after what C does as a program ends
+	declare function exit_process lib "c" alias "_exit" ( status as Int32 )
+	declare function exit_program lib "c" alias "exit" ( status as Int32 )
+	declare function process_option lib "c" alias "prctl" ( option as Int32, value as Int64 ) as Int32
+	' macOS
+	declare function executable_path lib "c" alias "_NSGetExecutablePath" ( units as Char8[] mutable, size as UInt32 mutable ) as Int32
+
 endnamespace

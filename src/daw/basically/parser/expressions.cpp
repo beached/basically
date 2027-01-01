@@ -246,6 +246,7 @@ namespace daw::basically::parser::detail {
 		                              { "is_valid", 1, false },
 		                              { "is_class", 1, true },
 		                              { "is_union", 1, true },
+		                              { "has_invariant", 1, true },
 		                              { "is_variant", 1, true },
 		                              { "alternatives", 1, true },
 		                              { "alternative_count", 1, true },
@@ -294,9 +295,9 @@ namespace daw::basically::parser::detail {
 		    "is_customized, customized_type, "
 		    "underlying_type, annotations, has_annotation, annotation, "
 			             "elementtype, rank, extent, is_fixed_array, bits, sizeof, "
-			             "alignof, is_class, is_union, "
-			             "is_variant, alternatives, alternative_count, has_payload, "
-			             "is_alternative, payload, make_alternative, "
+		    "alignof, is_class, is_union, has_invariant, "
+		    "is_variant, alternatives, alternative_count, has_payload, "
+		    "is_alternative, payload, make_alternative, "
 			             "is_enum, is_instantiation_of, is_readonly, is_private, "
 		    "is_copyable, is_sendable, constructors, "
 		    "all_constructors, overloads, parameters, parameter_count, "

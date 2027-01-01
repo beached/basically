@@ -819,6 +819,21 @@ namespace daw::basically::check::detail {
 						}
 					}
 				}
+				if( f->intrinsic == "isolated_throw" ) {
+					// What the function of the entry can throw
+					auto const *adapter =
+					  static_cast<ASTNodeStatementFunctionUser const *>(
+					    f->params[0]->callback_adapter );
+					for( auto const &entry : prog.isolated ) {
+						if( entry.adapter != adapter ) {
+							continue;
+						}
+						add_calls( adapter, thrown, walk );
+						for( auto const &error : entry.errors ) {
+							add_calls( error.rethrow, thrown, walk );
+						}
+					}
+				}
 				if( thrown.empty( ) ) {
 					continue;
 				}

@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Step 5 is built: passed pipes. Step 6 is built: `std.binary`, described in [the library guide](stdlib.md#binary-serialization). Step 7 is built: [typed messages](#typed-messages). Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
+Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Step 5 is built: passed pipes. Step 6 is built: `std.binary`, described in [the library guide](stdlib.md#binary-serialization). Step 7 is built: [typed messages](#typed-messages). Step 8 is written: [the guide](processes.md). Step 9 is built: [isolated tasks](#isolated-tasks). Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
 
 ## Goal
 
@@ -198,7 +198,7 @@ What stands for something outside the value does have identity, and its bytes me
 ### What Is Handled Automatically
 
 * Numbers, `Boolean`, `Char8`, `Byte`, `CodePoint`, `enum`s, `String`s, arrays, `Optional` and variants
-* A class with no constructor and no destructor, all of whose members are public, with nothing in it, however deeply, that is listed under [Handles and the Like](#handles-and-the-like)
+* A class with no destructor and either no constructor, or an `invariant` and a constructor that takes no arguments, all of whose members are public or allowed by `allow_private`, with nothing in it, however deeply, that is listed under [Handles and the Like](#handles-and-the-like)
 * A class with `private` members opts in with `const allow_private = true` in its block. The other rules still apply
 
 ```basic
@@ -259,46 +259,76 @@ An isolated child that parses hostile input, and is taken over through a bug in 
 * `std.binary.Limits` bounds the total bytes, each length, the lengths added together and the nesting depth. Custom readers use the same budget
 * For a complete value, decoding rejects unexpected trailing bytes. A reader used inside another value consumes exactly its own representation
 * A decoded object must satisfy its class's `invariant`. Writing members through reflection does not check it, so decoding checks it with `std.refl.check_class_invariants`. A constructor that member lines give values to, or that `read` calls, checks it as usual, and a failure there stops the program
-* Generic decoding default-constructs the object and assigns its members. The class has no constructor or destructor, so nothing else runs
+* Generic decoding default-constructs the object and assigns its members. A class with constructors has an `invariant`, and the one that takes no arguments runs first
 * Invalid input, including a failed invariant, is a `DecodeError`
 
 ## Isolated Tasks
 
-A later step. The desired abstraction is process-isolated work that gives a `std.Task( of T )`, so `wait`, `timeout`, `all`, `race`, `and_then` and `recover` work with it. The implementation mechanism is still to be decided. It is written here as `std.process.isolate`, a name that does not promise a `fork`:
+Built 2027-01-01, tested on Linux only. Work that runs in its own process and gives a `std.Task( of T )`, so `wait`, `timeout`, `all`, `race`, `and_then` and `recover` work with it.
 
 ```basic
-var parsed = std.process.isolate( function( ) Parse( untrusted_bytes ) )
+var parsed = std.process.isolate( Parse, untrusted_bytes )    ' std.Task( of Document )
 var document = std.task.wait( std.task.timeout( parsed, std.time.seconds( 2 ) ) )
 ```
 
-What it adds over a task on a thread:
-
 * A crash ends only the child, and `wait` throws an error for it
-* Cancelling kills and reaps the child, so it also stops work that never looks at a token, such as a C function that waits (subject to the OS's ability to terminate it)
-* With a direct fork, the child has a copy-on-write image of memory, so its captures need not all be sendable or copyable. Changes to ordinary values in the child do not affect the parent; external resources are different
-* The result, and the concrete error alternative if work throws, are sent back with [`std.binary`](#binary-serialization). The compiler can check every possible returned or thrown type, not just the value that happened to be returned. Invalid responses, premature EOF, abnormal exit and cancellation are distinct outcomes
+* Cancelling kills and reaps the child, so it also stops work that never looks at a token
+* A program that ends does not wait for the work that `std.task.timeout` gave up on. On Linux the child asks to be killed when its parent dies (`PR_SET_PDEATHSIG`); on macOS nothing does that yet, so such a child can outlive the program
+* Process isolation contains crashes and allows forced cancellation. It is not a sandbox: the child keeps the program's permissions
 
-### Choice of Implementation
+### How It Runs
 
-Continuing to execute arbitrary code after a multithreaded POSIX `fork` is not generally safe. Only the calling thread remains, while other threads' locks and library state may still be in memory. POSIX guarantees only async-signal-safe operations before an `exec`. Resetting Basically's runtime, flushing C file buffers and using `_exit` are not enough to make arbitrary C or runtime code safe. A timeout can contain a hang but does not establish correctness.
+The child is this program started again with `posix_spawn`, not a `fork`, so it has a fresh runtime and no locks held by threads that are not there.
 
-| Approach                                | Properties                                                                                                                                                                                        |
-|-----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Fork and continue                       | Direct copy-on-write snapshot and arbitrary value captures, but needs a supported, demonstrably safe process state; must not be the default in an arbitrary multithreaded program                 |
-| Spawn/exec this program                 | Fresh runtime and library state.  The compiler can generate entry points for the task bodies using whole-program visibility.  Captures must be serializable and are transferred with `std.binary` |
-| A dedicated single-threaded fork server | Starts children from a controlled state, but cannot snapshot this process's live heap or arbitrary captures; still needs a safe child runtime and capture transfer                                |
+1. The parent starts its own executable with the arguments sent on descriptor 3 and the reply read from descriptor 4, both as [`std.binary`](#binary-serialization) messages
+2. An entry that the compiler generates runs before `Main`, decodes the arguments, calls the function, sends back what it gave or threw, and exits.  `Main` does not run
+3. The task reads the reply. A crash, a reply that does not decode, and cancellation are different errors
 
-Prefer investigating spawn/exec as the general safe implementation. A separate, explicitly restricted direct-fork operation can be considered if its safe runtime conditions can be established and enforced. Do not promise direct-fork capture semantics for the spawn/exec implementation.
+What `Main` set up, such as signal handling or open files, is not there. The environment and current directory are the same.
 
-Spawn/exec starts the running executable again, which a library built with `--shared` or `--static` cannot do, as that executable belongs to the C program. There, isolated tasks are a compile error, or need a helper program of our own; which is to be decided.
+### Descriptors
 
-### Captures and Isolation
+| Descriptor | What the child gets                                             |
+|------------|-----------------------------------------------------------------|
+| 0          | `/dev/null`, so that it cannot consume the parent's input       |
+| 1 and 2    | The parent's, or `/dev/null` for one that the parent has closed |
+| 3          | The reading end of a pipe, for the arguments                    |
+| 4          | The writing end of a pipe, for the reply                        |
+| 5 and up   | Closed, apart from those listed to be passed                    |
 
-* A `std.Task`, channel end, or task token cannot be transferred. Capturing a task or channel end, however deeply, is rejected; in a direct fork, no other parent thread exists to complete the corresponding work. Spawn/exec also rejects all captures that cannot be serialized
-* Open handles, files, sockets and similar resources need an explicit transfer policy. A direct fork can inherit OS resources that refer to the same underlying state even though the program's memory is private
-* The runtime owns and reaps the isolated child, bounds message reception, and validates the result or error before exposing it. If a complete result arrives but the child subsequently exits abnormally, failure takes precedence
-* Process isolation protects against many crashes and allows forced cancellation; it is not a security sandbox. A compromised child retains its OS permissions and whatever descriptors it inherits. Restricting those permissions and resources is a separate design
-* Linux and macOS first. A process costs more than a thread; direct fork overhead also grows with the parent's address space. Some macOS frameworks cannot be used after a fork without exec
+The entry checks that 3 and 4 are pipes in the right direction before it runs anything, and marks them so that programs the target starts do not get them. 0 to 2 are always filled, as a file that the child opens would otherwise take the number and receive stray output.
+
+A list of descriptors can be passed explicitly:
+
+```basic
+var options = std.process.Isolation( )
+options.pass_descriptor( socket, 5 )                     ' the number here, then in the child
+var reply = std.process.isolate( options, Serve, request )
+
+' in Serve
+var connection = std.process.adopt_reader( 5 as Int32 )
+```
+
+* The child's numbers are from 5 up, each used once
+* `isolate` duplicates a listed descriptor when it is called, as the child can start later, so the caller can close its own straight away
+* The two processes share what the descriptor refers to, including its position and whether it blocks
+
+### What Can Be Isolated
+
+* A named function, or a lambda that captures nothing, so that all that is sent is in the call
+* A parameter cannot be `mutable`: it borrows the caller's variable, and what the child changed would not come back
+* Arguments, the result and everything that can be thrown must be something `std.binary` can encode. Borrowed things, open files, pipe ends, children, channel ends, tasks and tokens are compile errors
+* A descriptor held as a plain number, such as an `Int32` from C, cannot be detected. It is closed in the child, so the documentation must say to list it instead of sending the number
+
+### Compiler Work
+
+* A numbered entry for each function and set of argument types given to `isolate`, and the code before `Main` that calls it
+* The checks above, with the reply's error alternatives built from what the function can throw
+* A compile error in `--shared` and `--static` builds, which have no executable of their own to start
+
+**Errors** come back as their own types and are thrown again in the parent. The compiler knows every type that the target can throw once it has worked out the throw sets, which is after checking. Then, for each entry and each such type, it makes the library's functions that send one and that receive and throw it.  `isolate` counts as throwing what its target throws, as a call of the target would, and also the errors of a crash or a bad reply. A thrown type that cannot be encoded is a compile error
+
+A set-uid program refuses to run an entry, as anyone can give it the two pipes and call a target without `Main`'s checks.
 
 ## Passing Pipes to a Child
 
@@ -356,7 +386,7 @@ var job = jobs.receive( Job )             ' nothing when the parent has closed i
 * **The compiler:** needs internal additions. The one new syntax is `declare var`, for a C library's variables
   * Reading C's `environ`, which is built as `declare var` (`_NSGetEnviron` on macOS needs none)
   * For `std.binary`: `std.refl.check_class_invariants` (done)
-  * For isolated tasks: checking captures, return values and the set of possible errors; generated child entry points for spawn/exec if that approach is used
+  * For isolated tasks: [the entries and checks](#compiler-work)
 
 ## Blocking and Cancelling
 
@@ -385,7 +415,7 @@ Destroying a `Task` cancels it, which wakes its reads and writes. So a task that
 6. [`std.binary`](#binary-serialization), which can be developed independently of processes; eventually give it a plan of its own because its construction and validation rules also apply to other serializers
 7. [Typed messages](#typed-messages), with bounded framing and failure tests
 8. The guide, `doc/processes.md`, and examples
-9. Later: [isolated tasks](#isolated-tasks), after resolving the safe execution mechanism. Test crashes, hard cancellation, failed decoding, capture and error-type validation
+9. Later: [isolated tasks](#isolated-tasks). Test crashes, hard cancellation, failed decoding, the descriptors the child has, and error-type validation
 
 ### Tests Across the Steps
 
@@ -419,4 +449,4 @@ Destroying a `Task` cancels it, which wakes its reads and writes. So a task that
 * The collection limit is a member of `Command` and `Pipeline`, with no limit by default
 * `check( )` on a pipeline does not count `SIGPIPE` before the last stage
 * `wait` cancellation leaves the child owned by its caller; `run` cancellation ends the processes it owns
-* These are design recommendations; the isolated task mechanism, what libraries do about it, and the detailed readiness API remain open
+* These are design recommendations; the detailed readiness API remains open

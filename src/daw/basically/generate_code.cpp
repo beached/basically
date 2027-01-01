@@ -216,6 +216,9 @@ namespace daw::basically::compile {
 			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
 			// main is at the line of Main, so that a debugger stops there
 			state.debug_begin_entry( fn, main.line );
+			if( auto const *start = state.prog->isolated_start; start ) {
+				b.CreateCall( state.get_function( *start ), { argc, argv } );
+			}
 			auto *args = takes_args
 			               ? state.create_local( state.llvm_type( args_t ), "args" )
 			               : nullptr;
@@ -1101,6 +1104,13 @@ namespace daw::basically::compile {
 				state.called_directly.insert(
 				  ast::dyn_cast<ast::ASTNodeStatementFunctionUser>( f->foreign_free ) );
 			}
+			for( auto const &entry : prog.isolated ) {
+				state.called_directly.insert( entry.adapter );
+				for( auto const &error : entry.errors ) {
+					state.called_directly.insert( error.send );
+				}
+			}
+			state.called_directly.insert( prog.isolated_start );
 			for( auto const &[t, ci] : prog.classes ) {
 				state.called_directly.insert( ci.copy_constructor );
 				state.called_directly.insert( ci.destructor );
