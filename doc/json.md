@@ -85,10 +85,13 @@ endfunction
 ```
 
 What is read is checked in full, and so is that the whole text is UTF-8. What is
-passed over, such as the value of a key that no member has, is only checked for
-its structure: brackets, commas, colons and keys. How a string, number or
-literal there is spelled is not checked beyond its first byte, and a program
-cannot rely on it being refused.
+passed over, such as the value of a key that no member has, follows the
+`simdjson` on-demand model: a scalar is skipped as one token (checked only for
+its first byte), and an array or object is skipped by matching `{}`/`[]` brackets
+to its closing bracket. Commas, colons, keys and scalar spellings inside a
+skipped value are not checked, and a program cannot rely on malformed JSON
+inside a skipped value being refused. Use `@std.json.strict` on a class (or
+`std.json.Reader` directly) if every skipped value must be validated in full.
 
 ## Types
 

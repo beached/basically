@@ -2194,6 +2194,27 @@ namespace std.time
 		return std.time.ParseResult( true, at - start, parsed.offset, parsed.zone )
 	endfunction
 
+	' Same as parse, for callers that have already checked pattern with
+	' std.__PatternProblem
+	function __parse_checked( readonly units, readonly pattern as String, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) ) and std.refl.is_valid( units[0] as UInt8 )
+		if start < 0 or start > units.size( ) then
+			__start_violation( start, units.size( ) )
+		endif
+		var at = start
+		var parsed = __ParsedTime( )
+		if not __ReadTime( units, at, pattern, value.__Decimals( ), parsed ) then
+			return std.time.ParseResult( )
+		endif
+		' Only UTC with its leap seconds has a second 60
+		if parsed.second = 60 and not std.refl.is_valid( value.__TakesLeaps( ) ) then
+			return std.time.ParseResult( )
+		endif
+		if not parsed.resolve( ) or not value.__Take( parsed ) then
+			return std.time.ParseResult( )
+		endif
+		return std.time.ParseResult( true, at - start, parsed.offset, parsed.zone )
+	endfunction
+
 	' start and the count are in Chars
 	function parse( readonly text as String, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) )
 		var bytes = std.as_bytes( text )
@@ -2227,7 +2248,7 @@ namespace std.time
 	endfunction
 
 	function parse_iso8601( readonly text as String, value mutable ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) )
-		return std.time.parse_iso8601( text.code_units( ), value )
+		return std.time.parse_iso8601( std.as_bytes( text ), value )
 	endfunction
 
 	' With no pattern, the text is ISO 8601, and all of it is read, as

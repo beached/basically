@@ -17,12 +17,14 @@ namespace std.json.maps
 	' with it
 	class Date
 		var pattern as String
+		private var pattern_valid = false
 
 		function Date( )
 		endfunction
 
 		function Date( pattern as String )
 			self.pattern = pattern
+			self.pattern_valid = pattern <> "" and std.__PatternProblem( pattern, "*", true ) = ""
 		endfunction
 
 		operator ()( pattern as String ) as std.json.maps.Date
@@ -121,6 +123,10 @@ namespace std.json.maps
 
 		function __parse_bytes( T as Type const, readonly bytes as View( of Byte[] ), result as T mutable ) as Boolean
 			if pattern <> "" then
+				if pattern_valid then
+					var parsed = std.time.__parse_checked( bytes, pattern, result )
+					return parsed.ok( ) and parsed.count( ) = bytes.size( )
+				endif
 				return __read_as( bytes, pattern, result )
 			endif
 			when T is std.calendar.YearMonth then

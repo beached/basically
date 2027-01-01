@@ -4,15 +4,6 @@
 ' each value ends where the entry after it says.  A Reader converts the value
 ' that reading is at
 namespace std.json
-	' What skipping expects of the next token
-	enum __Expects
-		value
-		first_value
-		name
-		first_name
-		comma_or_close
-	endenum
-
 	class SimdReader
 		private var index as std.json.__TokenIndex
 		private var input as View( of Byte[] )
@@ -531,6 +522,41 @@ namespace std.json
 			return __match_plain_key( name )
 		endfunction
 
+		' Tries to consume the next member of the open object in one step when
+		' its key is name (known plain) with : right after its closing quote:
+		' handles , (when not first) + "name" + : and leaves at on the value.
+		' Returns false without changing reader state if anything differs
+		unsafe function __step_plain_member( readonly name as String, name_len as Int64 ) as Boolean
+			index.ensure( input )
+			var raw = input.__Data( )
+			var size = input.size( )
+			if std.optimization.unlikely( at >= size ) then
+				return false
+			endif
+			var skip = 0
+			var key_at = at
+			if not opened then
+				if std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.comma then
+					return false
+				endif
+				skip = 1
+				key_at = index.peek( 1 )
+			endif
+			var colon_at = index.peek( skip + 1 )
+			if colon_at - key_at <> name_len + 2 or colon_at >= size then
+				return false
+			endif
+			if std.__from_chars_fp.load_u8( raw, colon_at ) <> std.json.__ascii.colon or std.__from_chars_fp.load_u8( raw, key_at ) <> std.json.__ascii.quote or std.__from_chars_fp.load_u8( raw, colon_at - 1 ) <> std.json.__ascii.quote then
+				return false
+			endif
+			if not name.__IsText( std.sys.offset( raw, key_at + 1 ), name_len ) then
+				return false
+			endif
+			opened = false
+			at = index.advance( skip + 2 )
+			return true
+		endfunction
+
 		' The name and the colon are the next two entries, and the colon says
 		' where the name ends, so nothing is searched for.  A name with space
 		' before its colon is left to read_key
@@ -611,8 +637,29 @@ namespace std.json
 			at = index.seek( input, position )
 		endfunction
 
-		' Passes over the next value.  The brackets, commas, colons and names are
-		' checked, and of each other value only its first byte
+		' 1 = scalar start (" - 0..9 t f n), 0 = anything else
+		const __is_scalar_start = {
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8,
+			1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+			0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8
+		} as UInt8[const 256]
+
+		' Passes over the next value.  As in simdjson's on-demand parser, a scalar
+		' is skipped in one token (checking its first byte) and an array or object
+		' is skipped by counting {} / [] brackets to its matching close
 		unsafe function skip( )
 			index.ensure( input )
 			var raw = input.__Data( )
@@ -622,7 +669,7 @@ namespace std.json
 			endif
 			var unit = std.__from_chars_fp.load_u8( raw, at )
 			if unit <> std.json.__ascii.open_bracket and unit <> std.json.__ascii.open_brace then
-				if unit = std.json.__ascii.quote or unit = std.json.__ascii.minus or ( unit >= std.json.__ascii.digit_0 and unit <= std.json.__ascii.digit_9 ) or unit = std.json.__ascii.lower_t or unit = std.json.__ascii.lower_f or unit = std.json.__ascii.lower_n then
+				if __is_scalar_start[unit as Int64] <> 0u8 then
 					at = index.advance( 1 )
 					if at >= size and index.is_in_string( ) then
 						throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
@@ -631,101 +678,98 @@ namespace std.json
 				endif
 				throw error( std.json.ParseReason.unexpected_token, "Expected a value" )
 			endif
-			' A bit for each array and object that is open, set for an object
-			var objects as UInt64[const 8]
-			var open = 0
-			var in_object = false
-			var expects = std.json.__Expects.value
-			while true
-				index.ensure( input )
-				var completed = false
-				switch expects
-					case std.json.__Expects.name, std.json.__Expects.first_name
-						if unit = std.json.__ascii.close_brace and expects = std.json.__Expects.first_name then
-							open = open - 1
-							completed = true
-						else
-							if std.optimization.unlikely( unit <> std.json.__ascii.quote ) then
-								throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
-							endif
-							at = index.advance( 1 )
-							if std.optimization.unlikely( at >= size ) then
-								throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
-							endif
-							if std.optimization.unlikely( std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.colon ) then
-								throw error( std.json.ParseReason.unexpected_token, "Expected :" )
-							endif
-							expects = std.json.__Expects.value
-						endif
-					case std.json.__Expects.value, std.json.__Expects.first_value
-						if unit = std.json.__ascii.close_bracket and expects = std.json.__Expects.first_value and not in_object then
-							open = open - 1
-							completed = true
-						elseif unit = std.json.__ascii.quote or unit = std.json.__ascii.minus or ( unit >= std.json.__ascii.digit_0 and unit <= std.json.__ascii.digit_9 ) or unit = std.json.__ascii.lower_t or unit = std.json.__ascii.lower_f or unit = std.json.__ascii.lower_n then
-							completed = true
-						elseif unit = std.json.__ascii.open_bracket or unit = std.json.__ascii.open_brace then
-							if std.optimization.unlikely( depth + open = max_depth ) then
-								throw error( std.json.ParseReason.too_deep, "Arrays and objects are too deep" )
-							endif
-							in_object = unit = std.json.__ascii.open_brace
-							var bit = 1u64 << ( open % 64 )
-							if in_object then
-								objects[open / 64] = objects[open / 64] | bit
-								expects = std.json.__Expects.first_name
-							else
-								objects[open / 64] = objects[open / 64] & ( !bit )
-								expects = std.json.__Expects.first_value
-							endif
-							open = open + 1
-						else
-							throw error( std.json.ParseReason.unexpected_token, "Expected a value" )
-						endif
-					case std.json.__Expects.comma_or_close
-						if unit = std.json.__ascii.comma then
-							if in_object then
-								' Fast-consume ,"key": in one turn (headroom >= 8 guarantees room)
-								at = index.advance( 1 )
-								if std.optimization.unlikely( at >= size ) then
-									throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
-								endif
-								if std.optimization.unlikely( std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.quote ) then
-									throw error( std.json.ParseReason.unexpected_token, "Expected a string" )
-								endif
-								at = index.advance( 1 )
-								if std.optimization.unlikely( at >= size ) then
-									throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
-								endif
-								if std.optimization.unlikely( std.__from_chars_fp.load_u8( raw, at ) <> std.json.__ascii.colon ) then
-									throw error( std.json.ParseReason.unexpected_token, "Expected :" )
-								endif
-								expects = std.json.__Expects.value
-							else
-								expects = std.json.__Expects.value
-							endif
-						elseif ( in_object and unit = std.json.__ascii.close_brace ) or ( not in_object and unit = std.json.__ascii.close_bracket ) then
-							open = open - 1
-							completed = true
-						else
-							throw error( std.json.ParseReason.unexpected_token, "Expected , or the end" )
-						endif
-				endswitch
-				at = index.advance( 1 )
-				if completed then
-					if open = 0 then
-						' Only a string that the text ends in has nothing after it
-						if at >= size and index.is_in_string( ) then
-							throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
-						endif
-						return
+			var win = index.__window_data( )
+			var cur = index.__current( ) + 1
+			var count = index.__count( )
+			var open = 1
+			while open > 0
+				if std.optimization.unlikely( cur >= count ) then
+					index.__set_current( cur )
+					index.ensure( input )
+					cur = index.__current( )
+					count = index.__count( )
+					if std.optimization.unlikely( cur >= count ) then
+						at = size
+						throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
 					endif
-					in_object = ( ( objects[( open - 1 ) / 64] >> ( ( open - 1 ) % 64 ) ) & 1u64 ) <> 0u64
-					expects = std.json.__Expects.comma_or_close
 				endif
-				if std.optimization.unlikely( at >= size ) then
-					throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+				' 0 for { and [, 2 for } and ], 1 for \ or | (adds 0), > 2 otherwise
+				var pos = std.__from_chars_fp.load_u32( win, cur * 4 ) as Int64
+				var bracket = ( std.__from_chars_fp.load_u8( raw, pos ) & &HDFu8 ).sub_wrapped( &H5Bu8 )
+				cur = cur + 1
+				while bracket > 2u8 and cur < count
+					pos = std.__from_chars_fp.load_u32( win, cur * 4 ) as Int64
+					bracket = ( std.__from_chars_fp.load_u8( raw, pos ) & &HDFu8 ).sub_wrapped( &H5Bu8 )
+					cur = cur + 1
+				wend
+				if bracket <= 2u8 then
+					open = open + 1 - ( bracket as Int64 )
 				endif
-				unit = std.__from_chars_fp.load_u8( raw, at )
 			wend
+			index.__set_current( cur )
+			index.ensure( input )
+			at = index.peek( 0 )
+		endfunction
+
+		' Skips the rest of an open object up to and including its closing }.
+		' Used by non-strict classes once all declared members have been read
+		unsafe function __skip_object_tail( )
+			index.ensure( input )
+			var raw = input.__Data( )
+			var size = input.size( )
+			if std.optimization.unlikely( at >= size ) then
+				throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+			endif
+			var unit = std.__from_chars_fp.load_u8( raw, at )
+			var first = opened
+			opened = false
+			if unit = std.json.__ascii.close_brace then
+				at = index.advance( 1 )
+				depth = depth - 1
+				return
+			endif
+			var win = index.__window_data( )
+			var cur = index.__current( )
+			if not first then
+				if std.optimization.unlikely( unit <> std.json.__ascii.comma ) then
+					throw error( std.json.ParseReason.unexpected_token, "Expected , or }" )
+				endif
+				cur = cur + 1
+			endif
+			var count = index.__count( )
+			var open = 1
+			var last_pos = at
+			while open > 0
+				if std.optimization.unlikely( cur >= count ) then
+					index.__set_current( cur )
+					index.ensure( input )
+					cur = index.__current( )
+					count = index.__count( )
+					if std.optimization.unlikely( cur >= count ) then
+						at = size
+						throw error( std.json.ParseReason.unexpected_end, "The text ends early" )
+					endif
+				endif
+				last_pos = std.__from_chars_fp.load_u32( win, cur * 4 ) as Int64
+				var bracket = ( std.__from_chars_fp.load_u8( raw, last_pos ) & &HDFu8 ).sub_wrapped( &H5Bu8 )
+				cur = cur + 1
+				while bracket > 2u8 and cur < count
+					last_pos = std.__from_chars_fp.load_u32( win, cur * 4 ) as Int64
+					bracket = ( std.__from_chars_fp.load_u8( raw, last_pos ) & &HDFu8 ).sub_wrapped( &H5Bu8 )
+					cur = cur + 1
+				wend
+				if bracket <= 2u8 then
+					open = open + 1 - ( bracket as Int64 )
+				endif
+			wend
+			if std.optimization.unlikely( std.__from_chars_fp.load_u8( raw, last_pos ) <> std.json.__ascii.close_brace ) then
+				at = last_pos
+				throw error( std.json.ParseReason.unexpected_token, "Expected , or }" )
+			endif
+			index.__set_current( cur )
+			index.ensure( input )
+			at = index.peek( 0 )
+			depth = depth - 1
 		endfunction
 
 		' Checks that nothing but space follows

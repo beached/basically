@@ -2261,8 +2261,15 @@ namespace std.json.maps
 			const item = std.json.__argument_item( T, M, args.size( ) )
 			when item < 0 then
 				' The rest of the object is checked before anything is made
-				while __find_member( T, M, reader, state, -1 ) >= 0
-				wend
+				when R is std.json.SimdReader and not std.refl.has_annotation( T, std.json.__Strict ) and not std.refl.has_annotation( M, std.json.__Strict ) then
+					if not state.done then
+						reader.__skip_object_tail( )
+						state.done = true
+					endif
+				else
+					while __find_member( T, M, reader, state, -1 ) >= 0
+					wend
+				endwhen
 				when std.refl.has_member( M, "construct" ) then
 					var block as M
 					return block.construct( ...args )
@@ -2283,7 +2290,23 @@ namespace std.json.maps
 							next
 							throw reader.error( std.json.ParseReason.missing_member, "An ignored member of " + std.refl.typename( T ) + " has no default" )
 						else
-							var present = __present( T, M, reader, state, item )
+							var stepped = false
+							when R is std.json.SimdReader then
+								when std.refl.has_annotation( line, std.json.name ) then
+									const line_key = std.refl.annotation( line, std.json.name ).value
+								else
+									const line_key = line.name
+								endwhen
+								const line_plain = std.json.__is_plain_key( line_key )
+								when line_plain then
+									const line_key_len = std.json.__ascii.__byte_len( line_key )
+									if not state.done and state.at[item] = 0 and std.optimization.inline( reader.__step_plain_member( line_key, line_key_len ) ) then
+										state.at[item] = reader.position( ) + 1
+										stepped = true
+									endif
+								endwhen
+							endwhen
+							var present = stepped or __present( T, M, reader, state, item )
 							foreach a in std.refl.annotations( line )
 								alias A = std.refl.typeof( a )
 								when std.refl.is_instantiation_of( A, std.json.__Default ) then
@@ -2357,7 +2380,23 @@ namespace std.json.maps
 							next
 							throw reader.error( std.json.ParseReason.missing_member, "An ignored member of " + std.refl.typename( T ) + " has no default" )
 						else
-							var present = __present( T, M, reader, state, item )
+							var stepped = false
+							when R is std.json.SimdReader then
+								when std.refl.has_annotation( m, std.json.name ) then
+									const m_key = std.refl.annotation( m, std.json.name ).value
+								else
+									const m_key = m.name
+								endwhen
+								const m_plain = std.json.__is_plain_key( m_key )
+								when m_plain then
+									const m_key_len = std.json.__ascii.__byte_len( m_key )
+									if not state.done and state.at[item] = 0 and std.optimization.inline( reader.__step_plain_member( m_key, m_key_len ) ) then
+										state.at[item] = reader.position( ) + 1
+										stepped = true
+									endif
+								endwhen
+							endwhen
+							var present = stepped or __present( T, M, reader, state, item )
 							foreach a in std.refl.annotations( m )
 								alias A = std.refl.typeof( a )
 								when std.refl.is_instantiation_of( A, std.json.__Default ) then

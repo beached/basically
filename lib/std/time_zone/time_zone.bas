@@ -913,14 +913,15 @@ endfunction
 
 ' Whether text starts as RFC 3339 has a date and time, with an offset:
 ' 2024-02-29T13:14:15+01:00, or with decimals, or Z
-function __IsRfc3339( readonly units as Char8[] ) as Boolean
-	var shape = "0000-00-00T00:00:00".code_units( )
+function __IsRfc3339( readonly units ) as Boolean
+	var shape_text = "0000-00-00T00:00:00"
+	var shape = std.as_bytes( shape_text )
 	if units.size( ) <= shape.size( ) then
 		return false
 	endif
 	for n = 0 to shape.size( )
 		var unit = __UnitOf( units, n )
-		var expected = __UnitOf( shape, n )
+		var expected = shape[n] as UInt8 as Int64
 		if expected = 48 then
 			if not __IsDigit( unit ) then
 				return false
@@ -1408,16 +1409,16 @@ namespace std.time_zone
 	' minute, or be Z or -00:00, which say the time in UTC and nothing of where it
 	' was.  offset( ) and zone( ) of the result are what the text says
 	unsafe function parse_rfc9557( of D )( readonly text as String, value as std.time_zone.BasicZonedTime( of D, std.time_zone.TimeZone ) mutable ) as std.time.ParseResult
-		var units = text.code_units( )
+		var bytes = std.as_bytes( text )
 		var suffix = 0
-		while suffix < units.size( ) and __UnitOf( units, suffix ) <> 91
+		while suffix < bytes.size( ) and ( bytes[suffix] as UInt8 ) <> 91u8
 			suffix = suffix + 1
 		wend
-		var head = units.slice( 0, suffix )
+		var head = bytes.view( 0, suffix )
 		if not __IsRfc3339( head ) then
 			return std.time.ParseResult( )
 		endif
-		var name = __ReadSuffix( units, suffix )
+		var name = __ReadSuffix( text.code_units( ), suffix )
 		if name = "" then
 			return std.time.ParseResult( )
 		endif
@@ -1433,7 +1434,8 @@ namespace std.time_zone
 			_ = e
 			return std.time.ParseResult( )
 		endtry
-		var unknown_place = __UnitOf( head, head.size( ) - 1 ) = 90 or String( head.slice( head.size( ) - 6, 6 ) ) = "-00:00"
+		var hlen = head.size( )
+		var unknown_place = ( head[hlen - 1] as UInt8 ) = 90u8 or ( hlen >= 6 and ( head[hlen - 6] as UInt8 ) = 45u8 and ( head[hlen - 5] as UInt8 ) = 48u8 and ( head[hlen - 4] as UInt8 ) = 48u8 and ( head[hlen - 3] as UInt8 ) = 58u8 and ( head[hlen - 2] as UInt8 ) = 48u8 and ( head[hlen - 1] as UInt8 ) = 48u8 )
 		if not unknown_place then
 			var actual = zone.info( time.floor( std.time.Seconds ) ).offset.count( )
 			if std.math.abs( actual - parsed.offset( ).count( ) * 60 ) >= 60 then

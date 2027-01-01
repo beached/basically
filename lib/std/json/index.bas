@@ -81,6 +81,23 @@ namespace std.json
 			return in_string <> 0u64
 		endfunction
 
+		' Direct accessors for tight inner loops in SimdReader.skip
+		unsafe function __window_data( ) as Handle
+			return std.sys.handle_of( window )
+		endfunction
+
+		function __current( ) as Int64
+			return current
+		endfunction
+
+		function __count( ) as Int64
+			return count
+		endfunction
+
+		function __set_current( pos as Int64 )
+			current = pos
+		endfunction
+
 		' Indexes until the window is full or the text ends, dropping the oldest
 		' entries to make room
 		private cold unsafe function fill( readonly input as View( of Byte[] ) )
