@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Step 5 is built: passed pipes. Step 6 is built: `std.binary`, described in [the library guide](stdlib.md#binary-serialization). Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
+Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Step 4 is built: `Pipeline`, `RunningPipeline` and `PipelineResult`. Step 5 is built: passed pipes. Step 6 is built: `std.binary`, described in [the library guide](stdlib.md#binary-serialization). Step 7 is built: [typed messages](#typed-messages). Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
 
 ## Goal
 
@@ -323,24 +323,25 @@ A child that is a Basically program takes its ends with `std.process.inherited_r
 
 ## Typed Messages
 
-Values can be sent through a pipe, as through a channel, using [`std.binary`](#binary-serialization).
+Values are sent through a pipe, as through a channel, using [`std.binary`](#binary-serialization).
 
 ```basic
 ' In the parent
 jobs.send( Job( "a.txt" ) )
 jobs.close( )
-var result = results.receive( of Report )( )    ' an Optional( of Report )
+var result = results.receive( Report )    ' an Optional( of Report )
 
 ' In the child
 var jobs = std.process.inherited_reader( 3 )
-var job = jobs.receive( of Job )( )             ' nothing when the parent has closed its end
+var job = jobs.receive( Job )             ' nothing when the parent has closed its end
 ```
 
-* `send( value )` on a `PipeWriter` writes a length and then the value's bytes.  `receive( of T )( )` on a `PipeReader` gives an `Optional( of T )`, which is nothing at the end
+* `send( value )` on a `PipeWriter` writes one message, and `receive( T )` on a `PipeReader` gives an `Optional( of T )`, which is nothing at the end. Both also take a token
 * Both programs must be the same build, as `std.binary` needs: a program that starts itself, or forks. Anything else needs an agreed format, such as JSON
-* Each message says which build and type it is from, so that a mistake is a `std.binary.DecodeError` and not a wrong value
-* The length is not trusted: there is a largest size, which can be set, and memory grows with what arrives. The frame uses explicit fixed-width header fields, a build identifier, a stable-within-the-build type identifier, and an exact payload length. Clean EOF between frames gives nothing; premature EOF anywhere inside a header or payload is a `DecodeError`
-* If a send or receive is interrupted partway through a frame, that message stream cannot be reused unless the framing layer can restore synchronization. Close it or treat it as failed. A build/type mismatch or invalid payload fails the message; the default is to close the stream rather than guess where the next message starts
+* A message is a fixed mark, a number for its type, its length and its bytes. The number is a hash of the names and types of all that the type holds, so a different type, or the same name declared differently, is a `std.binary.DecodeError`. There is no identifier of the build, which would need the compiler, so a change to what a custom `write` does is not noticed
+* The length is not trusted: `set_message_limit` bounds it, 16 MiB unless set, and memory grows with what arrives
+* A `receive` takes nothing until the whole message is there, so one that is cancelled can be made again. A `send` that is cancelled or fails with part written closes the writer
+* A message that is refused, or a pipe that ends inside one, closes the reader, as where the next one starts is not known
 * One writer and one reader, which ownership gives, so messages do not mix
 
 ## Implementation

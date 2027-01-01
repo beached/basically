@@ -1,6 +1,7 @@
 ' import std.process: other programs, started with arguments that are passed as
 ' they are, with no shell.  Linux and macOS
 
+import std.binary
 import std.signal
 import std.task
 import std.task_runtime
@@ -181,6 +182,9 @@ unsafe function __ReapLater( pid as Int32, watch as Int32 ) as Boolean
 	endwhen
 endfunction
 
+' What each message of PipeWriter.send begins with
+const __MessageMark = 7165064745023009121u
+
 namespace std.process
 	' A program could not be started, or the system would not do what was asked
 	' of one.  code is C's errno, or 0
@@ -216,6 +220,8 @@ namespace std.process
 		private var buffer as Char8[]
 		private var position = 0
 		private var ended = false
+		' The largest message that receive takes
+		private var message_limit = 16777216
 
 		' Closed
 		function PipeReader( )
@@ -357,6 +363,81 @@ namespace std.process
 			return __AsBytes( give( count ) )
 		endfunction
 
+		' Waits until count bytes are here.  Gives false when the end comes first
+		private unsafe function holds( count as Int64, token as Handle ) as Boolean
+			while buffer.size( ) - position < count
+				if not fill( token ) then
+					return false
+				endif
+			wend
+			return true
+		endfunction
+
+		' Closes, as where the next message starts is not known, and gives the
+		' error to throw
+		private unsafe function refused( readonly text as String ) as std.binary.DecodeError
+			close( )
+			return std.binary.DecodeError( text )
+		endfunction
+
+		private unsafe function number_at( offset as Int64 ) as UInt64
+			return std.binary.decode( UInt64, __AsBytes( buffer.slice( position + offset, 8 ) ) )
+		endfunction
+
+		private unsafe function take_message( T as Type const, token as Handle ) as Optional( of T )
+			const kind = std.binary.__TypeId( T )
+			if not holds( 1, token ) then
+				return Optional( of T )( )
+			endif
+			' Nothing is taken until all of it is here, so a cancelled receive can
+			' be made again
+			if not holds( 24, token ) then
+				throw refused( "the pipe ended inside a message" )
+			endif
+			if number_at( 0 ) <> __MessageMark then
+				throw refused( "what is in the pipe is not a message" )
+			endif
+			if number_at( 8 ) <> kind then
+				throw refused( "the message is not a " + std.refl.typename( T ) )
+			endif
+			var length = number_at( 16 )
+			if length > message_limit as UInt64 then
+				throw refused( "the message is over the limit" )
+			endif
+			var size = length as Int64
+			if not holds( 24 + size, token ) then
+				throw refused( "the pipe ended inside a message" )
+			endif
+			var payload = __AsBytes( buffer.slice( position + 24, size ) )
+			position = position + 24 + size
+			var limits as std.binary.Limits
+			limits.max_bytes = message_limit
+			var result = Optional( of T )( )
+			try
+				result = Optional( of T )( std.binary.decode( T, payload, limits ) )
+			catch( error as std.binary.DecodeError )
+				close( )
+				throw error
+			endtry
+			return result
+		endfunction
+
+		' The largest message in bytes that receive takes, 16 MiB unless set
+		function set_message_limit( bytes as Int64 )
+			pre( bytes > 0 )
+			message_limit = bytes
+		endfunction
+
+		' The next message that a PipeWriter sent as a T, or nothing at the end.
+		' Bytes that are not one throw std.binary.DecodeError, and close this
+		unsafe function receive( T as Type const ) as Optional( of T )
+			return take_message( T, __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function receive( T as Type const, readonly token as std.task.Token ) as Optional( of T )
+			return take_message( T, token.__State( ) )
+		endfunction
+
 		' Whether nothing more will come.  Waits for data or the end
 		unsafe function at_end( ) as Boolean
 			return ends_at( __AddressHandle( 0 ) )
@@ -469,7 +550,7 @@ namespace std.process
 			return ( std.sys.address( handle ) - 1 ) as Int32
 		endfunction
 
-		private unsafe function send( from as Handle, size as Int64, token as Handle )
+		private unsafe function push( from as Handle, size as Int64, token as Handle )
 			var fd = __Descriptor( )
 			var count = 0
 			var code = 0 as Int32
@@ -481,14 +562,51 @@ namespace std.process
 			endif
 		endfunction
 
+		' A message is the mark, the number of its type, its length and its
+		' bytes.  One that is only partly written leaves the reader nothing it can
+		' use, so the pipe is then closed
+		private unsafe function send_message( readonly value, token as Handle )
+			alias T = std.refl.typeof( value )
+			var payload = std.binary.encode( value )
+			const kind = std.binary.__TypeId( T )
+			var frame = std.binary.encode( __MessageMark )
+			frame.append_all( std.binary.encode( kind ) )
+			var length = payload.size( ) as UInt64
+			frame.append_all( std.binary.encode( length ) )
+			frame.append_all( payload )
+			var fd = __Descriptor( )
+			var count = 0
+			var code = 0 as Int32
+			var status = __WriteDescriptor( fd, std.sys.handle_of( frame ), frame.size( ), token, __Never, count, code )
+			if status <> __DescriptorReady then
+				if count > 0 then
+					close( )
+				endif
+				if status = __DescriptorFailed then
+					throw std.process.ProcessError( "Cannot write to the pipe: " + std.platform.posix.error_text( code ), code )
+				endif
+				throw std.task.CancelledError( )
+			endif
+		endfunction
+
+		' Writes value as one message, for PipeReader.receive in a program of the
+		' same build
+		unsafe function send( readonly value )
+			send_message( value, __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function send( readonly value, readonly token as std.task.Token )
+			send_message( value, token.__State( ) )
+		endfunction
+
 		private unsafe function send_text( readonly text as String, token as Handle )
 			var units = text.code_units( )
-			send( std.sys.handle_of( units ), units.size( ), token )
+			push( std.sys.handle_of( units ), units.size( ), token )
 		endfunction
 
 		private unsafe function send_bytes( readonly bytes as Byte[], token as Handle )
 			var copy = bytes
-			send( std.sys.handle_of( copy ), copy.size( ), token )
+			push( std.sys.handle_of( copy ), copy.size( ), token )
 		endfunction
 
 		unsafe function write( readonly text as String )
@@ -518,7 +636,7 @@ namespace std.process
 
 		' Writes the bytes of a view, which std.Sink uses
 		unsafe function write( readonly bytes as View( of Byte[] ) )
-			send( bytes.__Data( ), bytes.size( ), __AddressHandle( 0 ) )
+			push( bytes.__Data( ), bytes.size( ), __AddressHandle( 0 ) )
 		endfunction
 
 		function print( readonly value )

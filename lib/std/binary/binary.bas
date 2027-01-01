@@ -316,6 +316,88 @@ namespace std.binary
 		return ""
 	endfunction
 
+	' A number for what a T is made of, which is the same in every program that
+	' declares it the same way.  Bytes made for another number are not a T
+	unsafe function __TypeId( T as Type const ) as UInt64
+		when std.binary.__can( T, false ) then
+			var seen as String[]
+			return std.hash( std.binary.__Shape( T, seen ) )
+		else
+			const refused = std.binary.__require( T, false )
+			return 0u
+		endwhen
+	endfunction
+
+	' The names and types of all that a T holds
+	function __Shape( T as Type const, seen as String[] mutable ) as String
+		var name = std.refl.typename( T )
+		when std.binary.__is_raw( T ) or T is String then
+			return name
+		elsewhen std.refl.is_enum( T ) then
+			var shape = name + "{"
+			foreach e in std.refl.enumerators( T )
+				shape.append( e.name + "," )
+			next
+			return shape + "}"
+		elsewhen std.refl.is_valid( std.refl.rank( T ) ) then
+			alias E = std.refl.elementtype( T )
+			return name + "(" + std.binary.__Shape( E, seen ) + ")"
+		else
+			foreach other in seen
+				if other = name then
+					return name
+				endif
+			next
+			seen.append( name )
+			when std.refl.is_instantiation_of( T, std.Optional ) or std.refl.is_instantiation_of( T, std.Box ) or std.refl.is_instantiation_of( T, std.HashSet ) then
+				alias V = T.Value
+				return name + "(" + std.binary.__Shape( V, seen ) + ")"
+			elsewhen std.refl.is_instantiation_of( T, std.HashMap ) then
+				alias K = T.Key
+				alias V = T.Value
+				var key = std.binary.__Shape( K, seen )
+				return name + "(" + key + "," + std.binary.__Shape( V, seen ) + ")"
+			elsewhen std.refl.is_customized( std.Binary( of T ) ) then
+				alias B = std.Binary( of T )
+				when std.refl.member_line_count( B ) > 0 then
+					var shape = name + "("
+					foreach line in std.refl.member_lines( B )
+						alias V = std.refl.typeof( std.refl.member( std.refl.value( T ), line ) )
+						shape.append( line.name + ":" + std.binary.__Shape( V, seen ) + "," )
+					next
+					return shape + ")"
+				elsewhen std.binary.__has_function( B, "write" ) or std.binary.__has_function( B, "read" ) then
+					' What its functions write is not known from the type
+					return "custom " + name
+				else
+					return std.binary.__ShapeOfMembers( T, seen )
+				endwhen
+			elsewhen std.refl.is_variant( T ) then
+				var shape = name + "|"
+				foreach alt in std.refl.alternatives( T )
+					shape.append( alt.name )
+					when std.refl.has_payload( alt ) then
+						alias P = std.refl.typeof( alt )
+						shape.append( ":" + std.binary.__Shape( P, seen ) )
+					endwhen
+					shape.append( "," )
+				next
+				return shape
+			else
+				return std.binary.__ShapeOfMembers( T, seen )
+			endwhen
+		endwhen
+	endfunction
+
+	function __ShapeOfMembers( T as Type const, seen as String[] mutable ) as String
+		var shape = std.refl.typename( T ) + "{"
+		foreach m in std.refl.all_members( T )
+			alias V = std.refl.typeof( m )
+			shape.append( m.name + ":" + std.binary.__Shape( V, seen ) + "," )
+		next
+		return shape + "}"
+	endfunction
+
 	function __write( out as std.binary.Writer mutable, readonly value )
 		alias T = std.refl.typeof( value )
 		when std.binary.__is_raw( T ) then
