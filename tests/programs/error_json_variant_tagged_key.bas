@@ -13,6 +13,6 @@ endclass
 
 function Main( ) as Int32
 	var c as C
-	std.io.println( std.json.to_string( c ) )
+	std.io.println( std.json.to_json( c ) )
 	return 0
 endfunction

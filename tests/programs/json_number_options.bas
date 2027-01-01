@@ -55,7 +55,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -64,7 +64,7 @@ endfunction
 
 function refuses( readonly value )
 	try
-		std.io.println( std.json.to_string( value ) )
+		std.io.println( std.json.to_json( value ) )
 	catch( e as std.json.Error )
 		_ = e
 		std.io.println( "not written" )
@@ -72,22 +72,22 @@ function refuses( readonly value )
 endfunction
 
 function Main( ) as Int32
-	var floats = std.json.parse( Floats, "{\"a\":\"NaN\",\"b\":[\"Inf\",\"-Infinity\",1.5],\"c\":\"1234.5\"}" )
-	var text = std.json.to_string( floats )
+	var floats = std.json.from_json( Floats, "{\"a\":\"NaN\",\"b\":[\"Inf\",\"-Infinity\",1.5],\"c\":\"1234.5\"}" )
+	var text = std.json.to_json( floats )
 	std.io.println( text )
-	std.io.println( "{}", std.json.to_string( std.json.parse( Floats, text ) ) = text )
+	std.io.println( "{}", std.json.to_json( std.json.from_json( Floats, text ) ) = text )
 
 	var formats as Formats
-	std.io.println( std.json.to_string( formats ) )
+	std.io.println( std.json.to_json( formats ) )
 
 	var zeros as Zeros
-	var written = std.json.to_string( zeros )
+	var written = std.json.to_json( zeros )
 	std.io.println( written )
 
-	var maybe = std.json.parse( Maybe, "{\"maybe\":[5,\"7\"],\"big\":\"12\"}" )
-	std.io.println( "{} {}", std.json.to_string( maybe ), maybe.big )
-	var back = std.json.parse( Zeros, written )
-	std.io.println( "{} {}", back.point = 0.0, std.json.to_string( back ) = written )
+	var maybe = std.json.from_json( Maybe, "{\"maybe\":[5,\"7\"],\"big\":\"12\"}" )
+	std.io.println( "{} {}", std.json.to_json( maybe ), maybe.big )
+	var back = std.json.from_json( Zeros, written )
+	std.io.println( "{} {}", back.point = 0.0, std.json.to_json( back ) = written )
 
 	var only = NanOnly( )
 	var zero = 0.0

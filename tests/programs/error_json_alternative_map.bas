@@ -12,6 +12,6 @@ endcustomize
 
 function Main( ) as Int32
 	var map as std.HashMap( of String, Int64 )
-	std.io.println( std.json.to_string( map, Short ) )
+	std.io.println( std.json.to_json( map, Short ) )
 	return 0
 endfunction

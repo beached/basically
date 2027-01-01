@@ -19,7 +19,7 @@ endclass
 
 function check( readonly text )
 	try
-		_ = std.json.parse( std.BigInt, text )
+		_ = std.json.from_json( std.BigInt, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -28,13 +28,13 @@ endfunction
 
 function Main( ) as Int32
 	var digits = "123456789012345678901234567890123456789012345678901234567890"
-	var big = std.json.parse( std.BigInt, digits )
-	std.io.println( std.json.to_string( big ) )
+	var big = std.json.from_json( std.BigInt, digits )
+	std.io.println( std.json.to_json( big ) )
 
 	var text = "{\"big\":-99999999999999999999999999999999999999999,\"list\":[0,1],\"maybe\":340282366920938463463374607431768211456}"
-	var totals = std.json.parse( Totals, text )
-	std.io.println( std.json.to_string( totals ) )
-	std.io.println( std.json.to_string( totals ) = text )
+	var totals = std.json.from_json( Totals, text )
+	std.io.println( std.json.to_json( totals ) )
+	std.io.println( std.json.to_json( totals ) = text )
 
 	check( "1.5" )
 	check( "01" )

@@ -28,7 +28,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -45,30 +45,30 @@ endfunction
 
 function Main( ) as Int32
 	var text = "{\"letter\":\"A\",\"point\":\"é\",\"byte\":200,\"bytes\":\"aGVsbG8=\",\"fixed\":\"AQID\",\"none\":\"\"}"
-	var small = std.json.parse( Small, text )
-	var written = std.json.to_string( small )
+	var small = std.json.from_json( Small, text )
+	var written = std.json.to_json( small )
 	std.io.println( written )
-	var hello = std.json.to_string( small.bytes ) = std.json.to_string( bytes_of( "hello" ) )
+	var hello = std.json.to_json( small.bytes ) = std.json.to_json( bytes_of( "hello" ) )
 	var said = "?"
 	if hello then
 		said = "hello"
 	endif
 	std.io.println( "{} {}", written = text, said )
 
-	var points = std.json.parse( std.HashMap( of CodePoint, Int64 ), "{\"é\":1}" )
+	var points = std.json.from_json( std.HashMap( of CodePoint, Int64 ), "{\"é\":1}" )
 	points[CodePoint( "a" )] = 0
-	var units = std.json.parse( std.HashMap( of Char8, Boolean ), "{\"x\":true}" )
-	var both = std.json.to_string( points )
-	var ordered = std.json.parse( std.HashMap( of CodePoint, Int64 ), both ) = points
-	std.io.println( "{} {}", points.size( ), std.json.to_string( units ) )
+	var units = std.json.from_json( std.HashMap( of Char8, Boolean ), "{\"x\":true}" )
+	var both = std.json.to_json( points )
+	var ordered = std.json.from_json( std.HashMap( of CodePoint, Int64 ), both ) = points
+	std.io.println( "{} {}", points.size( ), std.json.to_json( units ) )
 	std.io.println( "{}", ordered )
 
 	var numbers = { 1, 2, 3 }
 	var hi = bytes_of( "hi" )
 	var digits = bytes_of( "text" )
 	var view = std.Char8View( digits )
-	std.io.println( "{} {} {} {}", std.json.to_string( numbers.view( ) ), std.json.to_string( numbers.view( 1, 2 ) ), std.json.to_string( hi.view( ) ), std.json.to_string( view ) )
-	std.io.println( "{} {} {} {}", std.json.to_string( "f" ), std.json.to_string( bytes_of( "f" ) ), std.json.to_string( bytes_of( "fo" ) ), std.json.to_string( bytes_of( "foo" ) ) )
+	std.io.println( "{} {} {} {}", std.json.to_json( numbers.view( ) ), std.json.to_json( numbers.view( 1, 2 ) ), std.json.to_json( hi.view( ) ), std.json.to_json( view ) )
+	std.io.println( "{} {} {} {}", std.json.to_json( "f" ), std.json.to_json( bytes_of( "f" ) ), std.json.to_json( bytes_of( "fo" ) ), std.json.to_json( bytes_of( "foo" ) ) )
 
 	check( Byte[], "\"Zg=\"" )
 	check( Byte[], "\"Zh==\"" )
@@ -77,8 +77,8 @@ function Main( ) as Int32
 	check( CodePoint, "\"ab\"" )
 	check( Char8, "\"é\"" )
 	try
-		var high = std.json.parse( String, "\"é\"" ).code_units( )[0]
-		_ = std.json.to_string( high )
+		var high = std.json.from_json( String, "\"é\"" ).code_units( )[0]
+		_ = std.json.to_json( high )
 		std.io.println( "written" )
 	catch( e as std.json.Error )
 		_ = e

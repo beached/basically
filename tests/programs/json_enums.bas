@@ -35,7 +35,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read {}", std.refl.typename( T ) )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -43,19 +43,19 @@ function check( T as Type const, readonly text )
 endfunction
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Color.dark ) )
-	std.io.println( std.json.to_string( { Color.dark } ) = "[2]" )
+	std.io.println( std.json.to_json( Color.dark ) )
+	std.io.println( std.json.to_json( { Color.dark } ) = "[2]" )
 
 	var paint as Paint
 	paint.many.append( Color.red )
 	paint.many.append( Color.green )
 	paint.maybe = Optional( of Color )( Color.red )
-	var text = std.json.to_string( paint )
+	var text = std.json.to_json( paint )
 	std.io.println( text )
 
-	var back = std.json.parse( Paint, "{\"plain\":1,\"named\":\"red\",\"either\":1,\"many\":[\"dark green\",\"red\"],\"maybe\":\"red\",\"declared\":\"large\"}" )
+	var back = std.json.from_json( Paint, "{\"plain\":1,\"named\":\"red\",\"either\":1,\"many\":[\"dark green\",\"red\"],\"maybe\":\"red\",\"declared\":\"large\"}" )
 	std.io.println( "{} {} {} {} {} {}", back.plain, back.named, back.either, back.many[0], back.maybe.value( ), back.declared )
-	std.io.println( std.json.parse( Paint, text ).named )
+	std.io.println( std.json.from_json( Paint, text ).named )
 
 	check( Color, "3" )
 	check( Size, "\"medium\"" )

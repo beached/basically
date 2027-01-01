@@ -8,13 +8,13 @@ V3 retains V2's demand-driven object parsing, compile-time-sized member location
 
 ## Status and remaining work
 
-As of 2026-12-31. How to use it is in the [user guide](json.md); this section is what is built and what is left. The code is in `lib/std/json`: `json.bas` (writing, value mappings), `reader.bas`, `classes.bas` (classes, `to_string`, `write`, `parse`) and `ascii.bas`. The tests are `tests/programs/json_*.bas` and `error_json_*.bas`. `json_fuzz_reader.bas` compares the reader and `skip` with a simple reference reader on generated input, from a fixed seed.
+As of 2026-12-31. How to use it is in the [user guide](json.md); this section is what is built and what is left. The code is in `lib/std/json`: `json.bas` (writing, value mappings), `reader.bas`, `classes.bas` (classes, `to_json`, `write`, `from_json`) and `ascii.bas`. The tests are `tests/programs/json_*.bas` and `error_json_*.bas`. `json_fuzz_reader.bas` compares the reader and `skip` with a simple reference reader on generated input, from a fixed seed.
 
 ### What works
 
 | Area                      | Built                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 |---------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Calls                     | `to_string( value )`, `write( sink, value )`, `parse( T, source )`, each optionally with a named alternative                                                                                                                                                                                                                                                                                                                                                                                                |
+| Calls                     | `to_json( value )`, `write( sink, value )`, `from_json( T, source )`. Each takes mappings and options for the value, and the first and last take a named alternative instead                                                                                                                                                                                                                                                                                                                                |
 | Types, both ways          | `Boolean`, integers up to 128-bit, floats, `String`, arrays of one size, fixed or not, `std.HashMap` as an object, whose keys can be `String`, integers, `Boolean` or enums, all but `String` written in quotes, nullable types, enums, classes, to any depth                                                                                                                                                                                                                                               |
 | Value mappings            | a class with `write` or `parse`, or both, that a block picks with an annotation. `std.HashMap` is one, `std.json.map`, and a program's own works the same way                                                                                                                                                                                                                                                                                                                                               |
 | Keys and values           | `std.json.map` (an object), `std.json.entries( "name", "score" )` (objects with a key and a value) and `std.json.pairs` (arrays of two) are for a `std.HashMap` or an array of pairs: a `std.Tuple` of two, a `std.Entry`, or a class with two members, all public. An array keeps duplicates and a map takes the last. In an object, a key is `String`, a number, `Boolean`, `Char8`, `CodePoint`, an enum by its enumerator's name or what `name` gives it, or a class that converts to and from `String` |
@@ -30,11 +30,11 @@ As of 2026-12-31. How to use it is in the [user guide](json.md); this section is
 | Arrays with several sizes | any number of them, as arrays of arrays. The rows have to be the same length                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Number options            | each an annotation of its own on a member or block line, for numbers and what holds them (arrays, maps, nullables, `std.BigInt`): `quoted` or `number_or_quoted` (written as a number, read from either); `allow_nan`, `allow_infinity`, `allow_non_finite`; `scientific`, `decimal` and `significant_digits`, the last two taking a count as `decimal( 2 )`; `negative_zero_as_zero`, `negative_zero_as_real`. An option for floats on a member with none is a compile error                               |
 | Member mappings           | a value mapping as an annotation on a member or a block line. One with `takes( T )` is used for the first type it takes, going down through nullables, arrays and maps; any other is for the member's own type. A member can have several, with number options, and each is used once, for what it takes: `entries` shapes a map while `date` and `quoted` go on to its values                                                                                                                              |
-| Single value types        | a block function marked `@std.json.value`, with `construct` to read                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Single value types        | `std.json.as_value` on a class or block: the one member or function is written without a key or braces. Its annotations for how it is written apply                                                                                                                                                                                                                                                                                                                                                         |
 | Classes                   | all members public with no constructor: nothing to write. Others: `reflect` or `reflect_all` to write, and a `construct` in a block to read                                                                                                                                                                                                                                                                                                                                                                 |
 | Annotations               | `name`, `ignored`, `default_value` (reading), `write_null` (writing), `reflect`, `reflect_all`, `use( of Name )( )`, `enum_string`, `enum_string_or_number`, `strict` (reading, on a class or block)                                                                                                                                                                                                                                                                                                        |
 | Blocks                    | member lines with their own keys, `construct`, computed output functions, in the order written; `as Name` alternatives                                                                                                                                                                                                                                                                                                                                                                                      |
-| By hand                   | `Writer` and `PrettyWriter` for values, arrays and objects, which close what is open when they end; `Reader` for every JSON value, with `skip`, `position` and `seek`                                                                                                                                                                                                                                                                                                                                       |
+| By hand                   | `Writer` and `PrettyWriter` for values, enums as text, arrays and objects, which close what is open when they end; `Reader` for every JSON value, with `skip`, `position` and `seek`                                                                                                                                                                                                                                                                                                                        |
 | Sources and sinks         | read from `String`, `Byte[]` and `std.io.MappedFile`; write to `String`, `Byte[]`, `std.io.File` and `std.io.out`                                                                                                                                                                                                                                                                                                                                                                                           |
 | Mapping checks            | compile errors for two members with one key, a `std.json` member annotation on a whole class or block, `reflect` on a block, a public field in a block (usually a member line written with a type), two annotations of a member for one type or the same one twice, and an alternative for a type that the value cannot hold                                                                                                                                                                                |
 | Reading checks            | structure everywhere, and everything about a value that is parsed. The reader now also fully checks skipped values, which is [not promised](#what-reading-checks). Missing members; the first of a duplicated key of a class is used, and the last of a map's; number ranges; at most 512 deep; a `ParseError` with a reason and byte offset                                                                                                                                                                |
@@ -58,26 +58,21 @@ In the order suggested.
 * Shorter compile errors. A type that cannot be read is reported through the `where` of `std.Source`, with the reason at the end of a long message
 * Keep the [user guide](json.md) in step with the library
 
-**2. Finish `Writer`** ([table](#the-writer-and-reader))
+**2. The mapping protocol in full** ([composition](#mapping-protocol-and-composition))
 
-* `write_enum_string` and `write_enum_string_or_number`
-
-**3. The mapping protocol in full** ([composition](#mapping-protocol-and-composition))
-
-* A mapping object at the call, and on a `@std.json.value` function
 * The options of `string` and `boolean`
 * The `converted` adapter and `raw`, which are left for now
 * Arrays, strings, numbers and nullable types as value mapping objects. Only `std.json.map` is one; the rest are built into the type dispatch
 * Member lines that name an accessor, and `write_null` on a whole class
 * The mappings of keys and values for a program's own containers, which needs [`foreach` over your own ranges](#6a-foreach-over-your-own-ranges). A member's `enum_string` does not reach the keys of an object
 
-**4. Speed**
+**3. Speed**
 
 * The SIMD structural index behind the same `Reader` functions, with tests across block boundaries
 * `read_string` copies the text twice, to decode and then to check it. `read_text`, to lend it without copying
 * Compile time: the move and throw analyses still walk what an evaluation reaches, and each new function means generating code again
 
-**5. Later**
+**4. Later**
 
 * `each` and `Elements`, to visit array elements without making the array. `Elements` needs `foreach` over your own ranges ([6a](#6a-foreach-over-your-own-ranges))
 * The document view and `ValueLocation`
@@ -129,8 +124,8 @@ class Person
 	var age = 0
 endclass
 
-var text = std.json.to_string( person )        ' {"name":"Ann","age":42}
-var back = std.json.parse( Person, text )
+var text = std.json.to_json( person )        ' {"name":"Ann","age":42}
+var back = std.json.from_json( Person, text )
 ```
 
 ## What the developer writes
@@ -613,11 +608,16 @@ Conversion mappings and ordinary mapping classes should not require a `Mapping( 
 
 ### A type that is a single value
 
-A class of your own can be written as one JSON value.  `@std.json.value` marks the function that gives it, and `construct` builds the type back. Other public functions in a block are written as object members, so the mark is needed:
+A class can be made to look like a plain value in JSON, such as a `UserId` written as `7` and not `{"number":7}`.  `@std.json.as_value` says so, on the class or on its block, and exactly one member, member line or public function is then written, without a key or braces. It is a property of the type, so it is not an annotation of the function:
 
 ```basic
+@std.json.as_value
+class UserId
+	var number = 0
+endclass
+
+@std.json.as_value
 customize std.json.Mapping( of Money )
-	@std.json.value
 	function cents( readonly money as Money ) as Int64
 		return money.cents( )
 	endfunction
@@ -628,7 +628,7 @@ customize std.json.Mapping( of Money )
 endcustomize
 ```
 
-The result type picks the child mapping: signed integers use `signed`, unsigned `unsigned`, floats `real`, `String` `string`. Another can be named beside the mark, such as `@std.json.unsigned` for an `Int64` that is never negative. A compatible explicit composed mapping can also describe an array or object representation. The options of the child mapping still apply. Ordinary owning representation values use the same conversion mechanism as the reusable adapter; the scoped lexical overload below is the lower-level alternative.
+The result type picks the child mapping: signed integers use `signed`, unsigned `unsigned`, floats `real`, `String` `string`. Another can be named on the member or function, such as `@std.json.unsigned` for an `Int64` that is never negative. A compatible explicit composed mapping can also describe an array or object representation. The options of the child mapping still apply. Ordinary owning representation values use the same conversion mechanism as the reusable adapter; the scoped lexical overload below is the lower-level alternative.
 
 To use this for one member only, make it an alternative, `as CentsOnly`, and select it with `@std.json.use( of CentsOnly )( )`.
 
@@ -641,8 +641,8 @@ The parameter type of `construct` says what the class is given, and so who valid
 | `std.Char8View`               | validated lexical text as it is in the input | library for JSON syntax; class for domain |
 
 ```basic
+@std.json.as_value
 customize std.json.Mapping( of std.BigInt )    ' proposed; std.json_bigint does this with a value mapping
-	@std.json.value
 	@std.json.number( )
 	function text( readonly value as std.BigInt ) as String
 		return value as String
@@ -777,8 +777,8 @@ customize std.json.Mapping( of Foo ) as ShortFoo
     ' If Foo needs further arguments, supply defaults or a construct here.
 endcustomize
 
-var text = std.json.to_string( foo, ShortFoo )
-var back = std.json.parse( Foo, text, ShortFoo )     ' still a Foo
+var text = std.json.to_json( foo, ShortFoo )
+var back = std.json.from_json( Foo, text, ShortFoo )     ' still a Foo
 
 class Box
 	@std.json.use( of ShortFoo )( ) var contents as Foo
@@ -797,14 +797,7 @@ Preserve these existing `std.json.use` semantics: `use( of Name )( )` selects a 
 
 ### Explicit mappings at the call
 
-In addition to ordinary deduced calls and the existing named-alternative argument, allow a composed value mapping to be supplied for just the root value, without a named customization or enclosing class. Proposed distinct entry points (the exact API spelling is open):
-
-```basic
-var values = std.json.parse_with( uuid_list, UUID[], text )
-var text = std.json.to_string_with( uuid_list, values )
-```
-
-Unlike the type-wide alternative argument to `parse` or `to_string`, this is a local representation selection, not a global replacement of every occurrence of a Basically type. Any inferred children or independently selected mappings retain their own resolution rules. Equivalent explicit mapping selection must be available to writing to a sink, located-value parsing and array iteration; the exact signatures can share the existing APIs where unambiguous.
+Built. Value mappings, number options and the enum annotations follow the value, or the source: `std.json.to_json( scores, std.json.map, std.json.quoted )`. They follow the rules of a member's annotations, so a mapping with `takes( T )` goes down through nullables, arrays and maps. A type in that place is still a named alternative, which is a type-wide choice. A call cannot yet have both.
 
 ### Container capabilities
 
@@ -815,7 +808,7 @@ Initially implement built-in arrays and `HashMap`. Design the algorithms so that
 ## Writing
 
 ```basic
-var text = std.json.to_string( value )
+var text = std.json.to_json( value )
 std.json.write( out, value )                          ' any sink
 
 var w = std.json.PrettyWriter( of String )( "" )      ' indented
@@ -851,7 +844,7 @@ endnamespace
 * A sink that fails or is full throws; a successful write consumes or copies the entire supplied range, handling short writes internally
 * Buffer small writes where useful (e.g. a reusable buffered sink for a file or socket). Do not force an extra buffering copy on in-memory sinks.
 
-A `String` must hold valid UTF-8.  `to_string` collects bytes and makes the `String` at the end with the `promise_valid_data` constructor, as the writing side only produces valid UTF-8. Writing into a `String` that already exists has to check, as anyone can call that sink with any bytes. A UTF-8 sequence may be split across general byte-sink writes: either require complete UTF-8 chunks for that particular String sink or maintain incremental validation state. Collecting a byte buffer and making a String once at the end is the preferred `to_string` path.
+A `String` must hold valid UTF-8.  `to_json` collects bytes and makes the `String` at the end with the `promise_valid_data` constructor, as the writing side only produces valid UTF-8. Writing into a `String` that already exists has to check, as anyone can call that sink with any bytes. A UTF-8 sequence may be split across general byte-sink writes: either require complete UTF-8 chunks for that particular String sink or maintain incremental validation state. Collecting a byte buffer and making a String once at the end is the preferred `to_json` path.
 
 ### Writing by hand
 
@@ -1044,7 +1037,7 @@ endfunction )
 * `each( T, source, work )` takes a JSON array at the top. An array further in is reached by its path or a `ValueLocation`, such as `each( Order, source, work, "result.orders" )`
 * `work` is given each element in order, and can move it or keep it, as it owns it
 * If `work` returns a `Boolean`, `false` stops early. What follows is then not parsed or checked
-* Elements use the type's resolved mapping, a named alternative, or an explicit value mapping, as `parse` does
+* Elements use the type's resolved mapping, a named alternative, or an explicit value mapping, as `from_json` does
 * An error in an element is found when it is reached, after `work` has been given the ones before it
 * The same walk gives the members of an object, as a key and a value, for maps and aggregates over them
 * This is for input in memory. With [streaming](#streaming), `work` and its signature stay the same, and only one element needs to be in the buffer
@@ -1222,11 +1215,11 @@ The writer's interface is to end up close to `json_writer` in JSON Link:
 | `add_key`, `write_key_value`                                  | the same, and either with a mapping                                                                   | built |
 | `write_array_values`                                          | the same                                                                                              | built |
 | `finalize`, which closes what is open, and `reset`            | the same, and the writer finalizes when it ends                                                       | built |
-| `write_enum_string`, `write_enum_string_or_number`            | the same                                                                                              | to do |
+| `write_enum_string`, `write_enum_string_or_number`            | the same                                                                                              | built |
 
 ### 3. Writing classes
 
-* std.json.Mapping, to_string and write; separate resolution from execution and build effective member/output/construction descriptors.
+* std.json.Mapping, to_json and write; separate resolution from execution and build effective member/output/construction descriptors.
 * Implement the writing side of the generic conversion mapping and explicit nested composition; generic array and nullable mappings call their children through the public protocol.
 * Implement explicit mapping objects at the root and on members, on the writing side; preserve named `use` resolution semantics.
 * Classes, arrays, String, numbers and Boolean at any depth
@@ -1296,7 +1289,7 @@ Done when it gives what `each` gives, stops on `break` without reading further, 
 
 * Nullable types, maps and enums
 * number, boolean, string, raw, object, array, map and tuple
-* [Single value types](#a-type-that-is-a-single-value): `@std.json.value`, and `construct` from a value or a `std.Char8View`
+* [Single value types](#a-type-that-is-a-single-value): `std.json.as_value`, and `construct` from a value or a `std.Char8View`
 * Complete alternative mappings, at the call and with `use( of Name )( )`, and explicit root/member value mapping selection across all supported representations.
 * Extend already-defined nested composition/annotation rules to the remaining value classes; add container-capability extension tests. The general composition protocol is not deferred until this step.
 * Owning dynamic Value if needed for LSP/JSON-RPC; use the existing reader/writer, not a second parsing core.

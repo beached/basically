@@ -34,8 +34,8 @@ endclass
 
 function Main( ) as Int32
 	var text = "{\"scores\":[{\"key\":\"bo\",\"value\":\"5\"}],\"dates\":[{\"key\":\"bo\",\"value\":\"29/02/2024\"}],\"numbers\":[{\"name\":\"7\",\"score\":\"2.50\"}],\"shifts\":{\"a\":\"01/03/2024\",\"a\":\"02/03/2024\"},\"mixed\":[\"29/02/2024\",\"3\"]}"
-	var a = std.json.parse( A, text )
-	var written = std.json.to_string( a )
+	var a = std.json.from_json( A, text )
+	var written = std.json.to_json( a )
 	std.io.println( written )
 	std.io.println( "{}", written = text )
 	return 0

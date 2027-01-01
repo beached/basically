@@ -78,24 +78,24 @@ function Main( ) as Int32
 	var shape as Shape
 	shape.corners.append( Point( ) )
 	shape.corners.append( Point( ) )
-	std.io.println( std.json.to_string( shape ) )
+	std.io.println( std.json.to_json( shape ) )
 	shape.note = Optional( of String )( "n" )
 	shape.parent = Optional( of Point )( Point( ) )
-	std.io.println( std.json.to_string( shape.note ) + std.json.to_string( shape.parent ) )
+	std.io.println( std.json.to_json( shape.note ) + std.json.to_json( shape.parent ) )
 	var nothing as Nothing
-	std.io.println( std.json.to_string( nothing ) )
+	std.io.println( std.json.to_json( nothing ) )
 	var tree as Node
 	tree.children.append( Node( ) )
-	std.io.println( std.json.to_string( tree ) )
+	std.io.println( std.json.to_json( tree ) )
 	var account as Account
 	var counter as Counter
 	var token as Token
-	std.io.println( std.json.to_string( account ) + std.json.to_string( counter ) + std.json.to_string( token ) )
+	std.io.println( std.json.to_json( account ) + std.json.to_json( counter ) + std.json.to_json( token ) )
 	var box as Box
 	box.spares.append( Size( ) )
-	std.io.println( std.json.to_string( box ) )
+	std.io.println( std.json.to_json( box ) )
 	var size as Size
-	std.io.println( std.json.to_string( size, Tall ) )
+	std.io.println( std.json.to_json( size, Tall ) )
 
 	var w = std.json.PrettyWriter( of String )( "" )
 	w.write_value( { Point( ) } )

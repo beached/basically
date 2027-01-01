@@ -39,7 +39,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -48,14 +48,14 @@ endfunction
 
 function Main( ) as Int32
 	var spans as Spans
-	var text = std.json.to_string( spans )
+	var text = std.json.to_json( spans )
 	std.io.println( text )
 
-	var others = std.json.parse( Others, "{\"ym\":\"2024-02\",\"md\":\"02-29\",\"weekday\":\"Thu\",\"local\":\"2024-02-29T13:14:15\",\"utc\":\"2024-02-29T13:14:15\",\"gps\":\"2024-02-29T13:14:15\"}" )
-	var written = std.json.to_string( others )
+	var others = std.json.from_json( Others, "{\"ym\":\"2024-02\",\"md\":\"02-29\",\"weekday\":\"Thu\",\"local\":\"2024-02-29T13:14:15\",\"utc\":\"2024-02-29T13:14:15\",\"gps\":\"2024-02-29T13:14:15\"}" )
+	var written = std.json.to_json( others )
 	std.io.println( written )
-	std.io.println( std.json.to_string( std.json.parse( Spans, text ) ) = text )
-	std.io.println( std.json.to_string( std.json.parse( Others, written ) ) = written )
+	std.io.println( std.json.to_json( std.json.from_json( Spans, text ) ) = text )
+	std.io.println( std.json.to_json( std.json.from_json( Others, written ) ) = written )
 
 	check( std.calendar.Month, "13" )
 	check( LocalSeconds, "\"2024-02-29T13:14:15Z\"" )

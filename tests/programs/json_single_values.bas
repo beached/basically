@@ -25,8 +25,8 @@ class Money
 	endfunction
 endclass
 
+@std.json.as_value
 customize std.json.Mapping( of Money )
-	@std.json.value
 	function cents( readonly money as Money ) as Int64
 		return money.cents( )
 	endfunction
@@ -47,8 +47,8 @@ class Code
 	var letter = "a"
 endclass
 
+@std.json.as_value
 customize std.json.Mapping( of Code )
-	@std.json.value
 	function text( readonly code as Code ) as String
 		return "#" + code.letter
 	endfunction
@@ -64,8 +64,8 @@ class Paint
 	var shade = Shade.dark
 endclass
 
+@std.json.as_value
 customize std.json.Mapping( of Paint )
-	@std.json.value
 	@std.json.enum_string
 	function shade( readonly paint as Paint ) as Shade
 		return paint.shade
@@ -85,21 +85,21 @@ class Order
 endclass
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Money( 250 ) ) )
+	std.io.println( std.json.to_json( Money( 250 ) ) )
 
 	var order as Order
 	order.fees.append( Money( 5 ) )
 	order.fees.append( Money( 7 ) )
-	std.io.println( std.json.to_string( order ) )
+	std.io.println( std.json.to_json( order ) )
 
-	var back = std.json.parse( Order, "{\"price\":250,\"fees\":[5,7],\"tip\":9,\"code\":\"#a\",\"shade\":\"dark\"}" )
+	var back = std.json.from_json( Order, "{\"price\":250,\"fees\":[5,7],\"tip\":9,\"code\":\"#a\",\"shade\":\"dark\"}" )
 	std.io.println( "{} {} {} {} {}", back.price.cents( ), back.fees[1].cents( ), back.tip.value( ).cents( ), back.code.letter, back.shade.shade )
 
-	std.io.println( std.json.to_string( Money( 250 ), Spelled ) )
-	std.io.println( std.json.parse( Money, " 250 " ).cents( ) )
+	std.io.println( std.json.to_json( Money( 250 ), Spelled ) )
+	std.io.println( std.json.from_json( Money, " 250 " ).cents( ) )
 
 	try
-		_ = std.json.parse( Money, "\"250\"" )
+		_ = std.json.from_json( Money, "\"250\"" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
 	endtry

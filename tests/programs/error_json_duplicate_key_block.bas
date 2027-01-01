@@ -15,6 +15,6 @@ customize std.json.Mapping( of Box )
 endcustomize
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Box( ) ) )
+	std.io.println( std.json.to_json( Box( ) ) )
 	return 0
 endfunction

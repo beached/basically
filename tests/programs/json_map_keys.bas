@@ -32,14 +32,14 @@ enum Loose
 endenum
 
 function round( T as Type const, readonly text as String, readonly key )
-	var map = std.json.parse( T, text )
-	var written = std.json.to_string( map )
+	var map = std.json.from_json( T, text )
+	var written = std.json.to_json( map )
 	std.io.println( "{} {}", written, map[key] )
 endfunction
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -56,7 +56,7 @@ function Main( ) as Int32
 	check( std.HashMap( of Plain, Int64 ), "{\"7\":1}" )
 	check( std.HashMap( of Color, Int64 ), "{\"1\":1}" )
 	check( std.HashMap( of Boolean, Int64 ), "{\"yes\":1}" )
-	var same = std.json.parse( std.HashMap( of Int64, Int64 ), "{\"1\":1,\"1\":2}" )
+	var same = std.json.from_json( std.HashMap( of Int64, Int64 ), "{\"1\":1,\"1\":2}" )
 	std.io.println( "{} {}", same.size( ), same[1] )
 	round( std.HashMap( of Loose, Int64 ), "{\"1\":1}", Loose.b )
 	return 0

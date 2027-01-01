@@ -80,7 +80,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -89,29 +89,29 @@ endfunction
 
 function Main( ) as Int32
 	var text = "[2.5,\"a\",true,null,[1,2],{\"x\":1,\"y\":2}]"
-	var any = std.json.parse( Any[], text )
-	var written = std.json.to_string( any )
+	var any = std.json.from_json( Any[], text )
+	var written = std.json.to_json( any )
 	std.io.println( written )
 	std.io.println( "{}", written = text )
 
-	var shapes = std.json.parse( Shape[], "[{\"y\":2,\"x\":1,\"type\":\"Circle\"},{\"type\":\"None\",\"extra\":1}]" )
-	var shape_text = std.json.to_string( shapes )
+	var shapes = std.json.from_json( Shape[], "[{\"y\":2,\"x\":1,\"type\":\"Circle\"},{\"type\":\"None\",\"extra\":1}]" )
+	var shape_text = std.json.to_json( shapes )
 	std.io.println( shape_text )
-	std.io.println( "{}", std.json.to_string( std.json.parse( Shape[], shape_text ) ) = shape_text )
+	std.io.println( "{}", std.json.to_json( std.json.from_json( Shape[], shape_text ) ) = shape_text )
 	var pretty = std.json.PrettyWriter( of String )( "" )
 	pretty.write_value( shapes )
 	pretty.finalize( )
-	std.io.println( "{}", std.json.to_string( std.json.parse( Shape[], pretty.output.out ) ) = shape_text )
+	std.io.println( "{}", std.json.to_json( std.json.from_json( Shape[], pretty.output.out ) ) = shape_text )
 
-	var items = std.json.parse( Items, "{\"items\":[{\"value\":{\"x\":1,\"y\":2},\"type\":\"Point\"},{\"type\":\"a number\",\"value\":5},{\"type\":\"None\"}]}" )
-	var items_text = std.json.to_string( items )
+	var items = std.json.from_json( Items, "{\"items\":[{\"value\":{\"x\":1,\"y\":2},\"type\":\"Point\"},{\"type\":\"a number\",\"value\":5},{\"type\":\"None\"}]}" )
+	var items_text = std.json.to_json( items )
 	std.io.println( "{}", items_text = "{\"items\":[{\"type\":\"Point\",\"value\":{\"x\":1,\"y\":2}},{\"type\":\"a number\",\"value\":5},{\"type\":\"None\"}]}" )
 
-	var outer = std.json.parse( Outer, "{\"held\":5,\"more\":{\"held\":null,\"kind\":\"None\"},\"kind\":\"Number\"}" )
-	var outer_text = std.json.to_string( outer )
+	var outer = std.json.from_json( Outer, "{\"held\":5,\"more\":{\"held\":null,\"kind\":\"None\"},\"kind\":\"Number\"}" )
+	var outer_text = std.json.to_json( outer )
 	std.io.println( outer_text )
-	std.io.println( "{}", std.json.to_string( std.json.parse( Outer, outer_text ) ) = outer_text )
-	std.io.println( "{}", std.json.parse( Holder, "{\"kind\":\"Number\",\"held\":7}" ).held is Small.Number )
+	std.io.println( "{}", std.json.to_json( std.json.from_json( Outer, outer_text ) ) = outer_text )
+	std.io.println( "{}", std.json.from_json( Holder, "{\"kind\":\"Number\",\"held\":7}" ).held is Small.Number )
 
 	check( Shape, "{\"type\":\"Square\"}" )
 	check( Shape, "{\"x\":1}" )

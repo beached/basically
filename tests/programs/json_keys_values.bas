@@ -65,7 +65,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -74,24 +74,24 @@ endfunction
 
 function Main( ) as Int32
 	var text = "{\"headers\":{\"a\":\"1\",\"b\":\"2\",\"a\":\"3\"},\"named\":{\"x\":1,\"x\":2},\"tags\":{\"t\":[1,2]}}"
-	var request = std.json.parse( Request, text )
-	var written = std.json.to_string( request )
+	var request = std.json.from_json( Request, text )
+	var written = std.json.to_json( request )
 	std.io.println( written )
 	std.io.println( "{} {}", written = text, request.headers.size( ) )
 
-	var board = std.json.parse( Board, "{\"scores\":[{\"score\":5,\"other\":[],\"name\":\"bo\"},{\"name\":\"bo\",\"score\":9}]}" )
-	std.io.println( std.json.to_string( board ) )
+	var board = std.json.from_json( Board, "{\"scores\":[{\"score\":5,\"other\":[],\"name\":\"bo\"},{\"name\":\"bo\",\"score\":9}]}" )
+	std.io.println( std.json.to_json( board ) )
 	std.io.println( "bo {}", board.scores["bo"] )
 
 	var lists_text = "{\"by_list\":[{\"key\":[1,2],\"value\":true}]}"
-	var lists = std.json.parse( Lists, lists_text )
-	var lists_written = std.json.to_string( lists )
+	var lists = std.json.from_json( Lists, lists_text )
+	var lists_written = std.json.to_json( lists )
 	std.io.println( lists_written )
 	std.io.println( "{}", lists_written = lists_text )
 
-	var numbers = std.json.parse( Numbers, "{\"names\":[[7,\"a\"],[8,\"b\"],[7,\"c\"]],\"all\":[[1,\"a\"],[1,\"b\"]]}" )
+	var numbers = std.json.from_json( Numbers, "{\"names\":[[7,\"a\"],[8,\"b\"],[7,\"c\"]],\"all\":[[1,\"a\"],[1,\"b\"]]}" )
 	std.io.println( "{} {}", numbers.names.size( ), numbers.names[7] )
-	std.io.println( std.json.to_string( numbers.all ) )
+	std.io.println( std.json.to_json( numbers.all ) )
 	std.io.println( "{} {}", numbers.all.size( ), numbers.all[0][0] )
 
 	check( Board, "{\"scores\":[{\"name\":\"a\"}]}" )

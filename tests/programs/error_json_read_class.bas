@@ -7,6 +7,6 @@ class Account
 endclass
 
 function Main( ) as Int32
-	_ = std.json.parse( Account, "{}" )
+	_ = std.json.from_json( Account, "{}" )
 	return 0
 endfunction

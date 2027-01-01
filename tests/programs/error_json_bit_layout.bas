@@ -5,6 +5,6 @@ import std.json_bitset
 
 function Main( ) as Int32
 	var bits as std.Bitset( of UInt8 )
-	std.io.println( std.json.to_string( bits ) )
+	std.io.println( std.json.to_json( bits ) )
 	return 0
 endfunction

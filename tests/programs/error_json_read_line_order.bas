@@ -12,6 +12,6 @@ customize std.json.Mapping( of T )
 endcustomize
 
 function Main( ) as Int32
-	_ = std.json.parse( T, "{}" )
+	_ = std.json.from_json( T, "{}" )
 	return 0
 endfunction

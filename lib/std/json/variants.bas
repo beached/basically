@@ -24,13 +24,8 @@ namespace std.json
 						endwhen
 					endwhen
 				next
-			elsewhen std.json.__value_count( M ) <> 0 then
-				foreach item in std.refl.block_items( M )
-					when std.refl.has_annotation( item, std.json.__Value ) then
-						alias V = std.refl.typeof( std.refl.member( std.refl.value( M ), item )( std.refl.value( T ) ) )
-						return std.json.__kinds( V )
-					endwhen
-				next
+			elsewhen std.json.__is_as_value( T, M ) then
+				return std.json.__value_kinds( T, M )
 			else
 				kinds.append( std.json.Kind.object )
 			endwhen
@@ -61,11 +56,87 @@ namespace std.json
 			kinds.append( std.json.Kind.null )
 		elsewhen std.refl.is_valid( std.refl.rank( T ) ) or std.refl.is_instantiation_of( T, std.Tuple ) then
 			kinds.append( std.json.Kind.array )
+		elsewhen std.refl.has_annotation( T, std.json.__AsValue ) then
+			return std.json.__value_kinds( T, std.json.__NoBlock )
 		elsewhen std.refl.is_class( T ) then
 			kinds.append( std.json.Kind.object )
 		else
 			std.compile_error( "std.json: the kind of " + std.refl.typename( T ) + " in JSON is not known" )
 		endwhen
+		return kinds
+	endfunction
+
+	' The kinds of a single value T, which are those of the one thing it writes
+	function __value_kinds( T as Type const, M as Type const ) as std.json.Kind[]
+		_ = std.json.__check_as_value( T, M )
+		when std.json.__function_count( M ) <> 0 then
+			foreach item in std.refl.block_items( M )
+				when not std.refl.has_annotation( item, std.json.__Ignored ) and item.name <> "construct" then
+					alias V = std.refl.typeof( std.refl.member( std.refl.value( M ), item )( std.refl.value( T ) ) )
+					foreach a in std.refl.annotations( item )
+						alias A = std.refl.typeof( a )
+						when std.refl.is_instantiation_of( A, std.json.use ) or std.json.__is_value_mapping( A ) or std.json.__is_number_option( A ) then
+							std.compile_error( "std.json: untagged and intrusive cannot tell the kind of " + std.refl.typename( T ) + ", as " + item.name + " picks how it is written" )
+						endwhen
+					next
+					when std.refl.has_annotation( item, std.json.__EnumString ) then
+						return std.json.__enum_kinds( True, False )
+					elsewhen std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
+						return std.json.__enum_kinds( True, True )
+					else
+						return std.json.__kinds( V )
+					endwhen
+				endwhen
+			next
+		elsewhen std.refl.member_line_count( M ) <> 0 then
+			foreach line in std.refl.member_lines( M )
+				when not std.refl.has_annotation( line, std.json.__Ignored ) then
+					alias L = std.refl.typeof( line )
+					foreach a in std.refl.annotations( line )
+						alias A = std.refl.typeof( a )
+						when std.refl.is_instantiation_of( A, std.json.use ) or std.json.__is_value_mapping( A ) or std.json.__is_number_option( A ) then
+							std.compile_error( "std.json: untagged and intrusive cannot tell the kind of " + std.refl.typename( T ) + ", as " + line.name + " picks how it is written" )
+						endwhen
+					next
+					when std.refl.has_annotation( line, std.json.__EnumString ) then
+						return std.json.__enum_kinds( True, False )
+					elsewhen std.refl.has_annotation( line, std.json.__EnumStringOrNumber ) then
+						return std.json.__enum_kinds( True, True )
+					else
+						return std.json.__kinds( L )
+					endwhen
+				endwhen
+			next
+		else
+			foreach m in std.refl.all_members( T )
+				when m.index = std.json.__value_item( T, M ) then
+					alias F = std.refl.typeof( m )
+					foreach a in std.refl.annotations( m )
+						alias A = std.refl.typeof( a )
+						when std.refl.is_instantiation_of( A, std.json.use ) or std.json.__is_value_mapping( A ) or std.json.__is_number_option( A ) then
+							std.compile_error( "std.json: untagged and intrusive cannot tell the kind of " + std.refl.typename( T ) + ", as " + m.name + " picks how it is written" )
+						endwhen
+					next
+					when std.refl.has_annotation( m, std.json.__EnumString ) then
+						return std.json.__enum_kinds( True, False )
+					elsewhen std.refl.has_annotation( m, std.json.__EnumStringOrNumber ) then
+						return std.json.__enum_kinds( True, True )
+					else
+						return std.json.__kinds( F )
+					endwhen
+				endwhen
+			next
+		endwhen
+	endfunction
+
+	function __enum_kinds( text as Boolean, number as Boolean ) as std.json.Kind[]
+		var kinds as std.json.Kind[]
+		if text then
+			kinds.append( std.json.Kind.string )
+		endif
+		if number then
+			kinds.append( std.json.Kind.number )
+		endif
 		return kinds
 	endfunction
 

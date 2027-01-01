@@ -29,7 +29,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -38,8 +38,8 @@ endfunction
 
 function Main( ) as Int32
 	var text = "{\"text\":\"00000101\",\"list\":[true,false,true,false,false,false,false,false],\"number\":5,\"long\":\"110\",\"flags\":[[false,true]]}"
-	var holder = std.json.parse( Holder, text )
-	var written = std.json.to_string( holder )
+	var holder = std.json.from_json( Holder, text )
+	var written = std.json.to_json( holder )
 	std.io.println( written )
 	std.io.println( "{}", written = text )
 	check( Text, "{\"a\": \"101\"}" )

@@ -7,6 +7,6 @@ class Pair
 endclass
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Pair( ) ) )
+	std.io.println( std.json.to_json( Pair( ) ) )
 	return 0
 endfunction

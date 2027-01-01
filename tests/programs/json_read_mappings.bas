@@ -140,44 +140,44 @@ function show( readonly c as Connection )
 endfunction
 
 function Main( ) as Int32
-	show( std.json.parse( Connection, "{\"host\":\"a\"}" ) )
+	show( std.json.from_json( Connection, "{\"host\":\"a\"}" ) )
 	' An ignored member has no key, so one in the text is passed over
-	var full = std.json.parse( Connection, "{\"processed\":true,\"note\":\"x\",\"port\":1,\"host\":\"b\"}" )
+	var full = std.json.from_json( Connection, "{\"processed\":true,\"note\":\"x\",\"port\":1,\"host\":\"b\"}" )
 	show( full )
-	std.io.println( std.json.to_string( full ) )
+	std.io.println( std.json.to_json( full ) )
 
-	var r = std.json.parse( Rect, "{\"area\":99,\"height\":4,\"width\":3}" )
+	var r = std.json.from_json( Rect, "{\"area\":99,\"height\":4,\"width\":3}" )
 	std.io.println( "{} {}", r.width, r.height )
-	std.io.println( std.json.to_string( r ) )
+	std.io.println( std.json.to_json( r ) )
 
-	var p = std.json.parse( Person, "{\"years\":42,\"who\":\"ann\"}" )
+	var p = std.json.from_json( Person, "{\"years\":42,\"who\":\"ann\"}" )
 	p.show( )
-	std.io.println( std.json.to_string( p ) )
+	std.io.println( std.json.to_json( p ) )
 
-	var short = std.json.parse( Point, "{\"b\":9,\"a\":7}", Short )
+	var short = std.json.from_json( Point, "{\"b\":9,\"a\":7}", Short )
 	std.io.println( "{} {}", short.x, short.y )
 
-	var seg = std.json.parse( Segment, "{\"from_point\":{\"x\":5,\"y\":0},\"to_point\":{\"a\":6,\"b\":0},\"other\":[{\"x\":5,\"y\":1}]}" )
+	var seg = std.json.from_json( Segment, "{\"from_point\":{\"x\":5,\"y\":0},\"to_point\":{\"a\":6,\"b\":0},\"other\":[{\"x\":5,\"y\":1}]}" )
 	std.io.println( "{} {} {}", seg.from_point.x, seg.to_point.x, seg.other[0].x )
 
-	var w = std.json.parse( Weights, "{}" )
+	var w = std.json.from_json( Weights, "{}" )
 	std.io.println( "{} {}", w.a, w.b )
 
-	std.io.println( std.json.to_string( std.json.parse( Vault, "{\"secret\":\"s\",\"id\":3}" ) ) )
+	std.io.println( std.json.to_json( std.json.from_json( Vault, "{\"secret\":\"s\",\"id\":3}" ) ) )
 
 	' A default does not make null a value
 	try
-		_ = std.json.parse( Connection, "{\"host\":\"a\",\"port\":null}" )
+		_ = std.json.from_json( Connection, "{\"host\":\"a\",\"port\":null}" )
 	catch( e as std.json.ParseError )
 		std.io.println( e.reason )
 	endtry
 	try
-		_ = std.json.parse( Vault, "{\"id\":3}" )
+		_ = std.json.from_json( Vault, "{\"id\":3}" )
 	catch( e as std.json.ParseError )
 		std.io.println( e.reason )
 	endtry
 	try
-		_ = std.json.parse( Percent, "{\"value\":101}" )
+		_ = std.json.from_json( Percent, "{\"value\":101}" )
 	catch( _ as BadPercent )
 		std.io.println( "not a percentage" )
 	endtry

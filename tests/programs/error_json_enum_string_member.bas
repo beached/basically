@@ -6,6 +6,6 @@ class Point
 endclass
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Point( ) ) )
+	std.io.println( std.json.to_json( Point( ) ) )
 	return 0
 endfunction

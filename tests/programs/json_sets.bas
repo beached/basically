@@ -22,19 +22,19 @@ variant Either
 endvariant
 
 function Main( ) as Int32
-	var holder = std.json.parse( Holder, "{\"names\":[\"a\",\"b\",\"a\",\"c\"]}" )
+	var holder = std.json.from_json( Holder, "{\"names\":[\"a\",\"b\",\"a\",\"c\"]}" )
 	std.io.println( "{} {} {} {}", holder.names.size( ), holder.names.contains( "a" ), holder.names.contains( "b" ), holder.names.contains( "c" ) )
-	var again = std.json.parse( Holder, std.json.to_string( holder ) )
+	var again = std.json.from_json( Holder, std.json.to_json( holder ) )
 	std.io.println( "{}", again.names = holder.names )
 
-	var one = std.json.parse( std.HashSet( of String )[], "[[\"x\"]]" )
-	std.io.println( "{} {}", std.json.to_string( one ), one.size( ) )
+	var one = std.json.from_json( std.HashSet( of String )[], "[[\"x\"]]" )
+	std.io.println( "{} {}", std.json.to_json( one ), one.size( ) )
 
-	var set = std.json.to_string( std.json.parse( Pick, "{\"kind\":[\"only\"]}" ) )
-	var map = std.json.to_string( std.json.parse( Pick, "{\"kind\":{\"a\":1}}" ) )
+	var set = std.json.to_json( std.json.from_json( Pick, "{\"kind\":[\"only\"]}" ) )
+	var map = std.json.to_json( std.json.from_json( Pick, "{\"kind\":{\"a\":1}}" ) )
 	std.io.println( "{} {}", set, map )
 	try
-		_ = std.json.parse( std.HashSet( of Int64 ), "{}" )
+		_ = std.json.from_json( std.HashSet( of Int64 ), "{}" )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "1 {}", e.reason )

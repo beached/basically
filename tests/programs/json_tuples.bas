@@ -36,7 +36,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -45,18 +45,18 @@ endfunction
 
 function Main( ) as Int32
 	var text = "[1,\"a\",[2.5,null],{\"x\":3}]"
-	var whole = std.json.parse( Whole, text )
-	var written = std.json.to_string( whole )
+	var whole = std.json.from_json( Whole, text )
+	var written = std.json.to_json( whole )
 	std.io.println( written )
 	std.io.println( "{}", written = text )
 
-	var pairs = std.json.parse( Pair[], "[[\"a\",1],[\"a\",2]]" )
-	std.io.println( "{} {}", std.json.to_string( pairs ), pairs.size( ) )
+	var pairs = std.json.from_json( Pair[], "[[\"a\",1],[\"a\",2]]" )
+	std.io.println( "{} {}", std.json.to_json( pairs ), pairs.size( ) )
 
-	var holder = std.json.parse( Holder, "{\"seen\":[\"2024-02-29\",[\"2024-03-01\"]],\"color\":[\"blue\",1]}" )
-	var holder_text = std.json.to_string( holder )
+	var holder = std.json.from_json( Holder, "{\"seen\":[\"2024-02-29\",[\"2024-03-01\"]],\"color\":[\"blue\",1]}" )
+	var holder_text = std.json.to_json( holder )
 	std.io.println( holder_text )
-	std.io.println( "{}", std.json.to_string( std.json.parse( Holder, holder_text ) ) = holder_text )
+	std.io.println( "{}", std.json.to_json( std.json.from_json( Holder, holder_text ) ) = holder_text )
 
 	check( Pair, "[\"a\"]" )
 	check( Pair, "[\"a\",1,2]" )

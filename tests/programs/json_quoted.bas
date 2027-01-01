@@ -36,7 +36,7 @@ endclass
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -45,8 +45,8 @@ endfunction
 
 function Main( ) as Int32
 	var text = "{\"id\":\"9223372036854775807\",\"ratio\":\"1.5\",\"list\":[\"1\",\"-2\"],\"maybe\":\"3\",\"map\":{\"a\":\"4\"},\"plain\":5,\"big\":\"123456789012345678901234567890\",\"bigs\":[\"-7\"],\"number\":8}"
-	var ids = std.json.parse( Ids, text )
-	var written = std.json.to_string( ids )
+	var ids = std.json.from_json( Ids, text )
+	var written = std.json.to_json( ids )
 	std.io.println( written )
 	std.io.println( written = text )
 

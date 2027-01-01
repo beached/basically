@@ -1,4 +1,4 @@
-' EXPECT: error makes it one value, so doubled would not be written
+' EXPECT: error as_value goes on a class or a block, not on
 import std.json
 
 class Box
@@ -6,17 +6,13 @@ class Box
 endclass
 
 customize std.json.Mapping( of Box )
-	@std.json.value
+	@std.json.as_value
 	function x( readonly box as Box ) as Int64
 		return box.x
-	endfunction
-
-	function doubled( readonly box as Box ) as Int64
-		return box.x * 2
 	endfunction
 endcustomize
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Box( ) ) )
+	std.io.println( std.json.to_json( Box( ) ) )
 	return 0
 endfunction

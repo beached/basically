@@ -63,7 +63,7 @@ endclass
 
 function check( readonly text )
 	try
-		_ = std.json.parse( Person, text )
+		_ = std.json.from_json( Person, text )
 		std.io.println( "read" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -82,9 +82,9 @@ function Main( ) as Int32
 	person.days = date as std.time.SysDays
 	person.bag.add( 1 )
 	person.bag.add( 2 )
-	var text = std.json.to_string( person )
+	var text = std.json.to_json( person )
 	std.io.println( text )
-	std.io.println( std.json.to_string( std.json.parse( Person, text ) ) = text )
+	std.io.println( std.json.to_json( std.json.from_json( Person, text ) ) = text )
 
 	check( "{\"born\":\"2024-02-29\"}" )
 	check( "{\"born\":\"29/02/2024 \"}" )

@@ -7,6 +7,6 @@ class Account
 endclass
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Account( ) ) )
+	std.io.println( std.json.to_json( Account( ) ) )
 	return 0
 endfunction

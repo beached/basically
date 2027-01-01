@@ -10,6 +10,6 @@ class Temperature
 endclass
 
 function Main( ) as Int32
-	_ = std.json.parse( Temperature, "{}" )
+	_ = std.json.from_json( Temperature, "{}" )
 	return 0
 endfunction

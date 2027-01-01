@@ -7,6 +7,6 @@ variant V
 endvariant
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( V.B ) )
+	std.io.println( std.json.to_json( V.B ) )
 	return 0
 endfunction

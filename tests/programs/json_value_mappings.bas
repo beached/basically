@@ -72,18 +72,18 @@ function Main( ) as Int32
 	chosen.colors.add( Color.dark )
 	chosen.counts["a"] = 1
 
-	var plain = std.json.to_string( bag )
+	var plain = std.json.to_json( bag )
 	std.io.println( plain )
-	var text = std.json.to_string( chosen )
+	var text = std.json.to_json( chosen )
 	std.io.println( text )
 
-	var back = std.json.parse( Palette, text )
+	var back = std.json.from_json( Palette, text )
 	std.io.println( "{} {} {}", back.colors.at( 0 ), back.colors.size( ), back.counts["a"] )
 
 	var lists as std.HashMap( of String, Bag( of Int64 ) )
 	var one as Bag( of Int64 )
 	one.add( 1 )
 	lists["x"] = one
-	std.io.println( std.json.to_string( lists ) )
+	std.io.println( std.json.to_json( lists ) )
 	return 0
 endfunction

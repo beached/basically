@@ -19,7 +19,9 @@ nothing to keep in step by hand.
 - [Maps and Pairs](#maps-and-pairs)
 - [Variants](#variants)
 - [Mapping a Type You Cannot Change](#mapping-a-type-you-cannot-change)
+- [Making a Type Look Like a Value](#making-a-type-look-like-a-value)
 - [Your Own Mappings](#your-own-mappings)
+- [Mappings at the Call](#mappings-at-the-call)
 - [Writing by Hand](#writing-by-hand)
 - [Reading by Hand](#reading-by-hand)
 
@@ -27,8 +29,8 @@ nothing to keep in step by hand.
 
 ## Reading and Writing
 
-`std.json.to_string( value )` gives the JSON of a value, and
-`std.json.parse( T, source )` reads a `T` back. A class whose members are all
+`std.json.to_json( value )` gives the JSON of a value, and
+`std.json.from_json( T, source )` reads a `T` back. A class whose members are all
 public needs nothing else
 
 ```basic
@@ -40,21 +42,23 @@ class Point
 endclass
 
 function Main( ) as Int32
-	var text = std.json.to_string( { Point( ), Point( ) } )
+	var text = std.json.to_json( { Point( ), Point( ) } )
 	std.io.println( text )                              ' [{"x":0,"y":0},{"x":0,"y":0}]
 
-	var point = std.json.parse( Point, "{\"y\":2,\"x\":1}" )
+	var point = std.json.from_json( Point, "{\"y\":2,\"x\":1}" )
 	std.io.println( "{} {}", point.x, point.y )         ' 1 2
 	return 0
 endfunction
 ```
 
-* The source of `parse` is a `String`, a `Byte[]` or a `std.io.MappedFile`. It
+* The source of `from_json` is a `String`, a `Byte[]` or a `std.io.MappedFile`. It
   has to hold one value and nothing else
 * `std.json.write( sink, value )` writes to a sink, such as a `String`, a
   `Byte[]`, a file or `std.io.out`, without building the text first
 * Members can be in any order. A key that the class has no member for is passed
   over, and when a key is repeated the first one is used
+* `to_json`, `write` and `from_json` can be given
+  [mappings and options](#mappings-at-the-call) for the value
 
 ## Errors
 
@@ -72,7 +76,7 @@ endclass
 
 function Main( ) as Int32
 	try
-		_ = std.json.parse( Point, "{\"x\":1}" )
+		_ = std.json.from_json( Point, "{\"x\":1}" )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} at byte {}", e.reason, e.offset )     ' missing_member at byte 7
 	endtry
@@ -119,8 +123,8 @@ class Order
 endclass
 
 function Main( ) as Int32
-	var order = std.json.parse( Order, "{\"lines\":[1,2],\"totals\":{\"a\":3},\"pair\":[4,\"b\"]}" )
-	std.io.println( std.json.to_string( order ) )    ' {"lines":[1,2],"totals":{"a":3},"pair":[4,"b"]}
+	var order = std.json.from_json( Order, "{\"lines\":[1,2],\"totals\":{\"a\":3},\"pair\":[4,\"b\"]}" )
+	std.io.println( std.json.to_json( order ) )    ' {"lines":[1,2],"totals":{"a":3},"pair":[4,"b"]}
 	return 0
 endfunction
 ```
@@ -158,8 +162,8 @@ class User
 endclass
 
 function Main( ) as Int32
-	var user = std.json.parse( User, "{\"user_name\":\"ada\"}" )
-	std.io.println( std.json.to_string( user ) )    ' {"user_name":"ada","level":1,"nickname":null}
+	var user = std.json.from_json( User, "{\"user_name\":\"ada\"}" )
+	std.io.println( std.json.to_json( user ) )    ' {"user_name":"ada","level":1,"nickname":null}
 	return 0
 endfunction
 ```
@@ -199,8 +203,8 @@ class Item
 endclass
 
 function Main( ) as Int32
-	var item = std.json.parse( Item, "{\"id\":\"9007199254740993\",\"price\":2.5}" )
-	std.io.println( std.json.to_string( item ) )    ' {"id":"9007199254740993","price":2.50}
+	var item = std.json.from_json( Item, "{\"id\":\"9007199254740993\",\"price\":2.5}" )
+	std.io.println( std.json.to_json( item ) )    ' {"id":"9007199254740993","price":2.50}
 	return 0
 endfunction
 ```
@@ -222,7 +226,7 @@ enum Color
 endenum
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( { Color.red, Color.dark } ) )    ' ["red","dark green"]
+	std.io.println( std.json.to_json( { Color.red, Color.dark } ) )    ' ["red","dark green"]
 	return 0
 endfunction
 ```
@@ -257,8 +261,8 @@ endclass
 
 function Main( ) as Int32
 	var text = "{\"opened\":\"2024-02-29\",\"closed\":\"01/03/2025\",\"balance\":123456789012345678901234567890}"
-	var account = std.json.parse( Account, text )
-	std.io.println( "{}", std.json.to_string( account ) = text )    ' true
+	var account = std.json.from_json( Account, text )
+	std.io.println( "{}", std.json.to_json( account ) = text )    ' true
 	return 0
 endfunction
 ```
@@ -291,7 +295,7 @@ endclass
 
 function Main( ) as Int32
 	var text = "{\"headers\":{\"a\":\"1\",\"a\":\"2\"},\"scores\":[{\"name\":\"bo\",\"score\":\"5\"}]}"
-	std.io.println( "{}", std.json.to_string( std.json.parse( Request, text ) ) = text )    ' true
+	std.io.println( "{}", std.json.to_json( std.json.from_json( Request, text ) ) = text )    ' true
 	return 0
 endfunction
 ```
@@ -327,8 +331,8 @@ customize std.json.Mapping( of Shape )
 endcustomize
 
 function Main( ) as Int32
-	var shapes = std.json.parse( Shape[], "[{\"type\":\"Circle\",\"x\":1,\"y\":2},{\"type\":\"None\"}]" )
-	std.io.println( std.json.to_string( shapes ) )    ' [{"type":"Circle","x":1,"y":2},{"type":"None"}]
+	var shapes = std.json.from_json( Shape[], "[{\"type\":\"Circle\",\"x\":1,\"y\":2},{\"type\":\"None\"}]" )
+	std.io.println( std.json.to_json( shapes ) )    ' [{"type":"Circle","x":1,"y":2},{"type":"None"}]
 	return 0
 endfunction
 ```
@@ -340,7 +344,8 @@ changing `T`. It is a [customization point](compile-time-and-generics.md#customi
 
 * `member x` names the member `x` of `T`, to write it and to annotate it. It
   declares no variable. With any member lines, only they are used
-* A function of the block gives a computed member, named after the function
+* A public function of the block gives a computed member, named after the
+  function, unless the block is [`as_value`](#making-a-type-look-like-a-value)
 * `construct` makes the `T` from the values of the lines, in their order
 
 ```basic
@@ -369,42 +374,15 @@ customize std.json.Mapping( of Size )
 endcustomize
 
 function Main( ) as Int32
-	var size = std.json.parse( Size, "{\"width\":3,\"height\":4}" )
-	std.io.println( std.json.to_string( size ) )    ' {"width":3,"height":4}
-	return 0
-endfunction
-```
-
-A function marked `@std.json.value` makes the whole class one value instead of
-an object, and `construct` takes it back
-
-```basic
-import std.json
-
-class Money
-	var cents = 0
-endclass
-
-customize std.json.Mapping( of Money )
-	@std.json.value
-	function amount( readonly money as Money ) as Int64
-		return money.cents
-	endfunction
-
-	function construct( cents as Int64 ) as Money
-		return Money( cents )
-	endfunction
-endcustomize
-
-function Main( ) as Int32
-	std.io.println( std.json.to_string( std.json.parse( Money[], "[5,7]" ) ) )    ' [5,7]
+	var size = std.json.from_json( Size, "{\"width\":3,\"height\":4}" )
+	std.io.println( std.json.to_json( size ) )    ' {"width":3,"height":4}
 	return 0
 endfunction
 ```
 
 A second mapping of a type can be named, and picked for one member with
 `@std.json.use( of Name )( )`, or for every value of the type by giving it to
-`to_string` or `parse`
+`to_json` or `from_json`
 
 ```basic
 import std.json
@@ -423,11 +401,78 @@ class Both
 endclass
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Both( ) ) )          ' {"full":{"x":1},"short":{"f":1}}
-	std.io.println( std.json.to_string( Foo( ), Short ) )    ' {"f":1}
+	std.io.println( std.json.to_json( Both( ) ) )          ' {"full":{"x":1},"short":{"f":1}}
+	std.io.println( std.json.to_json( Foo( ), Short ) )    ' {"f":1}
 	return 0
 endfunction
 ```
+
+## Making a Type Look Like a Value
+
+A class is written as an object, `{"number":7}`. Often a class is there for the
+program's sake, such as a `UserId` that cannot be mixed up with other integers,
+and in JSON it should look like the plain value it holds, `7`.
+`@std.json.as_value` on the class does that
+
+```basic
+import std.json
+
+@std.json.as_value
+class UserId
+	var number = 0
+endclass
+
+class Order
+	var user as UserId
+	var total = 0
+endclass
+
+function Main( ) as Int32
+	var order = std.json.from_json( Order, "{\"user\":7,\"total\":30}" )
+	std.io.println( std.json.to_json( order ) )    ' {"user":7,"total":30}
+	return 0
+endfunction
+```
+
+The class has to have exactly one member that would be written. It is written
+without its key or braces, and reading makes the class from that value. The
+member's annotations for how a value is written, such as `@std.json.quoted`, a
+`date` or `enum_string`, work as usual. Those about a key, `name`, `write_null`
+and `default_value`, are compile errors
+
+For a type you cannot change, or a value that has to be worked out or checked,
+`as_value` goes on a block, which has to name exactly one thing: one member
+line or one public function. It can also have `construct`, private functions and
+constants
+
+```basic
+import std.json
+
+class Money
+	var cents = 0
+endclass
+
+@std.json.as_value
+customize std.json.Mapping( of Money )
+	function dollars( readonly money as Money ) as Float64
+		return money.cents as Float64 / 100.0
+	endfunction
+
+	function construct( dollars as Float64 ) as Money
+		return Money( std.math.round( dollars * 100.0 ) as Int64 )
+	endfunction
+endcustomize
+
+function Main( ) as Int32
+	std.io.println( std.json.to_json( Money( 250 ) ) )    ' 2.5
+	return 0
+endfunction
+```
+
+* With a function, its name is not in the JSON, and the type it returns says
+  what the value looks like. Reading parses that type and gives it to
+  `construct`. A type that is only written needs no `construct`
+* A block that names nothing writes the class's one member
 
 ## Your Own Mappings
 
@@ -464,8 +509,8 @@ class Answers
 endclass
 
 function Main( ) as Int32
-	var answers = std.json.parse( Answers, "{\"list\":[\"YES\",\"NO\"]}" )
-	std.io.println( std.json.to_string( answers ) )    ' {"list":["YES","NO"]}
+	var answers = std.json.from_json( Answers, "{\"list\":[\"YES\",\"NO\"]}" )
+	std.io.println( std.json.to_json( answers ) )    ' {"list":["YES","NO"]}
 	return 0
 endfunction
 ```
@@ -483,6 +528,37 @@ customize( of T ) std.json.Mapping( of Bag( of T ) )
 endcustomize
 ```
 
+## Mappings at the Call
+
+What annotates a member can be given after the value, and after the source for
+`from_json`. It works as it would on a member of that type, and several can be given
+
+```basic
+import std.hash_map
+import std.json
+
+function Main( ) as Int32
+	var scores = std.HashMap( of String, Float64 )( )
+	scores["ann"] = 1.5
+
+	std.io.println( std.json.to_json( scores ) )    ' {"ann":1.5}
+	var text = std.json.to_json( scores, std.json.entries( "name", "score" ), std.json.decimal( 2 ) )
+	std.io.println( text )                            ' [{"name":"ann","score":1.50}]
+	var back = std.json.from_json( std.HashMap( of String, Float64 ), text, std.json.entries( "name", "score" ) )
+	std.io.println( back["ann"] )                     ' 1.5
+	return 0
+endfunction
+```
+
+* Value mappings, number options, `enum_string` and `enum_string_or_number` can
+  be given. Annotations about a member, such as `name`, cannot
+* Each is used for what it takes in the value. Everything else is written as its
+  type says, so a class inside uses its own annotations and block
+* A type in that place, as in `to_json( value, Short )`, is a named
+  alternative mapping and not one of these. A call cannot have both
+* `write_value`, `write_key_value` and `write_array_values` of a
+  [`Writer`](#writing-by-hand) take them too
+
 ## Writing by Hand
 
 `std.json.Writer( of Out )` writes one value a piece at a time to a sink that it
@@ -495,6 +571,7 @@ owns. `std.json.PrettyWriter` indents it
 | `write_key_value( name, value )`                                       | both                           |
 | `write_value( value )`, `write_array_values( values )`                 | anything `std.json` maps       |
 | `write_null( )`, `write_boolean`, `write_number`, `write_string`       | one of each                    |
+| `write_enum_string`, `write_enum_string_or_number`                     | the text of an enumerator      |
 | `finalize( )`                                                          | closes everything that is open |
 | `reset( )`                                                             | starts another value           |
 

@@ -4,6 +4,6 @@ import std.time
 
 function Main( ) as Int32
 	var time as std.time.SysSeconds
-	std.io.println( std.json.to_string( time ) )
+	std.io.println( std.json.to_json( time ) )
 	return 0
 endfunction

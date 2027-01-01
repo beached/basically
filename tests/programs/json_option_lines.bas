@@ -94,14 +94,14 @@ customize std.json.Mapping( of Lines )
 endcustomize
 
 function Main( ) as Int32
-	var big = std.json.parse( std.BigInt, "123456789012345678901234567890" )
-	var three = std.json.parse( Optional( of std.BigInt ), "3" )
+	var big = std.json.from_json( std.BigInt, "123456789012345678901234567890" )
+	var three = std.json.from_json( Optional( of std.BigInt ), "3" )
 	var order = Order( 7, 2.5, { 1, -2 }, big, three )
-	std.io.println( std.json.to_string( order ) )
+	std.io.println( std.json.to_json( order ) )
 
-	var lines = std.json.parse( Lines, "{\"a\":\"5\",\"b\":[1,\"2\"]}" )
-	var written = std.json.to_string( lines )
+	var lines = std.json.from_json( Lines, "{\"a\":\"5\",\"b\":[1,\"2\"]}" )
+	var written = std.json.to_json( lines )
 	std.io.println( written )
-	std.io.println( "{}", std.json.to_string( std.json.parse( Lines, written ) ) = written )
+	std.io.println( "{}", std.json.to_json( std.json.from_json( Lines, written ) ) = written )
 	return 0
 endfunction

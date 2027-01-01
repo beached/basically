@@ -7,6 +7,6 @@ class Pair
 endclass
 
 function Main( ) as Int32
-	_ = std.json.parse( Pair, "{}" )
+	_ = std.json.from_json( Pair, "{}" )
 	return 0
 endfunction

@@ -1,8 +1,8 @@
-' PROVIDES: std.json.Mapping, std.json.to_string, std.json.write, std.json.auto
-' PROVIDES: std.json.parse
+' PROVIDES: std.json.Mapping, std.json.to_json, std.json.write, std.json.auto
+' PROVIDES: std.json.from_json
 ' PROVIDES: std.json.name, std.json.use, std.json.ignored, std.json.write_null
 ' PROVIDES: std.json.reflect, std.json.reflect_all, std.json.default_value
-' PROVIDES: std.json.enum_string, std.json.enum_string_or_number, std.json.value, std.json.map
+' PROVIDES: std.json.enum_string, std.json.enum_string_or_number, std.json.as_value, std.json.map
 ' PROVIDES: std.json.entries, std.json.pairs, std.json.set
 ' PROVIDES: std.json.quoted, std.json.number_or_quoted, std.json.maps.Number
 ' PROVIDES: std.json.allow_nan, std.json.allow_infinity, std.json.allow_non_finite
@@ -288,7 +288,7 @@ namespace std.json
 	class __NoAlternative
 	endclass
 
-	class __Value
+	class __AsValue
 	endclass
 
 	class __Strict
@@ -334,9 +334,10 @@ namespace std.json
 	const enum_string = std.json.__EnumString( )
 	' The same when writing, and reading takes the number too
 	const enum_string_or_number = std.json.__EnumStringOrNumber( )
-	' On a function of a block: the class is what it gives, as one JSON value,
-	' and is not an object.  construct makes the class from that value
-	const value = std.json.__Value( )
+	' On a class or a block: it is written as the one member or function that it
+	' would have written, without a key or braces.  Reading makes it from that
+	' value
+	const as_value = std.json.__AsValue( )
 	' On a class or a block: reading fails at a key that is not one of its
 	' members, instead of passing over it
 	const strict = std.json.__Strict( )
@@ -376,19 +377,142 @@ namespace std.json
 	' The mapping worked out from a value's type
 	const auto = std.json.maps.__Auto( of std.json.__NoAlternative, std.json.__AsDeclared, std.json.__NoMapping, std.json.__NoAlternative )( )
 
+	' The same, with an enum as its text
+	const __enum_text = std.json.maps.__Auto( of std.json.__NoAlternative, std.json.__EnumString, std.json.__NoMapping, std.json.__NoAlternative )( )
+
+	' Whether the write of the mapping A takes only where to write and the value
+	function __writes_alone( A as Type const ) as Boolean
+		var alone = False
+		foreach f in std.refl.member_functions( A )
+			if f.name = "write" then
+				foreach o in std.refl.overloads( f )
+					when std.refl.parameter_count( o ) = 2 then
+						alone = True
+					endwhen
+				next
+			endif
+		next
+		return alone
+	endfunction
+
+	' Whether every mapping of the list L is for something in a T
+	function __check_call_reaches( T as Type const, L as Type const ) as Boolean
+		when L is std.json.__NoMapping then
+			return True
+		else
+			var list as L
+			alias H = std.refl.typeof( list.head )
+			alias R = std.refl.typeof( list.tail )
+			if not std.json.__reaches( T, H ) then
+				std.compile_error( "std.json: a call has the mapping " + std.refl.typename( H ) + ", which takes nothing in its " + std.refl.typename( T ) )
+			endif
+			return std.json.__check_call_reaches( T, R )
+		endwhen
+	endfunction
+
+	' The mapping of a value of type T as a call gives it, which follows the
+	' rules of a member's annotations.  mode is how enums are written, number is
+	' the number mapping of the options so far, list is the value mappings, and
+	' seen is the kinds of option that there have been
+	function __call_mapping( T as Type const, mode, number, list, seen )
+		alias Mode = std.refl.typeof( mode )
+		alias Number = std.refl.typeof( number )
+		alias Seen = std.refl.typeof( seen )
+		when Number is std.json.__NoMapping then
+			var chosen = list
+		else
+			when not std.json.__reaches( T, std.json.maps.Number ) then
+				const no_numbers = std.json.__refuse( "std.json: a call has an option for numbers, and its " + std.refl.typename( T ) + " holds none" )
+			elsewhen ( std.json.__is_listed( Seen, std.json.__AllowNonFinite ) or std.json.__is_listed( Seen, std.json.__Format ) or std.json.__is_listed( Seen, std.json.__Zero ) ) and not std.json.__reaches( T, std.json.maps.__Floats ) then
+				const no_floats = std.json.__refuse( "std.json: a call has an option for floats, and its " + std.refl.typename( T ) + " holds none" )
+			endwhen
+			var chosen = std.json.__link( number, list )
+		endwhen
+		when Mode is std.json.__AsDeclared then
+			' Enums are written as their types say
+		elsewhen not std.json.__has_enum( T ) then
+			const no_enum = std.json.__refuse( "std.json: a call has enum_string, and its " + std.refl.typename( T ) + " holds no enum" )
+		endwhen
+		alias List = std.refl.typeof( list )
+		const reached = std.json.__check_call_reaches( T, List )
+		var mapping = std.json.maps.__Auto( of std.json.__NoAlternative, Mode, std.refl.typeof( chosen ), std.json.__NoAlternative )( )
+		mapping.chosen = chosen
+		return mapping
+	endfunction
+
+	function __call_mapping( T as Type const, mode, number, list, seen, first, ...rest )
+		alias A = std.refl.typeof( first )
+		alias Mode = std.refl.typeof( mode )
+		alias Number = std.refl.typeof( number )
+		alias Seen = std.refl.typeof( seen )
+		alias List = std.refl.typeof( list )
+		when A is std.json.maps.Tagged then
+			const no_object = std.json.__refuse( "std.json: tagged takes its tag from the class that has the variant, so it goes on a member, not on a call" )
+			return std.json.__call_mapping( T, mode, number, list, seen, ...rest )
+		elsewhen std.refl.is_instantiation_of( A, std.json.use ) then
+			const not_here = std.json.__refuse( "std.json: a call is given the alternative itself, such as to_json( value, ShortFoo ), and not use( of )" )
+			return std.json.__call_mapping( T, mode, number, list, seen, ...rest )
+		elsewhen std.json.__is_value_mapping( A ) then
+			when std.json.__is_listed( List, A ) then
+				const twice = std.json.__refuse( "std.json: a call has " + std.refl.typename( A ) + " twice" )
+			elsewhen A is std.json.maps.Intrusive then
+				const tag_key = std.json.__check_tag_key( T, first.tag )
+			endwhen
+			return std.json.__call_mapping( T, mode, number, std.json.__link( first, list ), seen, ...rest )
+		elsewhen std.json.__is_number_option( A ) then
+			' allow_nan and allow_infinity add to each other
+			when A is std.json.__AllowNonFinite then
+				' These add to each other
+			elsewhen std.json.__is_listed( Seen, A ) then
+				const clash = std.json.__refuse( "std.json: a call has two options that are each other's opposite, or one twice, of " + std.refl.typename( A ) )
+			endwhen
+			when Number is std.json.__NoMapping then
+				var options as std.json.maps.Number
+			else
+				var options = number
+			endwhen
+			std.json.__add_option( options, first )
+			return std.json.__call_mapping( T, mode, options, list, std.json.__link( first, seen ), ...rest )
+		elsewhen A is std.json.__EnumString or A is std.json.__EnumStringOrNumber then
+			when Mode is std.json.__AsDeclared then
+				' The first of them
+			else
+				const two_modes = std.json.__refuse( "std.json: a call has more than one of enum_string and enum_string_or_number" )
+			endwhen
+			return std.json.__call_mapping( T, first, number, list, seen, ...rest )
+		else
+			const unknown = std.json.__refuse( "std.json: a call is given " + std.refl.typename( A ) + ", which is not a mapping or an option" )
+			return std.json.__call_mapping( T, mode, number, list, seen, ...rest )
+		endwhen
+	endfunction
+
+	' The same from nothing
+	function __mapped( T as Type const, first, ...rest )
+		return std.json.__call_mapping( T, std.json.__AsDeclared( ), std.json.__NoMapping( ), std.json.__NoMapping( ), std.json.__NoMapping( ), first, ...rest )
+	endfunction
+
 	' value as minified JSON text
-	unsafe function to_string( readonly value ) as String
+	unsafe function to_json( readonly value ) as String
 		var out = std.json.Output( of Byte[] )( Byte[0] )
 		std.json.auto.write( out, value )
 		return String( out.out, std.optimization.promise_valid_data )
 	endfunction
 
 	' The same, with the alternative mapping M wherever its type appears
-	unsafe function to_string( readonly value, M as Type const ) as String
+	unsafe function to_json( readonly value, M as Type const ) as String
 		alias T = std.refl.typeof( value )
 		const checked = std.json.__check_alternative( T, M )
 		var out = std.json.Output( of Byte[] )( Byte[0] )
 		std.json.maps.__Auto( of std.json.__NoAlternative, std.json.__AsDeclared, std.json.__NoMapping, M )( ).write( out, value )
+		return String( out.out, std.optimization.promise_valid_data )
+	endfunction
+
+	' The same with mappings and options for this value, as a member's
+	' annotations
+	unsafe function to_json( readonly value, readonly first, ...rest ) as String
+		alias T = std.refl.typeof( value )
+		var out = std.json.Output( of Byte[] )( Byte[0] )
+		std.json.__mapped( T, first, ...rest ).write( out, value )
 		return String( out.out, std.optimization.promise_valid_data )
 	endfunction
 
@@ -400,9 +524,17 @@ namespace std.json
 		std.swap( out.out, sink )
 	endfunction
 
+	function write( of Out )( sink as Out mutable, readonly value, readonly first, ...rest )
+		alias T = std.refl.typeof( value )
+		var out = std.json.Output( of Out )( )
+		std.swap( out.out, sink )
+		std.json.__mapped( T, first, ...rest ).write( out, value )
+		std.swap( out.out, sink )
+	endfunction
+
 	' The value of type T that source holds as JSON text, and nothing else.  A
 	' String, Byte[] or std.io.MappedFile is a source
-	function parse( T as Type const, readonly source ) as T
+	function from_json( T as Type const, readonly source ) as T
 		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
 			var reader = std.json.Reader( bytes )
 			var result = std.json.auto.parse( T, reader )
@@ -412,11 +544,22 @@ namespace std.json
 	endfunction
 
 	' The same, with the alternative mapping M wherever its type appears
-	function parse( T as Type const, readonly source, M as Type const ) as T
+	function from_json( T as Type const, readonly source, M as Type const ) as T
 		const checked = std.json.__check_alternative( T, M )
 		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
 			var reader = std.json.Reader( bytes )
 			var result = std.json.maps.__Auto( of std.json.__NoAlternative, std.json.__AsDeclared, std.json.__NoMapping, M )( ).parse( T, reader )
+			reader.finish( )
+			return result
+		endfunction )
+	endfunction
+
+	' The same with mappings and options for the value
+	function from_json( T as Type const, readonly source, readonly first, ...rest ) as T
+		var mapping = std.json.__mapped( T, first, ...rest )
+		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
+			var reader = std.json.Reader( bytes )
+			var result = mapping.parse( T, reader )
 			reader.finish( )
 			return result
 		endfunction )
@@ -618,7 +761,7 @@ namespace std.json
 				return True
 			endwhen
 		endwhen
-		when std.refl.member_line_count( M ) = 0 and std.json.__value_count( M ) = 0 and std.json.__mapping_count( M ) = 0 then
+		when std.json.__includes_members( T, M ) then
 			foreach m in std.refl.all_members( T )
 				when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
 					alias V = std.refl.typeof( m )
@@ -644,6 +787,14 @@ namespace std.json
 			endwhen
 		next
 		return False
+	endfunction
+
+	' What is written before the first member, or nothing for a single value
+	function __head( bare as Boolean, readonly key as String ) as String
+		if bare then
+			return ""
+		endif
+		return "{\"" + key + "\":"
 	endfunction
 
 	' Stops the compile when the alternative mapping M is for a type that a
@@ -760,6 +911,9 @@ namespace std.json
 		_ = std.json.__check_no_fields( T, M )
 		when std.refl.has_annotation( T, std.json.__Strict ) or std.refl.has_annotation( M, std.json.__Strict ) then
 			std.compile_error( "std.json: " + std.refl.typename( T ) + " is strict, which is for an object, and its block leaves it to a value mapping" )
+		endwhen
+		when std.json.__is_as_value( T, M ) then
+			std.compile_error( "std.json: " + std.refl.typename( T ) + " is as_value, and its block leaves it to a value mapping" )
 		endwhen
 		foreach a in std.refl.annotations( M )
 			alias A = std.refl.typeof( a )
@@ -1184,56 +1338,89 @@ namespace std.json
 		return False
 	endfunction
 
-	' How many functions of the block M give the class as one value
-	function __value_count( M as Type const ) as Int64
+	' Whether T is written as one value, as its annotation or the block M's says
+	function __is_as_value( T as Type const, M as Type const ) as Boolean
+		return std.refl.has_annotation( T, std.json.__AsValue ) or std.refl.has_annotation( M, std.json.__AsValue )
+	endfunction
+
+	' How many functions of the block M are written
+	function __function_count( M as Type const ) as Int64
 		var count = 0
 		foreach item in std.refl.block_items( M )
-			when std.refl.has_annotation( item, std.json.__Value ) then
-				count = count + 1
+			when not std.refl.is_member_line( item ) and not std.refl.has_annotation( item, std.json.__Ignored ) then
+				if item.name <> "construct" then
+					count = count + 1
+				endif
 			endwhen
 		next
 		return count
 	endfunction
 
-	' Stops the compile for what would be silently wrong in the block M, which
-	' makes a T one value
-	function __check_value_mapping( T as Type const, M as Type const ) as Boolean
-		_ = std.json.__check_no_member_annotations( T )
-		_ = std.json.__check_no_member_annotations( M )
-		_ = std.json.__check_no_fields( T, M )
-		when std.refl.has_annotation( T, std.json.__Strict ) or std.refl.has_annotation( M, std.json.__Strict ) then
-			std.compile_error( "std.json: " + std.refl.typename( T ) + " is strict, which is for an object, and its block makes it one value" )
+	' Whether the members of T are written: there are no member lines that name
+	' them, and it is not a single value that a function of the block gives
+	function __includes_members( T as Type const, M as Type const ) as Boolean
+		return std.refl.member_line_count( M ) = 0 and ( not std.json.__is_as_value( T, M ) or std.json.__function_count( M ) = 0 )
+	endfunction
+
+	' The number of the item that a single value T is made from, among its
+	' member lines, or with none, its members
+	function __value_item( T as Type const, M as Type const ) as Int64
+		var result = -1
+		when std.refl.member_line_count( M ) <> 0 then
+			foreach line in std.refl.member_lines( M )
+				when not std.refl.has_annotation( line, std.json.__Ignored ) then
+					result = line.index
+				endwhen
+			next
+		else
+			foreach m in std.refl.all_members( T )
+				when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
+					result = m.index
+				endwhen
+			next
 		endwhen
-		if std.json.__value_count( M ) > 1 then
-			std.compile_error( "std.json: the block for " + std.refl.typename( T ) + " has more than one std.json.value function" )
-		endif
-		if std.refl.member_line_count( M ) <> 0 then
-			std.compile_error( "std.json: the block for " + std.refl.typename( T ) + " makes it one value, so it cannot have member lines" )
-		endif
+		return result
+	endfunction
+
+	' A single value T has one thing to write
+	function __check_as_value( T as Type const, M as Type const ) as Boolean
+		when std.refl.has_annotation( T, std.json.__Strict ) or std.refl.has_annotation( M, std.json.__Strict ) then
+			std.compile_error( "std.json: " + std.refl.typename( T ) + " is strict, which is for an object, and is as_value" )
+		endwhen
+		var count = 0
+		when std.json.__includes_members( T, M ) then
+			foreach m in std.refl.all_members( T )
+				when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
+					when std.refl.has_annotation( m, std.json.name ) or std.refl.has_annotation( m, std.json.__WriteNull ) or std.refl.has_annotation( m, std.json.__Default ) then
+						std.compile_error( "std.json: " + std.refl.typename( T ) + " is as_value, so " + m.name + " has no key, and cannot have an annotation about one" )
+					endwhen
+					foreach a in std.refl.annotations( m )
+						alias A = std.refl.typeof( a )
+						when A is std.json.maps.Tagged then
+							std.compile_error( "std.json: " + std.refl.typename( T ) + " is as_value, so " + m.name + " has no object for a tag" )
+						endwhen
+					next
+					count = count + 1
+				endwhen
+			next
+		endwhen
 		foreach item in std.refl.block_items( M )
-			when std.refl.has_annotation( item, std.json.__Value ) then
-				when std.refl.has_annotation( item, std.json.name ) or std.refl.has_annotation( item, std.json.__Ignored ) or std.refl.has_annotation( item, std.json.__WriteNull ) or std.refl.has_annotation( item, std.json.__Default ) then
-					std.compile_error( "std.json: the std.json.value function for " + std.refl.typename( T ) + " has an annotation that goes on a member" )
-				endwhen
-				alias V = std.refl.typeof( std.refl.member( std.refl.value( M ), item )( std.refl.value( T ) ) )
-				when ( std.json.__any_item_mapping( M ) and std.json.__item_has_mapping( M, item.name ) ) or ( std.json.__any_item_option( M ) and std.json.__item_has_option( M, item.name ) ) then
-					std.compile_error( "std.json: the std.json.value function for " + std.refl.typename( T ) + " cannot pick a value mapping yet" )
-				endwhen
-				when std.refl.has_annotation( item, std.json.__EnumString ) or std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
-					_ = std.json.__check_enum_member( T, V, std.refl.has_annotation( item, std.json.__EnumString ), std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) )
+			when not std.refl.has_annotation( item, std.json.__Ignored ) and ( std.refl.is_member_line( item ) or item.name <> "construct" ) then
+				when std.refl.has_annotation( item, std.json.name ) or std.refl.has_annotation( item, std.json.__WriteNull ) or std.refl.has_annotation( item, std.json.__Default ) then
+					std.compile_error( "std.json: " + std.refl.typename( T ) + " is as_value, so " + item.name + " has no key, and cannot have an annotation about one" )
 				endwhen
 				foreach a in std.refl.annotations( item )
 					alias A = std.refl.typeof( a )
-					when std.refl.is_instantiation_of( A, std.json.use ) then
-						_ = std.json.__check_alternative( V, A.Alternative )
+					when A is std.json.maps.Tagged then
+						std.compile_error( "std.json: " + std.refl.typename( T ) + " is as_value, so " + item.name + " has no object for a tag" )
 					endwhen
 				next
-			else
-				if item.name <> "construct" then
-					std.compile_error( "std.json: the block for " + std.refl.typename( T ) + " makes it one value, so " + item.name + " would not be written; make it private" )
-				endif
+				count = count + 1
 			endwhen
 		next
+		if count <> 1 then
+			std.compile_error( "std.json: " + std.refl.typename( T ) + " is as_value, which needs exactly one member or function to write, and it has " + ( count as String ) )
+		endif
 		return True
 	endfunction
 
@@ -1280,8 +1467,11 @@ namespace std.json
 		when std.refl.has_annotation( M, std.json.__Reflect ) or std.refl.has_annotation( M, std.json.__ReflectAll ) then
 			std.compile_error( "std.json: reflect and reflect_all go on the class " + std.refl.typename( T ) + ", not on its block" )
 		endwhen
+		when std.json.__is_as_value( T, M ) then
+			_ = std.json.__check_as_value( T, M )
+		endwhen
 		var keys as String[]
-		when std.refl.member_line_count( M ) = 0 then
+		when std.json.__includes_members( T, M ) then
 			foreach m in std.refl.all_members( T )
 				when not std.refl.has_annotation( m, std.json.__Ignored ) and ( std.refl.has_annotation( T, std.json.__ReflectAll ) or not std.refl.is_private( m ) ) then
 					when std.refl.has_annotation( m, std.json.name ) then
@@ -1291,6 +1481,9 @@ namespace std.json
 					endwhen
 					when std.refl.has_annotation( m, std.json.__Strict ) then
 						std.compile_error( "std.json: strict goes on a class or a block, not on the member " + m.name + " of " + std.refl.typename( T ) )
+					endwhen
+					when std.refl.has_annotation( m, std.json.__AsValue ) then
+						std.compile_error( "std.json: as_value goes on a class or a block, not on the member " + m.name + " of " + std.refl.typename( T ) )
 					endwhen
 					when std.refl.has_annotation( m, std.json.__EnumString ) or std.refl.has_annotation( m, std.json.__EnumStringOrNumber ) then
 						alias E = std.refl.typeof( m )
@@ -1369,6 +1562,9 @@ namespace std.json
 				endwhen
 				when std.refl.has_annotation( item, std.json.__Strict ) then
 					std.compile_error( "std.json: strict goes on a class or a block, not on " + item.name + " of " + std.refl.typename( T ) )
+				endwhen
+				when std.refl.has_annotation( item, std.json.__AsValue ) then
+					std.compile_error( "std.json: as_value goes on a class or a block, not on " + item.name + " of " + std.refl.typename( T ) )
 				endwhen
 				when std.refl.has_annotation( item, std.json.__EnumString ) or std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
 					when std.refl.is_member_line( item ) then
@@ -1531,7 +1727,13 @@ namespace std.json.maps
 				values.chosen = rest
 				alias Picked = std.refl.typeof( mapping )
 				when std.refl.has_member( Picked, "write" ) then
-					mapping.write( out, value, values )
+					when std.json.__writes_alone( Picked ) then
+						' One that holds its own mappings for what is inside, as
+						' std.json.array( std.json.signed ) does
+						mapping.write( out, value )
+					else
+						mapping.write( out, value, values )
+					endwhen
 				else
 					const no_write = std.json.__refuse( "std.json cannot write " + std.refl.typename( T ) + ", as " + std.refl.typename( Picked ) + " has no write" )
 				endwhen
@@ -1870,7 +2072,7 @@ namespace std.json.maps
 		private function __object( of R )( T as Type const, M as Type const, reader as R mutable ) as T
 			when std.json.__mapping_count( M ) <> 0 then
 				return __read_mapped( T, M, reader )
-			elsewhen std.json.__value_count( M ) <> 0 then
+			elsewhen std.json.__is_as_value( T, M ) and std.json.__function_count( M ) <> 0 then
 				return __read_single( T, M, reader )
 			elsewhen std.refl.is_union( T ) or std.refl.is_variant( T ) then
 				const not_a_class = std.json.__refuse( "std.json cannot read " + std.refl.typename( T ) )
@@ -1884,7 +2086,14 @@ namespace std.json.maps
 				const checked = std.json.__check_mapping( T, M )
 				var state as std.json.__Object( of std.json.__item_count( T, M ) )
 				state.start = reader.position( )
-				reader.begin_object( )
+				when std.json.__is_as_value( T, M ) then
+					' The value is here, and there is no object to look through
+					const item = std.json.__value_item( T, M )
+					state.at[item] = state.start + 1
+					state.done = True
+				else
+					reader.begin_object( )
+				endwhen
 				return __build( T, M, reader, state )
 			endwhen
 		endfunction
@@ -1908,28 +2117,38 @@ namespace std.json.maps
 			next
 		endfunction
 
-		' A T that the block M makes of one value, of the type that its value
-		' function gives
+		' A single value T that a function of the block M gives.  construct makes
+		' it from a value of the function's type
 		private function __read_single( of R )( T as Type const, M as Type const, reader as R mutable ) as T
-			const checked = std.json.__check_value_mapping( T, M )
+			const checked = std.json.__check_mapping( T, M )
 			when not std.refl.has_member( M, "construct" ) then
 				const needs_construct = std.json.__refuse( "std.json cannot read " + std.refl.typename( T ) + " without a construct in its std.json.Mapping block" )
 			else
 				var block as M
 				foreach item in std.refl.block_items( M )
-					when std.refl.has_annotation( item, std.json.__Value ) then
+					when not std.refl.has_annotation( item, std.json.__Ignored ) and item.name <> "construct" then
 						alias V = std.refl.typeof( std.refl.member( std.refl.value( M ), item )( std.refl.value( T ) ) )
-						when std.refl.has_annotation( item, std.json.use ) then
+						when std.refl.has_annotation( item, std.json.__EnumString ) then
+							alias Mode = std.json.__EnumString
+						elsewhen std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
+							alias Mode = std.json.__EnumStringOrNumber
+						else
+							alias Mode = std.json.__AsDeclared
+						endwhen
+						when ( std.json.__any_item_option( M ) and std.json.__item_has_option( M, item.name ) ) or ( std.json.__any_item_mapping( M ) and std.json.__item_has_mapping( M, item.name ) ) then
+							var list = std.json.__item_mappings( M, item.name )
+							var mapped = std.json.maps.__Auto( of Alt, Mode, std.refl.typeof( list ), Call )( )
+							mapped.chosen = list
+							return block.construct( mapped.parse( V, reader ) )
+						elsewhen std.refl.has_annotation( item, std.json.use ) then
 							foreach a in std.refl.annotations( item )
 								alias A = std.refl.typeof( a )
 								when std.refl.is_instantiation_of( A, std.json.use ) then
 									return block.construct( std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ).parse( V, reader ) )
 								endwhen
 							next
-						elsewhen std.refl.has_annotation( item, std.json.__EnumString ) then
-							return block.construct( std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( ).parse( V, reader ) )
-						elsewhen std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
-							return block.construct( std.json.maps.__Auto( of Alt, std.json.__EnumStringOrNumber, std.json.__NoMapping, Call )( ).parse( V, reader ) )
+						elsewhen std.refl.has_annotation( item, std.json.__EnumString ) or std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
+							return block.construct( std.json.maps.__Auto( of Alt, Mode, std.json.__NoMapping, Call )( ).parse( V, reader ) )
 						else
 							return block.construct( std.json.maps.__Auto( of Alt, std.json.__AsDeclared, std.json.__NoMapping, Call )( ).parse( V, reader ) )
 						endwhen
@@ -2434,14 +2653,18 @@ namespace std.json.maps
 				const not_opted_in = std.json.__refuse( std.refl.typename( T ) + " has private members, so std.json needs it to opt in: with @std.json.reflect, @std.json.reflect_all or a customize block" )
 			endwhen
 			const checked = std.json.__check_mapping( T, std.json.__NoBlock )
+			const bare = std.json.__is_as_value( T, std.json.__NoBlock )
 			var first = True
-			__members( out, first, value )
-			__end( out, first )
+			__members( std.json.__NoBlock, out, first, value )
+			when not bare then
+				__end( out, first )
+			endwhen
 		endfunction
 
-		' The members of a class
-		private function __members( of O )( out as O mutable, first as Boolean mutable, readonly value )
+		' The members of a class, which the block M may make a single value
+		private function __members( of O )( M as Type const, out as O mutable, first as Boolean mutable, readonly value )
 			alias T = std.refl.typeof( value )
+			const bare = std.json.__is_as_value( T, M )
 			when std.refl.has_annotation( T, std.json.__ReflectAll ) then
 				foreach m in std.refl.all_members( T )
 					when not std.refl.has_annotation( m, std.json.__Ignored ) then
@@ -2450,7 +2673,7 @@ namespace std.json.maps
 						else
 							const key = m.name
 						endwhen
-						const head = "{\"" + key + "\":"
+						const head = std.json.__head( bare, key )
 						const rest = ",\"" + key + "\":"
 						when std.refl.has_annotation( m, std.json.__EnumString ) then
 							var chosen = std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( )
@@ -2503,7 +2726,7 @@ namespace std.json.maps
 						else
 							const key = m.name
 						endwhen
-						const head = "{\"" + key + "\":"
+						const head = std.json.__head( bare, key )
 						const rest = ",\"" + key + "\":"
 						when std.refl.has_annotation( m, std.json.__EnumString ) then
 							var chosen = std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( )
@@ -2554,8 +2777,6 @@ namespace std.json.maps
 		private function __write_block( of O )( M as Type const, out as O mutable, readonly value )
 			when std.json.__mapping_count( M ) <> 0 then
 				__write_mapped( M, out, value )
-			elsewhen std.json.__value_count( M ) <> 0 then
-				__write_single( M, out, value )
 			else
 				__block( M, out, value )
 			endwhen
@@ -2579,43 +2800,15 @@ namespace std.json.maps
 			next
 		endfunction
 
-		' The one value that the block M makes of value
-		private function __write_single( of O )( M as Type const, out as O mutable, readonly value )
-			alias T = std.refl.typeof( value )
-			const checked = std.json.__check_value_mapping( T, M )
-			var block as M
-			foreach item in std.refl.block_items( M )
-				when std.refl.has_annotation( item, std.json.__Value ) then
-					when std.refl.has_annotation( item, std.json.__EnumString ) then
-						var chosen = std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( )
-					elsewhen std.refl.has_annotation( item, std.json.__EnumStringOrNumber ) then
-						var chosen = std.json.maps.__Auto( of Alt, std.json.__EnumStringOrNumber, std.json.__NoMapping, Call )( )
-					else
-						var chosen = std.json.maps.__Auto( of Alt, std.json.__AsDeclared, std.json.__NoMapping, Call )( )
-					endwhen
-					var used = False
-					foreach a in std.refl.annotations( item )
-						alias A = std.refl.typeof( a )
-						when std.refl.is_instantiation_of( A, std.json.use ) then
-							used = True
-							std.json.maps.__Auto( of A.Alternative, std.json.__AsDeclared, std.json.__NoMapping, Call )( ).write( out, std.refl.member( block, item )( value ) )
-						endwhen
-					next
-					if not used then
-						chosen.write( out, std.refl.member( block, item )( value ) )
-					endif
-				endwhen
-			next
-		endfunction
-
 		' A class as the block M says, its member lines and functions in the order
 		' they are written.  With no member lines, the members come first
 		private function __block( of O )( M as Type const, out as O mutable, readonly value )
 			alias T = std.refl.typeof( value )
 			const checked = std.json.__check_mapping( T, M )
+			const bare = std.json.__is_as_value( T, M )
 			var first = True
-			when std.refl.member_line_count( M ) = 0 then
-				__members( out, first, value )
+			when std.json.__includes_members( T, M ) then
+				__members( M, out, first, value )
 			endwhen
 			var block as M
 			foreach item in std.refl.block_items( M )
@@ -2626,7 +2819,7 @@ namespace std.json.maps
 					else
 						const key = item.name
 					endwhen
-					const head = "{\"" + key + "\":"
+					const head = std.json.__head( bare, key )
 					const rest = ",\"" + key + "\":"
 					when std.refl.has_annotation( item, std.json.__EnumString ) then
 						var chosen = std.json.maps.__Auto( of Alt, std.json.__EnumString, std.json.__NoMapping, Call )( )
@@ -2688,13 +2881,21 @@ namespace std.json.maps
 					endwhen
 				endwhen
 			next
-			__end( out, first )
+			when not bare then
+				__end( out, first )
+			endwhen
 		endfunction
 
 		' One member of an object, with head for the first and rest after it.
 		' An empty nullable one is left out unless it is asked for.  head and rest are
-		' CONST so that each is written with its size known, which is much faster
+		' CONST so that each is written with its size known, which is much faster.
+		' An empty head is for a single value, which has no key and is always
+		' written
 		private function __member( of O, A )( out as O mutable, first as Boolean mutable, head as String const, rest as String const, readonly value, write_empty as Boolean, mapping as A )
+			if head.size( ) = 0 then
+				mapping.write( out, value )
+				return
+			endif
 			alias T = std.refl.typeof( value )
 			when std.refl.is_customized( std.Nullable( of T ) ) then
 				var held as std.Nullable( of T )

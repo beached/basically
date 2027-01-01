@@ -11,7 +11,7 @@ class Point
 endclass
 
 function show( readonly text as String )
-	var point = std.json.parse( Point, text )
+	var point = std.json.from_json( Point, text )
 	std.io.println( "{} {}", point.x, point.y )
 endfunction
 

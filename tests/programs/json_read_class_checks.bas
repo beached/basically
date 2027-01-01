@@ -34,7 +34,7 @@ endclass
 
 function check( T as Type const, readonly text as String )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read {}", std.refl.typename( T ) )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )

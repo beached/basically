@@ -34,7 +34,7 @@ import std.json
 
 function check( T as Type const, readonly text )
 	try
-		_ = std.json.parse( T, text )
+		_ = std.json.from_json( T, text )
 		std.io.println( "read {}", std.refl.typename( T ) )
 	catch( e as std.json.ParseError )
 		std.io.println( "{} {}", e.offset, e.reason )
@@ -76,7 +76,7 @@ function Main( ) as Int32
 	bytes[1] = bad as Byte
 	check( String, bytes )
 	try
-		_ = std.json.parse( Float64, "1.e5" )
+		_ = std.json.from_json( Float64, "1.e5" )
 	catch( e as std.json.ParseError )
 		std.io.println( e as String )
 	endtry

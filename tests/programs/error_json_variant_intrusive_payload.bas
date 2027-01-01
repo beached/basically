@@ -11,6 +11,6 @@ customize std.json.Mapping( of V )
 endcustomize
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( V.B ) )
+	std.io.println( std.json.to_json( V.B ) )
 	return 0
 endfunction

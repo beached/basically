@@ -14,6 +14,6 @@ customize std.json.Mapping( of Other ) as Short
 endcustomize
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Point( ), Short ) )
+	std.io.println( std.json.to_json( Point( ), Short ) )
 	return 0
 endfunction

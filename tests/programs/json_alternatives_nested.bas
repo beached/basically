@@ -39,13 +39,13 @@ class Hidden
 endclass
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Box( ), ShortFoo ) )
+	std.io.println( std.json.to_json( Box( ), ShortFoo ) )
 
-	var box = std.json.parse( Box, "{\"bar\":{\"b\":{\"f\":5}},\"foo\":{\"f\":6}}", ShortFoo )
+	var box = std.json.from_json( Box, "{\"bar\":{\"b\":{\"f\":5}},\"foo\":{\"f\":6}}", ShortFoo )
 	std.io.println( "{} {}", box.bar.foo.x, box.foo.x )
 
-	std.io.println( "{} {}", std.json.to_string( Bar( ), ShortBar ), std.json.to_string( Box( ) ) )
-	std.io.println( std.json.to_string( Own( ) ) )
-	std.io.println( std.json.to_string( Hidden( ) ) )
+	std.io.println( "{} {}", std.json.to_json( Bar( ), ShortBar ), std.json.to_json( Box( ) ) )
+	std.io.println( std.json.to_json( Own( ) ) )
+	std.io.println( std.json.to_json( Hidden( ) ) )
 	return 0
 endfunction

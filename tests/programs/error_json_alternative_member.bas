@@ -14,6 +14,6 @@ class Point
 endclass
 
 function Main( ) as Int32
-	_ = std.json.parse( Point, "{\"x\":1}" )
+	_ = std.json.from_json( Point, "{\"x\":1}" )
 	return 0
 endfunction

@@ -8,6 +8,6 @@ enum Color
 endenum
 
 function Main( ) as Int32
-	std.io.println( std.json.to_string( Color.red ) )
+	std.io.println( std.json.to_json( Color.red ) )
 	return 0
 endfunction

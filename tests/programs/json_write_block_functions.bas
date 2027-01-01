@@ -95,9 +95,9 @@ endfunction
 
 function Main( ) as Int32
 	list_items( )
-	std.io.println( std.json.to_string( { Box( ) } ) )
-	std.io.println( std.json.to_string( Safe( ) ) )
-	std.io.println( std.json.to_string( Locked( ) ) )
-	std.io.println( std.json.to_string( Rect( ) ) )
+	std.io.println( std.json.to_json( { Box( ) } ) )
+	std.io.println( std.json.to_json( Safe( ) ) )
+	std.io.println( std.json.to_json( Locked( ) ) )
+	std.io.println( std.json.to_json( Rect( ) ) )
 	return 0
 endfunction

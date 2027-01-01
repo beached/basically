@@ -410,9 +410,9 @@ namespace std.json
 			write_value( value )
 		endfunction
 
-		function write_key_value( readonly name as String, readonly value, readonly mapping )
+		function write_key_value( readonly name as String, readonly value, readonly first, ...rest )
 			add_key( name )
-			write_value( value, mapping )
+			write_value( value, first, ...rest )
 		endfunction
 
 		function write_null( )
@@ -439,6 +439,23 @@ namespace std.json
 			writing = False
 		endfunction
 
+		' An enum as the text of its enumerator, whether or not the enum has
+		' std.json.enum_string
+		function write_enum_string( readonly value )
+			alias T = std.refl.typeof( value )
+			when std.refl.is_enum( T ) then
+				write_value( value, std.json.__enum_text )
+			else
+				const not_an_enum = std.json.__refuse( "std.json: write_enum_string is given " + std.refl.typename( T ) + ", which is not an enum" )
+			endwhen
+		endfunction
+
+		' The same text.  It is the writing side of
+		' std.json.enum_string_or_number, which differs only in reading
+		function write_enum_string_or_number( readonly value )
+			write_enum_string( value )
+		endfunction
+
 		' The next value, with the mapping worked out from its type
 		function write_value( readonly value )
 			before_value( )
@@ -446,11 +463,12 @@ namespace std.json
 			writing = False
 		endfunction
 
-		' The next value, with a mapping.  The mapping has to write one value,
-		' which is not checked
-		function write_value( readonly value, readonly mapping )
+		' The next value, with mappings and options, as a member's annotations.
+		' A mapping has to write one value, which is not checked
+		function write_value( readonly value, readonly first, ...rest )
+			alias T = std.refl.typeof( value )
 			before_value( )
-			mapping.write( output, value )
+			std.json.__mapped( T, first, ...rest ).write( output, value )
 			writing = False
 		endfunction
 
@@ -462,10 +480,10 @@ namespace std.json
 			next
 		endfunction
 
-		function write_array_values( readonly values, readonly mapping )
+		function write_array_values( readonly values, readonly first, ...rest )
 			check_array( )
 			foreach value in values
-				write_value( value, mapping )
+				write_value( value, first, ...rest )
 			next
 		endfunction
 
