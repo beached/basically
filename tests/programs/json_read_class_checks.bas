@@ -56,8 +56,8 @@ function Main( ) as Int32
 	check( Point, "{\"x\" 1,\"y\":2}" )
 	check( Point, "{x:1,\"y\":2}" )
 	check( Point, "[1,2]" )
-	' What is passed over is only gone through to its closing bracket, as in
-	' simdjson's on-demand parser, so nothing in it is required to be refused
+	' What is passed over is only gone through to its closing bracket, so nothing
+	' in it is required to be refused
 	' What is passed over can be deep.  A class that holds itself has a limit
 	check( Point, "{\"z\":" + nested( 511 ) + ",\"x\":1,\"y\":2}" )
 	var deep = ""

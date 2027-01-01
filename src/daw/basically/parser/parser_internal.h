@@ -11,6 +11,7 @@
 #include "daw/basically/ast.h"
 #include "daw/basically/defines.h"
 #include "daw/basically/errors.h"
+#include "daw/basically/lexer.h"
 #include "daw/basically/lexer/lexer_types.h"
 #include "daw/basically/parser.h"
 #include "daw/basically/parser/parse_float_impl.h"
@@ -303,7 +304,14 @@ namespace daw::basically::parser::detail {
 	}
 	[[nodiscard]] constexpr std::string expect_identifier( lexer_range &lex_parts,
 	                                                       char const *message ) {
-		daw_fail_if( lex_parts[0].type != LexTypes::Identifier, message );
+		if( lex_parts[0].type != LexTypes::Identifier ) {
+			auto const &word = lex_parts[0].part;
+			daw_fail_if( lexer::is_reserved_word( word ),
+			             std::format( "{}, but '{}' is a reserved word",
+			                          message,
+			                          std::string_view( word ) ) );
+			impl::do_error( message );
+		}
 		return lex_parts.pop_front( ).part;
 	}
 	/// Whether a token is a raw string literal, R"tag(text)tag"

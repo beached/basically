@@ -84,14 +84,20 @@ function Main( ) as Int32
 endfunction
 ```
 
-What is read is checked in full, and so is that the whole text is UTF-8. What is
-passed over, such as the value of a key that no member has, follows the
-`simdjson` on-demand model: a scalar is skipped as one token (checked only for
-its first byte), and an array or object is skipped by matching `{}`/`[]` brackets
-to its closing bracket. Commas, colons, keys and scalar spellings inside a
-skipped value are not checked, and a program cannot rely on malformed JSON
-inside a skipped value being refused. Use `@std.json.strict` on a class (or
-`std.json.Reader` directly) if every skipped value must be validated in full.
+What is read is checked in full, which for a string includes that it is UTF-8.
+What is passed over, such as the value of a key that no member has, is only
+looked at enough to find where it ends:
+
+* A string, number, `true`, `false` or `null` is passed over by its first byte,
+  which has to be one that a value can start with
+* An array or object is passed over to its matching close, counting `{` and `[`
+  alike
+
+Nothing else in it is checked: not commas, colons, keys, the spelling of numbers
+and literals, escapes, control characters or UTF-8. A program cannot rely on any
+of those being refused there. The text ending before the value does is refused.
+To check all of a text, go through it with `std.json.Reader`, whose `skip( )`
+checks what it passes over.
 
 Once every member of a class has been read, the rest of its object is passed
 over in the same way, so a trailing comma is accepted there: `{"x":1,"y":2,}`

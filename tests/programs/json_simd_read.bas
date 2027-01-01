@@ -179,8 +179,8 @@ function Main( ) as Int32
 	next
 	check( document( 0, large + "0]", 100 ), failures )
 
-	' Skipped values follow simdjson on-demand rules: bad start tokens, unclosed
-	' brackets/strings, and trailing tokens are refused
+	' Of a skipped value, only its start and where it ends are checked: bad start
+	' tokens, unclosed brackets/strings, and trailing tokens are refused
 	var bad as String[]
 	bad.append( "[" )
 	bad.append( "\"" )

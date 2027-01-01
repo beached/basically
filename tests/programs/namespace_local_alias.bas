@@ -5,10 +5,12 @@
 ' OUTPUT: default: point point point top
 ' OUTPUT: block: block block, block's own
 ' OUTPUT: helpers: top top top, top
+' OUTPUT: in lambdas: top top top, block point helper
 ' An ALIAS in a function hides what has its name in the namespaces around it.
 ' A name means what it did to whoever wrote it: in a point's default it is
 ' looked for from the point's namespace, and in a block from the block's.  A
-' helper that only the block has does not change what a default means
+' helper that only the block has does not change what a default means, also in a
+' lambda that is in it
 function from_top( ) as String
 	return "top"
 endfunction
@@ -78,6 +80,18 @@ namespace point_side
 			endfunction
 			return f( )
 		endfunction
+
+		function calls_in_lambda( ) as String
+			var f = function( )
+				var inner = function( )
+					return std.format( "{} {} {}", from_top( ), top_const, top_generic( 1 ) )
+				endfunction
+				return inner( )
+			endfunction
+			return f( )
+		endfunction
+
+		function block_lambda( ) as String
 	endclass
 endnamespace
 
@@ -117,6 +131,13 @@ namespace block_side
 		function other( ) as String
 			return std.format( "{} {}", who( ), tag )
 		endfunction
+
+		function block_lambda( ) as String
+			var f = function( )
+				return std.format( "{} {} {}", who( ), point_side.tag, top_const )
+			endfunction
+			return f( )
+		endfunction
 	endcustomize
 endnamespace
 
@@ -129,5 +150,6 @@ function Main( ) as Int32
 	std.io.println( "default: {}", ask.direct( ) )
 	std.io.println( "block: {}, {}", ask.other( ), ask.calls_mine( ) )
 	std.io.println( "helpers: {}, {}", ask.helpers( ), ask.in_lambda( ) )
+	std.io.println( "in lambdas: {}, {}", ask.calls_in_lambda( ), ask.block_lambda( ) )
 	return 0
 endfunction

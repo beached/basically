@@ -839,7 +839,7 @@ namespace std.json
 		' [ alike.  Nothing inside is checked: not commas, colons, keys, values
 		' or which kind of bracket closes which.  There is no depth limit.
 		' It is an error when a value cannot start with that byte, or the text
-		' ends first.  The text as a whole is already known to be UTF-8
+		' ends first.  UTF-8 is not checked either
 		unsafe function skip( )
 			index.ensure( input )
 			var raw = input.__Data( )

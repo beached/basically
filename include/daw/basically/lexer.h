@@ -15,6 +15,9 @@
 #include <daw/vector.h>
 
 namespace daw::basically::lexer {
+	/// Whether a word is a keyword or reserved, so cannot be used as a name
+	[[nodiscard]] bool is_reserved_word( daw::string_view word ) noexcept;
+
 #if not defined( DAW_BASICALLY_CX_IMPL )
 	daw::vector<LexValue> lexer( daw::string_view source );
 #endif

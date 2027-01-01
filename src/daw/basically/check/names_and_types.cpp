@@ -104,11 +104,12 @@ namespace daw::basically::check::detail {
 		return name;
 	}
 	bool checker::sees_member( class_info const &ci, std::string_view name ) {
-		bool const hidden = ctx and ctx->function->from_point and
-		                    ctx->function->owner == ci.decl and
-		                    std::find( ci.decl->block_only.begin( ),
-		                               ci.decl->block_only.end( ),
-		                               name ) != ci.decl->block_only.end( );
+		// A lambda sees what the class it is written in does
+		auto const *decl = ci.is_lambda ? class_around( ) : ci.decl;
+		bool const hidden =
+		  decl and ctx and ctx->function->from_point and class_around( ) == decl and
+		  std::find( decl->block_only.begin( ), decl->block_only.end( ), name ) !=
+		    decl->block_only.end( );
 		if( not hidden ) {
 			return true;
 		}
@@ -132,7 +133,8 @@ namespace daw::basically::check::detail {
 				result.kind = Kind::Method;
 				result.cls = ci;
 			} else if( ci and ci->is_lambda ) {
-				if( auto *sc = self_class( ); sc and has_method( *sc, name ) ) {
+				if( auto *sc = self_class( );
+				    sc and has_method( *sc, name ) and sees_member( *sc, name ) ) {
 					result.kind = Kind::CapturedMethod;
 					result.cls = sc;
 				}

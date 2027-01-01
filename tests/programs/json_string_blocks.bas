@@ -5,6 +5,8 @@
 ' Strings are looked through 16 bytes at a time for what has to be escaped, so
 ' each special byte is put at every place in strings of each length, and read
 ' both as a member and as one that is skipped
+' Only what is read is checked to be UTF-8, so a byte that no UTF-8 has is put
+' in a member
 import std.json
 
 class Holder
@@ -28,7 +30,7 @@ endfunction
 
 function Refused( readonly bytes as Byte[] ) as Boolean
 	try
-		_ = std.json.from_json( Other, bytes )
+		_ = std.json.from_json( Holder, bytes )
 	catch( e as std.json.ParseError )
 		return e.reason = std.json.ParseReason.invalid_string
 	endtry
@@ -65,12 +67,12 @@ function Main( ) as Int32
 					lost = lost + 1
 				endif
 			next
-			' A byte that no UTF-8 has is refused in a string that is skipped, with
+			' A byte that no UTF-8 has is refused in a string that is read, with
 			' and without an escape after it
 			foreach bad in { 255u8 }
 				foreach tail in { "", "\\n" }
 					var bytes = Byte[0]
-					var start = "{\"skip\":\""
+					var start = "{\"text\":\""
 					bytes.append_all( start as Byte[] )
 					for n = 0 to length + 1
 						if n = at then
@@ -80,7 +82,7 @@ function Main( ) as Int32
 						endif
 					next
 					bytes.append_all( tail as Byte[] )
-					var stop = "\",\"x\":7}"
+					var stop = "\"}"
 					bytes.append_all( stop as Byte[] )
 					if not Refused( bytes ) then
 						accepted = accepted + 1

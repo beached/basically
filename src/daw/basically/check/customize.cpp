@@ -1059,11 +1059,12 @@ namespace daw::basically::check::detail {
 	/// only a block has
 	void checker::check_default_can_see( class_info const &ci,
 	                                     std::string_view name ) const {
-		if( not ctx or not ctx->function->from_point or
-		    ctx->function->owner != ci.decl ) {
+		auto const *decl = ci.is_lambda ? class_around( ) : ci.decl;
+		if( not decl or not ctx or not ctx->function->from_point or
+		    class_around( ) != decl ) {
 			return;
 		}
-		auto const &c = *ctx->function->owner;
+		auto const &c = *decl;
 		fail_if(
 		  std::find( c.block_only.begin( ), c.block_only.end( ), name ) !=
 		    c.block_only.end( ),

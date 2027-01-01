@@ -1382,6 +1382,8 @@ namespace daw::basically::check::detail {
 		// It can name the types that what it is in was made for
 		if( ctx ) {
 			l.function->type_bindings = ctx->function->type_bindings;
+			// In a point's code it is the point's code too
+			l.function->from_point = ctx->function->from_point;
 		} else if( outer_bindings ) {
 			l.function->type_bindings = *outer_bindings;
 		}

@@ -744,4 +744,8 @@ namespace daw::basically::lexer {
 		}
 		return result;
 	}
+
+	bool is_reserved_word( daw::string_view word ) noexcept {
+		return find_keyword( word ) != LexTypes::Identifier;
+	}
 } // namespace daw::basically::lexer

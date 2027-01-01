@@ -37,39 +37,59 @@ As of 2026-12-31. How to use it is in the [user guide](json.md); this section is
 | By hand                   | `Writer` and `PrettyWriter` for values, enums as text, arrays and objects, which close what is open when they end; `Reader` for every JSON value, with `skip`, `position` and `seek`                                                                                                                                                                                                                                                                                                                        |
 | Sources and sinks         | read from `String`, `Byte[]` and `std.io.MappedFile`; write to `String`, `Byte[]`, `std.io.File` and `std.io.out`                                                                                                                                                                                                                                                                                                                                                                                           |
 | Mapping checks            | compile errors for two members with one key, a `std.json` member annotation on a whole class or block, `reflect` on a block, a public field in a block (usually a member line written with a type), two annotations of a member for one type or the same one twice, and an alternative for a type that the value cannot hold                                                                                                                                                                                |
-| Reading checks            | structure everywhere, and everything about a value that is parsed. The reader now also fully checks skipped values, which is [not promised](#what-reading-checks). Missing members; the first of a duplicated key of a class is used, and the last of a map's; number ranges; at most 512 deep; a `ParseError` with a reason and byte offset                                                                                                                                                                |
+| Reading checks            | structure everywhere, and everything about a value that is parsed. What is skipped follows [what reading checks](#what-reading-checks). Missing members; the first of a duplicated key of a class is used, and the last of a map's; number ranges; at most 512 deep; a `ParseError` with a reason and byte offset                                                                                                                                                                                           |
 
 Reading is demand driven, as [designed](#demand-driven-object-parsing), with no document built. It needed no language change: a function calls itself with one more parsed value as `...args`, which also works for members that cannot be copied.
 
 ### Performance
 
-Measured 2027-01-01 with `examples/json/twitter.bas` and `canada.bas` on an i7-1185G7, clang 21, best of 250 runs, against JSON Link's test types built with `-O3 -march=native`.
+`examples/json/twitter.bas` and `canada.bas` on an i7-1185G7, clang 21, against JSON Link's test types built with `-O3 -march=native`, measured 2027-01-01.
 
-| Best time     | Basically          | JSON Link                                      |
-|---------------|--------------------|------------------------------------------------|
-| twitter read  | 431 us (1.47 GB/s) | 240-265 us SIMD (2.4-2.65 GB/s), 433 us scalar |
-| twitter write | 137 us             | 41 us                                          |
-| canada read   | 1.76 ms            | 2.26-2.38 ms SIMD, 2.19 ms scalar              |
-| canada write  | 2.33 ms            | 3.03 ms                                        |
+| Best time     | Basically  | JSON Link (`from_json_simd`) |
+|---------------|------------|------------------------------|
+| twitter read  | 375-425 us | 200-260 us                   |
+| twitter write | 68-75 us   | 41 us                        |
+| canada read   | 1.76 ms    | 2.26-2.38 ms                 |
+| canada write  | 2.33 ms    | 3.03 ms                      |
 
-canada is faster than JSON Link both ways, and float reading and writing are not places to look. The work is on twitter.
+The ranges are between runs on a machine with other load. canada is faster than JSON Link both ways, and float reading and writing are not places to look. The work is on reading twitter.
 
-Reading twitter takes about 1900k cycles and 5.5M instructions, against about 1010k and 2.8M for JSON Link. By area, approximately, in thousands of cycles:
+#### Work by section, reading twitter
 
-| Area                              | Basically | JSON Link |
-|-----------------------------------|-----------|-----------|
-| Building the token index          | 416       | 217       |
-| Finding members, building classes | 670       | 420       |
-| Strings                           | 310       | 160       |
-| Memory allocation                 | 190       | 110       |
-| Dates                             | 150       | 15        |
-| Skipping                          | 115       | 110       |
+Thousands of cycles and of instructions per read. The totals are from hardware counters. The split is from sampling each event and sorting by function, in heavily inlined code, so take the smaller rows as rough.
 
-* Checking UTF-8 over the whole input is about 200k, nearly all of the index difference. No such check was found in JSON Link's parse path. In `__TokenIndex.fill` LLVM also turns one 32-byte vector into a 256-bit integer and rebuilds it byte by byte; loading both halves before the branch made it slower
-* Checking only parsed strings that have non-ASCII bytes, with a second scan of each, was 1810k against 1910k, and 1711k with no check
-* Dates are read from a pattern that is looked at again for every date
-* A string with an escape is read by the byte `Reader` into a growing `Byte[]` and then copied, about 390 allocations for each twitter.json. It costs about 40k more than in JSON Link
-* The token index is never built again for the same text, and classifying and skipping are level with JSON Link
+| Section                              | Cycles, Basically | Cycles, JSON Link | Gap     | Instructions, Basically | Instructions, JSON Link | Gap      |
+|--------------------------------------|-------------------|-------------------|---------|-------------------------|-------------------------|----------|
+| Class building, with finding members | 704               | 343               | 361     | 2102                    | 995                     | 1107     |
+| Structural index and UTF-8 check     | 418               | 230               | 188     | 1345                    | 516                     | 829      |
+| Strings, with copying them           | 223               | 178               | 45      | 526                     | 442                     | 84       |
+| Skipping unused values               | 129               | 91                | 38      | 428                     | 439                     | -11      |
+| `malloc` and `free`                  | 98                | 130               | -32     | 251                     | 318                     | -67      |
+| Kernel and other                     | 13                | 68                | -55     | 9                       | 87                      | -78      |
+| **Total**                            | **1587**          | **1040**          | **547** | **4661**                | **2799**                | **1862** |
+
+Instructions are where the difference is: we run 1.66 times as many. Class building and the index are nearly all of it.
+
+#### Finding members
+
+The algorithm is JSON Link's: try the expected member in one step, otherwise search forward and note where the values passed over are. On twitter.json, by running the algorithm over the file with the example's classes, 86% of lookups are one step, 5% are already noted and 9% search. There are 27,000 name comparisons in the searches, and 1,079 keys that no class has.
+
+Tried on 2027-01-01, none of which made reading measurably faster:
+
+* Inlining `__TokenIndex.advance`, under 1% fewer instructions
+* Parsing directly after a one-step match, no change in instructions, so the compiler was already removing the read back
+* No bounds checks on the shortcut's reads of the index, under 1% fewer instructions
+
+Done: space between a key's closing quote and its colon is now walked back over, as in JSON Link, on a branch marked unlikely. Such a key used to be read the slow way, which made a read of twitter written as `"name" :` three times slower (4703k cycles to 1597k). Compact input pays about 1% for it.
+
+Still open: a search tests each member's length in turn, and could pick by length once. The line that compares is about 2.5% of reading, which bounds the gain.
+
+#### Earlier findings that still hold
+
+* Checking UTF-8 over the whole input was about 200k cycles. No such check was found in JSON Link's parse path. In `__TokenIndex.fill` LLVM also turns one 32-byte vector into a 256-bit integer and rebuilds it byte by byte; loading both halves before the branch made it slower
+* Checking only parsed strings that have non-ASCII bytes, with a second scan of each, saved 100k of 1910k, and 199k with no check
+* Class results are built in the caller's memory and nothing is copy-constructed. Moving members into objects costs about the same as in JSON Link
+* The token index is never built again for the same text
 * Compiling a program that reads mapped classes takes about 2.6 s with an optimized compiler. It was 18 s before the compile-time evaluation work of 2026-12-31. The `-O0` development build is several times slower
 
 ### What needs to happen
@@ -103,6 +123,7 @@ In the order suggested.
 5. Member names: compare with the known name inline instead of calling `String.__IsText`, about 4-5% of reading
    * Done 2027-01-01: `String.__IsText` is inlined where member names are compared, so a constant name folds to a few word comparisons. 4.8% fewer cycles on a twitter read, best time about 409 µs to 375. Class building is what is left
 6. Class building: profile it before changing anything, starting with how the 38 members of `User` are moved
+   * Profiled 2027-01-01, see [work by section](#work-by-section-reading-twitter). Moving `User` is not the cost. Next is counting instructions by area inside class building, on both sides
 
 #### Dates
 
@@ -116,7 +137,20 @@ In the order suggested.
 
 Also open: compile time, as the move and throw analyses still walk what an evaluation reaches, and each new function means generating code again.
 
-**4. Later**
+**4. Full checking with `strict`**
+
+Decided 2027-01-01, not built. Today `@std.json.strict` only refuses unknown keys.
+
+* `@std.json.strict` on a class or block checks all the structure and validity of its object's text, and everything nested in it, marked or not: skipped values too, UTF-8 included, and no trailing commas
+* `@std.json.reject_unknown`, a new annotation on a class or block, makes an unknown key an error. That is what `strict` does today
+* The two are independent: `strict` checks an unknown key's value in full and passes over it
+* A class that is not `strict` reads as fast as it does now
+
+A way to build it, not tried: before a `strict` object is read, go over it with `Reader.skip( )` and check its bytes are UTF-8, then read it as usual. A reader has to remember how far it has checked, so that `strict` objects inside one another are not each checked again.
+
+To change with it: the `unknown_member` comment in `reader.bas`, the intrusive variant check in `variants.bas`, the compile errors in `classes.bas`, the tests `json_read_strict`, `error_json_strict_member` and `json_variants`, and `doc/json.md`.
+
+**5. Later**
 
 * `each` and `Elements`, to visit array elements without making the array. `Elements` needs `foreach` over your own ranges ([6a](#6a-foreach-over-your-own-ranges))
 * The document view and `ValueLocation`
@@ -138,20 +172,18 @@ A mapping for a number that the library cannot convert reads it with `reader.rea
 
 ## What reading checks
 
-**Always checked, over the whole input**
-
-* The text is UTF-8
+Reading parses the structure well enough to pass over a value, and fully checks only what is parsed into a value.
 
 **Checked in everything that is parsed**
 
 * The brackets, commas, colons and keys of every object and array that is read
 * The spelling and range of every number, `true`, `false` and `null`
-* The escapes of every string, and that it is closed and has no control characters
+* The escapes of every string, and that it is UTF-8, is closed and has no control characters
 * Nothing but space follows the value
 
 **Skipped values**, such as the value of a key that no member has
 
-* A string, number, `true`, `false` or `null` is passed over by its first character. The rest of its spelling is not checked, so `01`, `nul`, `"\q"` and a string holding a raw control character are accepted
+* A string, number, `true`, `false` or `null` is passed over by its first character. The rest of its spelling is not checked, so `01`, `nul`, `"\q"` and a string holding a raw control character or bytes that are not UTF-8 are accepted
 * An object or array is passed over to its matching close. Brackets are counted, `{` and `[` alike, so nothing inside is checked: not commas, colons, keys, values or which kind of bracket closes which
 * There is no depth limit
 * The text ending before the close is an error
@@ -160,7 +192,7 @@ A mapping for a number that the library cannot convert reads it with `reader.rea
 
 * A `,` or `}` must be next. The rest is skipped to the object's close in the same way, except that the closing bracket must be `}`, so a trailing comma there is accepted, as are later duplicate keys, whatever they hold
 
-A program cannot rely on anything listed as not checked being refused, and a test should not require it. `@std.json.strict` on a class, or reading with `std.json.Reader`, checks more: see `doc/json.md`
+A program cannot rely on anything listed as not checked being refused, and a test should not require it. `std.json.Reader` checks all of what it passes over, UTF-8 included. `@std.json.strict` on a class refuses unknown keys, so there is no value to pass over for one
 
 ## Goals
 
@@ -1093,7 +1125,7 @@ The structure follows JSON Link's `from_json_simd`, with Basically's own parts. 
 
 **Trailing commas** are accepted where the rest of an object is skipped, once every member of the class has been read, and `@std.json.strict` refuses them. Possibly later: an option that refuses them without also refusing unknown keys. Not built
 
-**Skipping** counts brackets to the matching close, as [what reading checks](#what-reading-checks) says, so it keeps no stack and has no depth limit. UTF-8 is checked over the whole input.
+**Skipping** counts brackets to the matching close, as [what reading checks](#what-reading-checks) says, so it keeps no stack and has no depth limit. UTF-8 is checked in the strings that are read, not in skipped ones.
 
 **Choosing by CPU**, later: `std.target.has( "avx2" )` inside a function already chooses when compiling, as `find` does, so the scanner needs nothing new for it.
 
