@@ -86,7 +86,7 @@ When a `__` name is not found, and another library has it, say that it is privat
 
 ## Steps
 
-Each ends with tests in tests/programs, with `error_` ones for what must not compile.
+Each ends with tests in tests/programs/core, with `error_` ones for what must not compile.
 
 1. A library declares and uses `__` names in namespaces. Another library and the program cannot, and two libraries can have the same one. No library part is seen in messages, `std.refl`, debug information or `declare`. Std is unchanged
 2. The check for `__` members, also through `std.refl`

@@ -182,7 +182,7 @@ A blocking read or C call is not interrupted by a signal, and SIGPIPE is not cha
 
 ## 11. Testing
 
-`tests/programs/signal_*.bas` and `error_signal_*.bas` cover broadcast, merging, several kinds, cancellation, timeouts, the shutdown reason and escalation, ignored and foreign dispositions, restoring, waiting tasks, and unsupported signals.  Those that run build executables, marked `' NATIVE ONLY`.
+`signal_*.bas` and `error_signal_*.bas` in `tests/programs/std/signal` cover broadcast, merging, several kinds, cancellation, timeouts, the shutdown reason and escalation, ignored and foreign dispositions, restoring, waiting tasks, and unsupported signals. Those that run build executables, marked `' NATIVE ONLY`.
 
 ## 12. Future work
 

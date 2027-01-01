@@ -268,7 +268,10 @@ include( CPack )
 
 
 # Each program in tests/programs, and in tests/libraries, whose directories are
-# the libraries they import, is compiled and run with lli.  Its first line
+# the libraries they import, is compiled and run with lli.  tests/programs/core
+# holds those of the language and the prelude, tests/programs/std/<lib> those of
+# lib/std/<lib>, and each test has its folder as a label, core or std.<lib>, for
+# ctest -L.  Its first line
 # says what to expect, see tests/run_program.cmake.  Those that run are also
 # compiled with -O2 into executables, as native.name
 enable_testing( )
@@ -278,8 +281,17 @@ if( CMAKE_CXX_COMPILER_ID MATCHES "Clang" )
 	set( basically_has_sanitizers ON )
 endif()
 find_program( LLI_EXECUTABLE lli HINTS "${LLVM_TOOLS_BINARY_DIR}" REQUIRED )
-file( GLOB PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*.bas"
-      "${CMAKE_SOURCE_DIR}/tests/libraries/*.bas" )
+file( GLOB_RECURSE PROGRAM_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/*.bas" )
+file( GLOB LIBRARY_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/libraries/*.bas" )
+list( APPEND PROGRAM_TESTS ${LIBRARY_TESTS} )
+# The label of a test program: std.<lib> under tests/programs/std, else core
+function( basically_test_label out_var test_source )
+	if( test_source MATCHES "/tests/programs/std/([^/]+)/" )
+		set( ${out_var} "std.${CMAKE_MATCH_1}" PARENT_SCOPE )
+	else()
+		set( ${out_var} core PARENT_SCOPE )
+	endif()
+endfunction()
 foreach( test_source ${PROGRAM_TESTS} )
 	get_filename_component( test_name "${test_source}" NAME_WE )
 	file( STRINGS "${test_source}" header_lines LIMIT_COUNT 2 )
@@ -287,6 +299,7 @@ foreach( test_source ${PROGRAM_TESTS} )
 	if( header_lines MATCHES "' NATIVE ONLY" )
 		set( native_only ON )
 	endif()
+	basically_test_label( test_label "${test_source}" )
 	if( NOT native_only )
 		add_test( NAME program.${test_name}
 		          COMMAND "${CMAKE_COMMAND}"
@@ -298,6 +311,7 @@ foreach( test_source ${PROGRAM_TESTS} )
 		                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests"
 		                  -DMODE=lli
 		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+		set_tests_properties( program.${test_name} PROPERTIES LABELS ${test_label} )
 	endif()
 	file( STRINGS "${test_source}" first_line LIMIT_COUNT 1 )
 	if( NOT first_line MATCHES "^' EXPECT: error" )
@@ -309,13 +323,14 @@ foreach( test_source ${PROGRAM_TESTS} )
 		                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/native"
 		                  -DMODE=native
 		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
+		set_tests_properties( native.${test_name} PROPERTIES LABELS ${test_label} )
 	endif()
 endforeach( )
 
 # --sanitize: what each sanitizer has to report, and that the programs that use
 # tasks, channels and signals have nothing for either to report
 if( basically_has_sanitizers )
-	file( GLOB CONCURRENT_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/task*.bas"
+	file( GLOB_RECURSE CONCURRENT_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/programs/task*.bas"
 	      "${CMAKE_SOURCE_DIR}/tests/programs/channel*.bas" "${CMAKE_SOURCE_DIR}/tests/programs/signal*.bas" )
 	function( add_sanitizer_test test_name sanitizer test_source )
 		add_test( NAME ${test_name}
@@ -329,15 +344,17 @@ if( basically_has_sanitizers )
 		                  -P "${CMAKE_SOURCE_DIR}/tests/run_program.cmake" )
 		# llvm-symbolizer can crash asking a debuginfod server, and the report is
 		# then lost
-		set_tests_properties( ${test_name} PROPERTIES ENVIRONMENT "DEBUGINFOD_URLS=" )
+		basically_test_label( test_label "${test_source}" )
+		set_tests_properties( ${test_name} PROPERTIES ENVIRONMENT "DEBUGINFOD_URLS=" LABELS ${test_label} )
 	endfunction()
 	add_sanitizer_test( asan.out_of_bounds address "${CMAKE_SOURCE_DIR}/tests/sanitize/out_of_bounds.bas" )
 	add_sanitizer_test( tsan.data_race thread "${CMAKE_SOURCE_DIR}/tests/sanitize/data_race.bas" )
 	add_sanitizer_test( tsan.atomic_publish thread "${CMAKE_SOURCE_DIR}/tests/sanitize/atomic_publish.bas" )
-	add_sanitizer_test( asan.move_handle address "${CMAKE_SOURCE_DIR}/tests/programs/move_handle.bas" )
-	add_sanitizer_test( asan.time_zone_files address "${CMAKE_SOURCE_DIR}/tests/programs/time_zone_files.bas" )
-	add_sanitizer_test( asan.published address "${CMAKE_SOURCE_DIR}/tests/programs/published.bas" )
-	add_sanitizer_test( tsan.published thread "${CMAKE_SOURCE_DIR}/tests/programs/published.bas" )
+	add_sanitizer_test( asan.move_handle address "${CMAKE_SOURCE_DIR}/tests/programs/core/move_handle.bas" )
+	add_sanitizer_test( asan.time_zone_files address "${CMAKE_SOURCE_DIR}/tests/programs/std/time_zone/time_zone_files.bas" )
+	add_sanitizer_test( asan.published address "${CMAKE_SOURCE_DIR}/tests/programs/core/published.bas" )
+	add_sanitizer_test( tsan.published thread "${CMAKE_SOURCE_DIR}/tests/programs/core/published.bas" )
+	set_tests_properties( tsan.data_race tsan.atomic_publish PROPERTIES LABELS std.task )
 	foreach( test_source ${CONCURRENT_TESTS} )
 		get_filename_component( test_name "${test_source}" NAME_WE )
 		file( STRINGS "${test_source}" first_line LIMIT_COUNT 1 )
@@ -362,6 +379,7 @@ foreach( example_source ${EXAMPLES} )
 	                  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/examples/${example_name}"
 	                  ${same_as}
 	                  -P "${CMAKE_SOURCE_DIR}/tests/example.cmake" )
+	set_tests_properties( example.${example_name} PROPERTIES LABELS examples )
 endforeach()
 # Debug information, checked in gdb when it is installed
 find_program( GDB_EXECUTABLE gdb )
@@ -410,7 +428,8 @@ foreach( wait_build ${wait_builds} )
 	add_test( NAME ${wait_prefix}.build
 	          COMMAND ${PROJECT_NAME} --allow-reserved -O2 ${wait_flags} -o "${wait_program}"
 	                  "${CMAKE_SOURCE_DIR}/tests/task_waits/waits.bas" )
-	set_tests_properties( ${wait_prefix}.build PROPERTIES FIXTURES_SETUP ${wait_prefix} )
+	set_tests_properties( ${wait_prefix}.build PROPERTIES FIXTURES_SETUP ${wait_prefix}
+												LABELS "std.task;std.channel" )
 	foreach( wait_case ${wait_cases} )
 		set( deadlock OFF )
 		if( wait_case MATCHES "_blocked$|^main_alone$" )
@@ -419,7 +438,8 @@ foreach( wait_build ${wait_builds} )
 		add_test( NAME ${wait_prefix}.${wait_case}
 		          COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=${wait_program}" "-DCASE=${wait_case}" "-DDEADLOCK=${deadlock}"
 		                  -P "${CMAKE_SOURCE_DIR}/tests/task_waits.cmake" )
-		set_tests_properties( ${wait_prefix}.${wait_case} PROPERTIES FIXTURES_REQUIRED ${wait_prefix} TIMEOUT 60 )
+		set_tests_properties( ${wait_prefix}.${wait_case} PROPERTIES FIXTURES_REQUIRED ${wait_prefix} TIMEOUT 60
+													LABELS "std.task;std.channel" )
 	endforeach()
 endforeach()
 file( MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests/task_waits" )
@@ -454,7 +474,7 @@ add_test( NAME word_slots
 add_test( NAME driver
           COMMAND "${CMAKE_COMMAND}"
                   "-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
-                  "-DSOURCE=${CMAKE_SOURCE_DIR}/tests/programs/hello_world.bas"
+					"-DSOURCE=${CMAKE_SOURCE_DIR}/tests/programs/core/hello_world.bas"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/driver"
                   -P "${CMAKE_SOURCE_DIR}/tests/driver.cmake" )
 # Stack traces, in each way of compiling
@@ -471,5 +491,10 @@ add_test( NAME install
                   "-DCONFIG=$<CONFIG>"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/install"
                   -P "${CMAKE_SOURCE_DIR}/tests/install.cmake" )
+set_tests_properties( channels.intrinsics PROPERTIES LABELS std.channel )
+set_tests_properties( ffi.export namespace_lookup word_slots driver stack_trace install PROPERTIES LABELS core )
+if( GDB_EXECUTABLE )
+	set_tests_properties( debugger PROPERTIES LABELS core )
+endif()
 # The tests' programs need utf8proc and the test library built before they run
 add_dependencies( ${PROJECT_NAME} basically_utf8proc basically_utf8proc_static basically_test_abi )

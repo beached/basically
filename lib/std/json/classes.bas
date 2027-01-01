@@ -532,7 +532,8 @@ namespace std.json
 	endfunction
 
 	' The value of type T that source holds as JSON text, and nothing else.  A
-	' String, Byte[] or std.io.MappedFile is a source
+	' String, Byte[], View( of Byte[] ),
+	' MutableView( of Byte[] ), Char8[] or std.io.MappedFile is a source
 	function from_json( T as Type const, readonly source ) as T
 		return std.Source( of std.refl.typeof( source ) )( ).read( source, function( bytes )
 			var reader = std.json.SimdReader( bytes )

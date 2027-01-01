@@ -646,11 +646,11 @@ endfunction
 
 Three [customization points](compile-time-and-generics.md#customization-points), each with its own `import`, for libraries that write bytes, read them or treat a value as optional. A type of your own needs no block for the first two, only the method
 
-| Point                                          | Ask it to                                                                                      | A type of your own needs | Has blocks for                                                        |
-|------------------------------------------------|------------------------------------------------------------------------------------------------|--------------------------|-----------------------------------------------------------------------|
-| `std.Sink( of T )` (`import std.sink`)         | `write( out, bytes )` a `View( of Byte[] )` to `out`; `reserve( out, count )`, a hint          | `write( bytes )`         | `Byte[]`, `String`.  `std.io.File` and standard output have a `write` |
-| `std.Source( of T )` (`import std.source`)     | `read( from, work )`, which calls `work` once with a view of the bytes and gives what it gives | `read( work )`           | `String`, `Byte[]`, `std.io.MappedFile`, none of them copying         |
-| `std.Nullable( of T )` (`import std.nullable`) | `has_value`, `get_value`, `construct_value`, `construct_empty`, with `alias Value`             | a block                  | `Optional( of V )`                                                    |
+| Point                                          | Ask it to                                                                                      | A type of your own needs | Has blocks for                                                                                                            |
+|------------------------------------------------|------------------------------------------------------------------------------------------------|--------------------------|---------------------------------------------------------------------------------------------------------------------------|
+| `std.Sink( of T )` (`import std.sink`)         | `write( out, bytes )` a `View( of Byte[] )` to `out`; `reserve( out, count )`, a hint          | `write( bytes )`         | `Byte[]`, `String`.  `std.io.File` and standard output have a `write`                                                     |
+| `std.Source( of T )` (`import std.source`)     | `read( from, work )`, which calls `work` once with a view of the bytes and gives what it gives | `read( work )`           | `String`, `Byte[]`, `View( of Byte[] )`, `MutableView( of Byte[] )`, `Char8[]`, `std.io.MappedFile`, none of them copying |
+| `std.Nullable( of T )` (`import std.nullable`) | `has_value`, `get_value`, `construct_value`, `construct_empty`, with `alias Value`             | a block                  | `Optional( of V )`                                                                                                        |
 
 ```basic
 import std.sink

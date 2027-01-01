@@ -16,6 +16,26 @@ namespace std
 		endfunction
 	endcustomize
 
+	' A view is given to work as it is
+	customize std.Source( of View( of Byte[] ) )
+		function read( of F )( readonly from as View( of Byte[] ), work as F )
+			return work( from )
+		endfunction
+	endcustomize
+
+	customize std.Source( of MutableView( of Byte[] ) )
+		function read( of F )( readonly from as MutableView( of Byte[] ), work as F )
+			return work( from.view( ) )
+		endfunction
+	endcustomize
+
+	' The units of text, which are not copied
+	customize std.Source( of Char8[] )
+		function read( of F )( readonly from as Char8[], work as F )
+			return work( std.as_bytes( from ) )
+		endfunction
+	endcustomize
+
 	' The UTF-8 of the text, which is not copied
 	customize std.Source( of String )
 		function read( of F )( readonly from as String, work as F )

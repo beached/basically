@@ -51,8 +51,9 @@ function Main( ) as Int32
 endfunction
 ```
 
-* The source of `from_json` is a `String`, a `Byte[]` or a `std.io.MappedFile`. It
-  has to hold one value and nothing else
+* The source of `from_json` is a `String`, a `Byte[]`, a `View( of Byte[] )` or
+  `MutableView( of Byte[] )`, a `Char8[]` or a `std.io.MappedFile`. It has to hold one value and nothing else.
+  A view reads part of a larger buffer without copying it
 * `std.json.write( sink, value )` writes to a sink, such as a `String`, a
   `Byte[]`, a file or `std.io.out`, without building the text first
 * Members can be in any order. A key that the class has no member for is passed

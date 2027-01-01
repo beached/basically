@@ -8,7 +8,7 @@ V3 retains V2's demand-driven object parsing, compile-time-sized member location
 
 ## Status and remaining work
 
-As of 2026-12-31. How to use it is in the [user guide](json.md); this section is what is built and what is left. The code is in `lib/std/json`: `json.bas` (writing, value mappings), `reader.bas`, `classes.bas` (classes, `to_json`, `write`, `from_json`) and `ascii.bas`. The tests are `tests/programs/json_*.bas` and `error_json_*.bas`. `json_fuzz_reader.bas` compares the reader and `skip` with a simple reference reader on generated input, from a fixed seed.
+As of 2026-12-31. How to use it is in the [user guide](json.md); this section is what is built and what is left. The code is in `lib/std/json`: `json.bas` (writing, value mappings), `reader.bas`, `classes.bas` (classes, `to_json`, `write`, `from_json`) and `ascii.bas`. The tests are `json_*.bas` and `error_json_*.bas` in `tests/programs/std/json`. `json_fuzz_reader.bas` compares the reader and `skip` with a simple reference reader on generated input, from a fixed seed.
 
 ### What works
 
@@ -1122,7 +1122,7 @@ The structure follows JSON Link's `from_json_simd`, with Basically's own parts. 
 * Filled 64 bytes at a time, and only between values: `ensure` is called by `has_element`, `has_member` and each step of a skip, so reading an entry never checks for a refill. Where the text ends, sentinel entries give its size
 * When it is refilled, the last 256 entries that were read are kept, so that going back a short way costs nothing
 * An entry is the offset of a `{}[],:`, of the quote that opens a string, or of the first byte of a number or literal
-* Going back past the window starts the index again at that place. **It may only start at a token**, never inside a string. Starting inside a string was a bug found by `tests/programs/json_simd_read.bas`
+* Going back past the window starts the index again at that place. **It may only start at a token**, never inside a string. Starting inside a string was a bug found by `tests/programs/std/json/json_simd_read.bas`
 
 **Trailing commas** are accepted where the rest of an object is skipped, once every member of the class has been read, and `@std.json.strict` refuses them. Possibly later: an option that refuses them without also refusing unknown keys. Not built
 
@@ -1323,7 +1323,7 @@ With number parameters, these work today: a `const` as an argument, a `customize
 
 What of each step is built is in [status and remaining work](#status-and-remaining-work).
 
-Each step ends with something that works and has tests: programs in tests/programs, with error_ ones for what must not compile. std.json is in lib/std/json. Keep the low-level reader usable before generic construction is complete.
+Each step ends with something that works and has tests: programs in tests/programs/std/json, with error_ ones for what must not compile. std.json is in lib/std/json. Keep the low-level reader usable before generic construction is complete.
 
 ### 1. Customization points
 
