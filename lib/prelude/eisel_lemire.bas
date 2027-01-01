@@ -561,7 +561,7 @@ namespace std.__from_chars_fp
 		return std.__from_chars_fp.pack_bits( negative, mantissa, power2, mantissa_bits, sign_bit )
 	endfunction
 
-	unsafe function parse_exact_bits( raw as Handle, first as Int64, stop as Int64, negative as Boolean, exp_val as Int64, is_f64 as Boolean ) as UInt64
+	noinline unsafe function parse_exact_bits( raw as Handle, first as Int64, stop as Int64, negative as Boolean, exp_val as Int64, is_f64 as Boolean ) as UInt64
 		var decimal as std.__from_chars_fp.DecimalSeq
 		var at = first
 		if at < stop and std.__from_chars_fp.load_u8( raw, at ) = ( 45 as UInt8 ) then
@@ -651,7 +651,7 @@ namespace std.__from_chars_fp
 		return ( v >= 48 and v <= 57 ) or ( v >= 65 and v <= 90 ) or ( v >= 97 and v <= 122 ) or v = 95
 	endfunction
 
-	unsafe function parse_special( of T )( raw as Handle, size as Int64, start as Int64, at as Int64, negative as Boolean, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	noinline unsafe function parse_special( of T )( raw as Handle, size as Int64, start as Int64, at as Int64, negative as Boolean, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		var rem_len = size - at
 		if rem_len >= 3 then
 			var c0 = std.__from_chars_fp.ascii_lower( std.__from_chars_fp.load_u8( raw, at ) )
@@ -694,7 +694,7 @@ namespace std.__from_chars_fp
 	endfunction
 
 	' Cold path for inputs with > 19 total mantissa digits (including leading zeros)
-	unsafe function finish_long_float( of T )( raw as Handle, start as Int64, stop as Int64, start_digits as Int64, mantissa_end as Int64, negative as Boolean, exp_val as Int64, count as Int64, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
+	noinline unsafe function finish_long_float( of T )( raw as Handle, start as Int64, stop as Int64, start_digits as Int64, mantissa_end as Int64, negative as Boolean, exp_val as Int64, count as Int64, value as T mutable ) as std.numeric.ParseResult where T is Float64 or T is Float32
 		var at = start_digits
 		var sig = 0u
 		var sig_digits = 0

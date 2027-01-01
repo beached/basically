@@ -128,7 +128,7 @@ namespace std.json
 					var pos = index.peek( 2 * n + 1 )
 					var following = index.peek( 2 * n + 2 )
 					var val as E
-					if not __bounded_float( raw, pos, following, val ) then
+					if not std.optimization.inline( __bounded_float( raw, pos, following, val ) ) then
 						var parsed = std.__from_chars_fp.parse_float( raw, size, pos, val, std.__from_chars_fp.JsonSpelling( ) )
 						if std.optimization.unlikely( parsed.count = 0 or not parsed.ok( ) ) then
 							return false
@@ -300,7 +300,7 @@ namespace std.json
 					result = f as T
 					return true
 				endif
-				result = std.bit_cast( Float64, std.__from_chars_fp.eisellemire( Float64, negative, exp_adj, sig ) ) as T
+				result = std.bit_cast( Float64, std.optimization.inline( std.__from_chars_fp.eisellemire( Float64, negative, exp_adj, sig ) ) ) as T
 			else
 				if sig < ( 1u64 << 24 ) and exp_adj >= -10 then
 					var f = sig as Float32
@@ -313,7 +313,7 @@ namespace std.json
 					result = f as T
 					return true
 				endif
-				result = std.bit_cast( Float32, UInt32.from_wrapped( std.__from_chars_fp.eisellemire( Float32, negative, exp_adj, sig ) ) ) as T
+				result = std.bit_cast( Float32, UInt32.from_wrapped( std.optimization.inline( std.__from_chars_fp.eisellemire( Float32, negative, exp_adj, sig ) ) ) ) as T
 			endwhen
 			return true
 		endfunction
@@ -421,7 +421,7 @@ namespace std.json
 		endfunction
 
 		function has_element( ) as Boolean
-			return has_more( std.json.__ascii.close_bracket, "Expected , or ]" )
+			return std.optimization.inline( has_more( std.json.__ascii.close_bracket, "Expected , or ]" ) )
 		endfunction
 
 		function begin_object( )
@@ -429,7 +429,7 @@ namespace std.json
 		endfunction
 
 		function has_member( ) as Boolean
-			return has_more( std.json.__ascii.close_brace, "Expected , or }" )
+			return std.optimization.inline( has_more( std.json.__ascii.close_brace, "Expected , or }" ) )
 		endfunction
 
 		function read_key( ) as String
