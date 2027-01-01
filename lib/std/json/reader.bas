@@ -68,6 +68,35 @@ namespace std.json
 		return n
 	endfunction
 
+	' Whether unit is what JSON has between its values
+	function __is_space( unit as UInt8 ) as Boolean
+		return unit = std.json.__ascii.space or unit = std.json.__ascii.line_feed or unit = std.json.__ascii.carriage_return or unit = std.json.__ascii.tab
+	endfunction
+
+	' Writes the UTF-8 of code at at, and gives how many bytes it is
+	unsafe function __put_code( at as Handle, code as Int64 ) as Int64
+		if code < 128 then
+			std.sys.store( at, code as UInt8 )
+			return 1
+		endif
+		var length = 2
+		var lead = 192 + code / 64
+		if code >= 65536 then
+			length = 4
+			lead = 240 + code / 262144
+		elseif code >= 2048 then
+			length = 3
+			lead = 224 + code / 4096
+		endif
+		std.sys.store( at, lead as UInt8 )
+		var rest = code
+		for n = length - 1 to 0 step -1
+			std.sys.store( std.sys.offset( at, n ), ( 128 + rest % 64 ) as UInt8 )
+			rest = rest / 64
+		next
+		return length
+	endfunction
+
 	' Whether a key can be in JSON text as it is, with no escapes
 	function __is_plain_key( readonly name as String ) as Boolean
 		var bytes = std.as_bytes( name )
@@ -329,6 +358,43 @@ namespace std.json
 				__AppendBytes( text, input.view( start, pos - start ) )
 			endif
 			pos = pos + 1
+		endfunction
+
+		' Reads the string that is next, which has escapes, into a String with one
+		' allocation.  Its closing quote is at end
+		unsafe function __read_escaped_string( end as Int64 ) as String
+			pos = pos + 1
+			var start = pos
+			var result = ""
+			' Decoding never gives more bytes than it reads
+			var dest = result.__FillUtf8( end - start )
+			var used = 0
+			while true
+				pos = std.json.__next_special( input, pos )
+				if pos > end then
+					throw error( std.json.ParseReason.invalid_string, "A string does not end where expected" )
+				endif
+				var run = pos - start
+				if run > 0 then
+					std.copy_to_handle( std.sys.view( Byte, std.sys.offset( input.__Data( ), start ), run ), std.sys.offset( dest, used ) )
+					used = used + run
+				endif
+				var unit = current( )
+				if unit = std.json.__ascii.quote then
+					break
+				elseif unit < std.json.__ascii.space then
+					throw error( std.json.ParseReason.invalid_string, "A control character has to be escaped" )
+				endif
+				var code = escape( )
+				if pos > end then
+					throw error( std.json.ParseReason.invalid_string, "A string does not end where expected" )
+				endif
+				used = used + std.json.__put_code( std.sys.offset( dest, used ), code )
+				start = pos
+			wend
+			pos = pos + 1
+			result.__Filled( used )
+			return result
 		endfunction
 
 		' The [ of an array, whose elements has_element then asks for

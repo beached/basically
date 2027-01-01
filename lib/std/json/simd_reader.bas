@@ -499,6 +499,22 @@ namespace std.json
 					at = index.advance( 1 )
 					return result
 				endif
+				if pos < size and ( input[pos] as UInt8 ) = 92u8 then
+					' The closing quote is the last thing before the next token
+					var end = index.peek( 1 )
+					if end > pos and end <= size then
+						while end > pos and std.json.__is_space( input[end - 1] as UInt8 )
+							end = end - 1
+						wend
+						end = end - 1
+						if end > pos and ( input[end] as UInt8 ) = std.json.__ascii.quote then
+							values.seek( at )
+							var result = values.__read_escaped_string( end )
+							at = index.advance( 1 )
+							return result
+						endif
+					endif
+				endif
 			endif
 			values.seek( at )
 			var result = values.read_string( )

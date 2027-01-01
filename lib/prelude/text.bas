@@ -722,6 +722,14 @@ namespace std
 	' in read-only memory, so no function that only reads a String can change
 	' anything while its state is 0
 	class String unsafe sendable
+		' The most units that are in the object, and where its last byte is
+		private const inline_units = 22
+		private const last_byte = 23
+		' The top byte of store.heap.room is its tag, and the rest is the room
+		private const tag_shift = 56
+		private const room_mask = 72057594037927936 as UInt64
+		' The state is this many times itself in the last byte and in the tag
+		private const state_scale = 64
 		private var store as __TextStore
 		' It is on the heap to keep Strings small, and only made for text that is not
 		' ASCII, once its Chars are asked for
@@ -732,7 +740,7 @@ namespace std
 
 		unsafe function String( readonly other as String )
 			var room = other.store.words[2]
-			if ( room >> 56 ) % 2 = 0 or room % 72057594037927936 = 0 then
+			if ( room >> tag_shift ) % 2 = 0 or room % room_mask = 0 then
 				' In the object, or a literal's
 				store.words = other.store.words
 			else
@@ -742,7 +750,7 @@ namespace std
 
 		unsafe function ~String( )
 			var room = store.words[2]
-			if ( room >> 56 ) % 2 <> 0 and room % 72057594037927936 <> 0 then
+			if ( room >> tag_shift ) % 2 <> 0 and room % room_mask <> 0 then
 				__Free( store.heap.data( ) )
 			endif
 		endfunction
@@ -898,7 +906,7 @@ namespace std
 				rest = rest / 10
 				at = at - 1
 			until rest = 0
-			store.bytes[23] = ( length * 2 ) as UInt8
+			store.bytes[last_byte] = ( length * 2 ) as UInt8
 		endfunction
 
 		' For a new String, which gets no more room than it needs
@@ -906,8 +914,8 @@ namespace std
 		' them, for text that needs no checking: they must all be ASCII, without
 		' "\r\n".  Every one has to be written
 		unsafe function __FillAscii( count as Int64 ) as Handle
-			if count <= 22 then
-				store.bytes[23] = ( count * 2 ) as UInt8
+			if count <= inline_units then
+				store.bytes[last_byte] = ( count * 2 ) as UInt8
 				return std.sys.handle_to( store.bytes )
 			endif
 			var data = __Malloc( count as UInt64 + 1 )
@@ -917,15 +925,64 @@ namespace std
 			std.sys.store( std.sys.offset( data, count ), 0 as Char8 )
 			store.heap.set_data( data )
 			store.heap.count = count
-			store.heap.room = count as UInt64 + ( 1u << 56 )
+			store.heap.room = count as UInt64 + ( 1u << tag_shift )
 			return data
+		endfunction
+
+		' Makes this new, empty String one with room for capacity units of UTF-8,
+		' and gives where to write them.  __Filled then says how many were written
+		unsafe function __FillUtf8( capacity as Int64 ) as Handle
+			if capacity <= inline_units then
+				return std.sys.handle_to( store.bytes )
+			endif
+			var data = __Malloc( capacity as UInt64 + 1 )
+			if is_null( data ) then
+				precondition_violation( "out of memory" )
+			endif
+			' It is freed as it is, should writing it throw
+			store.heap.set_data( data )
+			store.heap.count = 0
+			store.heap.room = capacity as UInt64 + ( 1u << tag_shift )
+			return data
+		endfunction
+
+		' The first count units of what __FillUtf8 gave, which are valid UTF-8, are
+		' the text
+		unsafe function __Filled( count as Int64 )
+			var on_heap = store.bytes[last_byte] % 2 <> 0
+			var data = std.sys.handle_to( store.bytes )
+			if on_heap then
+				data = store.heap.data( )
+			endif
+			if std.target.is_debug then
+				_ = __CheckUnits( std.sys.view( Char8, data, count ) )
+			endif
+			var state = __TrustedState( std.sys.view( Char8, data, count ) )
+			if not on_heap then
+				store.bytes[last_byte] = ( count * 2 + state * state_scale ) as UInt8
+				return
+			endif
+			if count <= inline_units then
+				' A text this short is always in the object
+				var none = 0 as UInt64
+				store.words[0] = none
+				store.words[1] = none
+				store.words[2] = none
+				copy_to_handle( std.sys.view( Char8, data, count ), std.sys.handle_to( store.bytes ) )
+				store.bytes[last_byte] = ( count * 2 + state * state_scale ) as UInt8
+				__Free( data )
+				return
+			endif
+			std.sys.store( std.sys.offset( data, count ), 0 as Char8 )
+			store.heap.count = count
+			store.heap.room = count as UInt64 + ( ( 1 + state * state_scale ) as UInt64 << tag_shift )
 		endfunction
 
 		private unsafe function set_units( readonly units as Char8[], state as Int64 )
 			var count = units.size( )
-			if count <= 22 then
+			if count <= inline_units then
 				copy_to_handle( units, std.sys.handle_to( store.bytes ) )
-				store.bytes[23] = ( count * 2 + state * 64 ) as UInt8
+				store.bytes[last_byte] = ( count * 2 + state * state_scale ) as UInt8
 				return
 			endif
 			var data = __Malloc( count as UInt64 + 1 )
@@ -936,69 +993,70 @@ namespace std
 			std.sys.store( std.sys.offset( data, count ), 0 as Char8 )
 			store.heap.set_data( data )
 			store.heap.count = count
-			store.heap.room = count as UInt64 + ( ( 1 + state * 64 ) as UInt64 << 56 )
+			store.heap.room = count as UInt64 + ( ( 1 + state * state_scale ) as UInt64 << tag_shift )
 		endfunction
 
 		' Whether the units of both are in the objects
 		private unsafe function both_here( readonly other as String ) as Boolean
-			return ( store.bytes[23] | other.store.bytes[23] ) % 2 = 0
+			return ( store.bytes[last_byte] | other.store.bytes[last_byte] ) % 2 = 0
 		endfunction
 
 		' The number of units, and where they are
 		private unsafe function unit_count( ) as Int64
-			var last = store.bytes[23]
+			var last = store.bytes[last_byte]
 			if last % 2 = 0 then
-				return ( last / 2 % 32 ) as Int64
+				' The state is above the length
+				return ( last as Int64 ) % state_scale / 2
 			endif
 			return store.heap.count
 		endfunction
 
 		private unsafe function first_unit( ) as Handle
-			if store.bytes[23] % 2 = 0 then
+			if store.bytes[last_byte] % 2 = 0 then
 				return std.sys.handle_of( store.bytes )
 			endif
 			return store.heap.data( )
 		endfunction
 
 		private unsafe function text_state( ) as Int64
-			return ( store.bytes[23] / 64 ) as Int64
+			return ( store.bytes[last_byte] as Int64 ) / state_scale
 		endfunction
 
 		' Sets the number of units, which are at first and there is room for, and what
 		' is known of them
 		private unsafe function set_length( first as Handle, count as Int64, state as Int64 )
 			std.sys.store( std.sys.offset( first, count ), 0 as Char8 )
-			if store.bytes[23] % 2 = 0 then
-				store.bytes[23] = ( count * 2 + state * 64 ) as UInt8
+			if store.bytes[last_byte] % 2 = 0 then
+				store.bytes[last_byte] = ( count * 2 + state * state_scale ) as UInt8
 				return
 			endif
 			store.heap.count = count
 			' Only written when it changes, as room is read next and would wait for it
-			var last = ( 1 + state * 64 ) as UInt8
-			if store.bytes[23] <> last then
-				store.bytes[23] = last
+			var last = ( 1 + state * state_scale ) as UInt8
+			if store.bytes[last_byte] <> last then
+				store.bytes[last_byte] = last
 			endif
 		endfunction
 
 		' Where the units are, once they can be changed and there is room for count
 		private unsafe function make_room( count as Int64 ) as Handle
-			if store.bytes[23] % 2 = 0 then
-				if count <= 22 then
+			if store.bytes[last_byte] % 2 = 0 then
+				if count <= inline_units then
 					return std.sys.handle_to( store.bytes )
 				endif
-			elseif count <= ( store.heap.room % 72057594037927936 ) as Int64 then
+			elseif count <= ( store.heap.room % room_mask ) as Int64 then
 				return store.heap.data( )
 			endif
 			return grow( count )
 		endfunction
 
 		private cold unsafe function grow( count as Int64 ) as Handle
-			var last = store.bytes[23]
+			var last = store.bytes[last_byte]
 			var old = first_unit( )
 			var size = unit_count( )
 			var room = 0
 			if last % 2 <> 0 then
-				room = ( store.heap.room % 72057594037927936 ) as Int64
+				room = ( store.heap.room % room_mask ) as Int64
 			endif
 			' Text that has grown is likely to grow again
 			var larger = std.math.max( std.math.max( room * 2, count ), 63 )
@@ -1020,7 +1078,7 @@ namespace std
 			endif
 			store.heap.set_data( data )
 			store.heap.count = size
-			store.heap.room = larger as UInt64 + ( ( last / 64 * 64 + 1 ) as UInt64 << 56 )
+			store.heap.room = larger as UInt64 + ( ( ( last as Int64 ) / state_scale * state_scale + 1 ) as UInt64 << tag_shift )
 			return data
 		endfunction
 
@@ -1036,7 +1094,7 @@ namespace std
 
 		private cold unsafe function count_chars( ) as Int64
 			if not __HasBoxed( places ) then
-				if unit_count( ) <= 22 then
+				if unit_count( ) <= inline_units then
 					' Quicker than keeping it
 					return __CountChars( std.sys.view( Char8, first_unit( ), unit_count( ) ) )
 				endif
@@ -1046,7 +1104,7 @@ namespace std
 		endfunction
 
 		unsafe function code_units( ) as Char8[]
-			if store.bytes[23] % 2 <> 0 and store.heap.room % 72057594037927936 = 0 then
+			if store.bytes[last_byte] % 2 <> 0 and store.heap.room % room_mask = 0 then
 				return __BorrowUnits( store.heap.data( ), store.heap.count )
 			endif
 			return std.sys.view( Char8, first_unit( ), unit_count( ) )
@@ -1120,13 +1178,13 @@ namespace std
 
 		unsafe function append( readonly other as String )
 			var count = other.unit_count( )
-			if store.bytes[23] = 1 and other.store.bytes[23] < 64 then
+			if store.bytes[last_byte] = 1 and ( other.store.bytes[last_byte] as Int64 ) < state_scale then
 				' Both are ASCII, and this one is on the heap.  With room for it, only
 				' the units and count are written
 				var size = store.heap.count
-				var room = ( store.heap.room % 72057594037927936 ) as Int64
+				var room = ( store.heap.room % room_mask ) as Int64
 				var data = std.sys.offset( store.heap.data( ), size )
-				if other.store.bytes[23] % 2 = 0 then
+				if other.store.bytes[last_byte] % 2 = 0 then
 					if size + 24 <= room and other.store.bytes[0] <> 10 then
 						' The whole of store is quicker to copy than a number of units that
 						' is not known.  What is past them is not used
@@ -1166,7 +1224,7 @@ namespace std
 		unsafe function append( value as Char )
 			var unit = value.__AsciiUnit( )
 			' "\r\n" is one Char
-			if unit >= 0 and unit <> 10 and store.bytes[23] < 64 then
+			if unit >= 0 and unit <> 10 and ( store.bytes[last_byte] as Int64 ) < state_scale then
 				var size = unit_count( )
 				var data = make_room( size + 1 )
 				std.sys.store( std.sys.offset( data, size ), unit as UInt8 )
@@ -1242,7 +1300,7 @@ namespace std
 			endif
 			set_length( data, larger, state )
 			' What is after the units in the object is always 0
-			if store.bytes[23] % 2 = 0 then
+			if store.bytes[last_byte] % 2 = 0 then
 				for n = larger to size
 					store.bytes[n] = 0
 				next
@@ -1300,8 +1358,8 @@ namespace std
 			if __IsNormal( std.sys.view( Char8, first_unit( ), unit_count( ) ) ) then
 				known = 1
 			endif
-			var last = ( store.bytes[23] % 64 ) as Int64 + known * 64
-			std.sys.store( std.sys.offset( std.sys.handle_of( store.bytes ), 23 ), last as UInt8 )
+			var last = ( store.bytes[last_byte] as Int64 ) % state_scale + known * state_scale
+			std.sys.store( std.sys.offset( std.sys.handle_of( store.bytes ), last_byte ), last as UInt8 )
 		endfunction
 
 		' Writes the text and a new line to a file, without copying it.  Gives false

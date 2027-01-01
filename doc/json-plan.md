@@ -99,6 +99,7 @@ In the order suggested.
    * Done 2027-01-01: `String` copied its bytes into a temporary array before copying them into itself, as `std.sys.view` kept in a `var` copies. Passing the view directly took a twitter write from about 87 µs to 73 and removed 410 allocations from a read. Measure again whether taking over the buffer is still worth it
 3. UTF-8: check only parsed strings and keys, as part of the scan of each string. Text outside strings that is not ASCII is already refused or is in a skipped value. Skipped strings are then not checked, which changes [what reading checks](#what-reading-checks). Every path that hands text to the program has to check
 4. Escaped strings: reserve once, copy the runs between escapes and check once
+   * Done 2027-01-01 for string values: `SimdReader` bounds the text by the next token and decodes straight into the `String`, one allocation, 387 fewer on a twitter read and about 3% fewer cycles. `read_text`, keys and the byte-at-a-time `Reader` still build a `Byte[]`
 5. Member names: compare with the known name inline instead of calling `String.__IsText`, about 4-5% of reading
 6. Class building: profile it before changing anything, starting with how the 38 members of `User` are moved
 
