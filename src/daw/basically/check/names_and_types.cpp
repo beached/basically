@@ -2192,6 +2192,9 @@ namespace daw::basically::check::detail {
 			}
 			return c->value->checked_type;
 		}
+		if( auto const *d = ast::dyn_cast<ASTNodeStatementDeclare>( decl ); d ) {
+			return d->checked_type;
+		}
 		if( auto const *c = ast::dyn_cast<ASTNodeCatch>( decl ); c ) {
 			return c->variable_type;
 		}

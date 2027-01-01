@@ -83,6 +83,10 @@ namespace daw::basically::ast {
 		/// LLVM's constraints for its outputs, inputs and clobbers
 		std::string asm_template{ };
 		std::string asm_constraints{ };
+		/// DECLARE VAR: a variable of a C library, which is only read
+		bool is_variable = false;
+		/// A variable's type, set by the checking pass
+		ASTNodeExpressionTypeName const *checked_type = nullptr;
 
 		explicit constexpr ASTNodeStatementDeclare( daw::string_view func_name,
 		                                            DeclareSource src,
@@ -94,7 +98,8 @@ namespace daw::basically::ast {
 
 		[[nodiscard]] inline std::string to_json( ) const override {
 			return std::format(
-			  R"({{"type":"declare","identifier":"{}","source":"{}","source name":"{}","c name":"{}","params":{},"result type":{},"free":"{}"}})",
+			  R"({{"type":"declare","variable":{},"identifier":"{}","source":"{}","source name":"{}","c name":"{}","params":{},"result type":{},"free":"{}"}})",
+			  is_variable,
 			  name,
 			  source == DeclareSource::Lib ? "lib" : "intrinsic",
 			  source_name,

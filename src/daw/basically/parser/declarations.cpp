@@ -1316,11 +1316,31 @@ namespace daw::basically::parser::detail {
 		}
 		return result;
 	}
-	/// DECLARE FUNCTION ...  DECLARE has been consumed
+	/// DECLARE FUNCTION ... or DECLARE VAR ...  DECLARE has been consumed
 	[[nodiscard]] ast::ASTNodeStatementDeclarePtr
 	parse_statement_declare( lexer_range &lex_parts, parser_state &state ) {
 		daw_fail_if( is_macro_keyword( lex_parts[0] ), "A macro needs a body" );
-		expect( lex_parts, LexTypes::Function, "Expected function after declare" );
+		if( accept( lex_parts, LexTypes::Var ) ) {
+			auto name = expect_identifier( lex_parts, "Expected variable name" );
+			expect( lex_parts,
+			        LexTypes::Lib,
+			        "Expected lib after the name in declare var" );
+			auto decl = daw::make_unique<ast::ASTNodeStatementDeclare>(
+			  name,
+			  ast::DeclareSource::Lib,
+			  expect_string( lex_parts, "Expected library name after lib" ) );
+			decl->is_variable = true;
+			if( accept( lex_parts, LexTypes::Alias ) ) {
+				decl->c_name =
+				  expect_string( lex_parts, "Expected C variable name after alias" );
+			}
+			expect( lex_parts, LexTypes::As, "Expected as and the variable's type" );
+			decl->result_type = parse_type( lex_parts, state );
+			expect_end_of_statement( lex_parts );
+			return decl;
+		}
+		expect(
+		  lex_parts, LexTypes::Function, "Expected function or var after declare" );
 		auto name = expect_identifier( lex_parts, "Expected function name" );
 		auto result = [&] {
 			if( accept( lex_parts, LexTypes::Lib ) ) {

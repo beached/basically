@@ -1302,6 +1302,16 @@ namespace daw::basically::check::detail {
 				p->declaration = found.decl;
 				return decl_type( found.decl );
 			case Kind::Constant:
+				if( auto const *d =
+				      ast::dyn_cast<ASTNodeStatementDeclare>( found.decl );
+				    d ) {
+					fail_if(
+					  not( ctx and ctx->function->is_unsafe ),
+					  std::format( "{} is a lib variable.  Reading it is an unsafe "
+						             "operation, so it can only be done in an unsafe "
+						             "function",
+						             name ) );
+				}
 				if( auto const *c = ast::dyn_cast<ASTNodeStatementConst>( found.decl );
 				    c and c->access == Access::Private ) {
 					fail_if( c->owner != found.owner,

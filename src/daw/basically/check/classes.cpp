@@ -1865,6 +1865,10 @@ namespace daw::basically::check::detail {
 			    fe and fe->group_is_variable ) {
 				return lvalue_root( *fe->group );
 			}
+			// A lib variable is only read
+			if( ast::dyn_cast<ASTNodeStatementDeclare>( id->declaration ) ) {
+				return nullptr;
+			}
 			return id->declaration;
 		}
 		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e );

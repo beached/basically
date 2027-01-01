@@ -89,7 +89,19 @@ namespace daw::basically::check::detail {
 				  ast::dyn_cast<ASTNodeStatementFunctionUser>( o->m_func.get( ) );
 				fail_if( not op_fn, "Unexpected operator definition" );
 				callables.push_back( callable{ op_fn->name, true, op_fn } );
-			} else if( auto *d = ast::dyn_cast<ASTNodeStatementDeclare>( node ); d ) {
+			} else if( auto *d = ast::dyn_cast<ASTNodeStatementDeclare>( node );
+			           d and d->is_variable ) {
+				// Named as a CONST is, and not something that can be called
+				auto const here = impl::location_scope( d->line, d->file );
+				d->checked_type = resolve_type( *d->result_type );
+				fail_if(
+				  not( is_numeric( d->checked_type ) or is_boolean( d->checked_type ) or
+					     is_handle( d->checked_type ) ),
+				  std::format( "declare var {}: a number, Boolean or Handle, not a {}",
+					             d->name,
+					             type_name( d->checked_type ) ) );
+				declare( d->name, d );
+			} else if( d ) {
 				callables.push_back( callable{ d->name, false, make_declared( *d ) } );
 			} else if( ast::dyn_cast<ASTNodeStatementAlias>( node ) or
 			           ast::dyn_cast<ASTNodeStatementConst>( node ) or
