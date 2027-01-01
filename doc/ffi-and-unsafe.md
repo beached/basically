@@ -173,6 +173,7 @@ endfunction
 ## Foreign Function Interface
 * Only the C calling convention is supported.  C++ is reached via `extern "C"` wrappers
 * Foreign functions are declared with `declare function name lib "library" {alias "c_name"} ( parameters ) {as Type}`.  The library is linked at build time
+* A C library's global variable is declared with `declare var name lib "library" {alias "c_name"} as Type`, such as `declare var optind lib "c" as Int32`. It is a number, `Boolean` or `Handle`, and can only be read: each use reads its value then, in an `unsafe` function. A constant cannot use it
 * Foreign code is opaque, so a declaration states what the compiler would otherwise work out:
   * Numeric types up to 64 bits, `Boolean`, `Char8`, `Byte`, and read-only `enum`s are passed by value.  A `CodePoint` cannot be passed or returned, as foreign code could give a number that is not one; use `UInt32`.  Read-only arrays of `enum`s are also allowed
   * Arrays and classes are passed as a read-only pointer. Text is passed as a `std.CString` (see [Strings](#strings))

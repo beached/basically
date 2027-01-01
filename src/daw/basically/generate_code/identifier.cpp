@@ -31,17 +31,17 @@ namespace daw::basically::ast {
 		}
 		if( auto const *d = ast::dyn_cast<ASTNodeStatementDeclare>( declaration );
 		    d ) {
+			auto const symbol = d->c_name.empty( ) ? d->name : d->c_name;
 			auto &b = state.builder;
 			auto *type = state.llvm_type( checked_type );
 			if( state.evaluating ) {
 				// What it holds can differ each time, as a lib function's result can
 				state.forbidden(
 				  std::format( "it reads the lib variable {} from \"{}\"",
-					             d->c_name,
+					             symbol,
 					             d->source_name ) );
 				return llvm::PoisonValue::get( type );
 			}
-			auto const symbol = d->c_name.empty( ) ? d->name : d->c_name;
 			state.foreign_libraries[symbol] = d->source_name;
 			// C's bool is a byte
 			auto *held = type->isIntegerTy( 1 ) ? b.getInt8Ty( ) : type;

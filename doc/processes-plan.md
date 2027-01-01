@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
+Status: proposed 2027-01-01.  [Step](#steps) 1 is built: `__WaitForDescriptors`, `__ReadDescriptor`, `__WriteDescriptor` and `__OpenPipe` in `lib/std/task_runtime`, and files are opened close-on-exec. Step 2 is built: `std.process` has `Command`, `ExitStatus`, `Child` and `start`. Step 3 is built: `PipeReader`, `PipeWriter`, `open_pipe`, `Stdio.pipe` and `run`. Tested on Linux only; that macOS's `fopen` takes `e` is not checked.
 
 ## Goal
 
@@ -64,9 +64,9 @@ A copyable value that says what to run, and holds no resources.
 | `set_environment( name, value )`, `remove_environment( name )`, `clear_environment( )`                        | This process's environment                      |
 | `input`, `output`, `errors` as `std.process.Stdio`                                                            | `automatic`                                     |
 | `input_from_file( path )`, `output_to_file( path )`, `append_output_to_file( path )`, and the same for errors |                                                 |
-| `capture_limit as Int64`, the most that `run` collects                                                        | No limit                                        |
+| `capture_limit as Int64`, the most that `run` collects                                                        | -1, no limit                                    |
 
-* A command's environment is a set of changes to the inherited environment, applied at `start` or `run`.  `clear_environment` uses an empty environment as its base. The executable search uses the resulting `PATH` (a documented system default if absent), and relative paths are relative to the requested child's directory. Implement this explicitly if the platform's spawn search differs
+* A command's environment is a set of changes to the inherited environment, applied at `start` or `run`.  `clear_environment` uses an empty environment as its base. The executable search uses the resulting `PATH` (a documented system default if absent), and relative paths are relative to the requested child's directory. Redirection files, such as `output_to_file`, are relative to this program's directory. Implement this explicitly if the platform's spawn search differs
 * Embedded NULs in the program, arguments, directory, paths or environment are rejected, as are invalid environment names. Empty arguments are valid. Redirection setup failures report a process launch error
 
 `Stdio` is an enum:
@@ -133,12 +133,12 @@ endfunction
 `std.process.PipeReader` and `std.process.PipeWriter` are the two ends.  `std.process.open_pipe( reader, writer )` makes one without a process, as `std.channel.open` does.
 
 * They have the functions of a `std.io.File`: `read_line`, `at_end`, `read_text`, `read_bytes`, `write`, `write_line`, `write_bytes`, `print`, `println`, `close`, so code that takes either is generic in the usual way
-* A `PipeWriter` is a `std.Sink` and a `PipeReader` a `std.Source` (which reads to the end)
+* A `PipeWriter` is a `std.Sink`. A `PipeReader` is not yet a `std.Source`: `read` is given a `readonly` source, and reading a pipe changes it
 * Each has one owner and can be moved to a task
 * Writes are not buffered by the library, so there is no `flush` to forget when the other side is waiting
 * Writing when the reader has gone throws a `ProcessError` (`EPIPE`). It does not end the program, and what `SIGPIPE` does to standard output is not changed
 * Reads and writes wait for readiness using the cancellable descriptor wait. They stop when the current task is cancelled, as channel waits do, without being passed its token, and each can also be given a token. They do not busy-wait or keep a task alive after cancellation. A read can reach EOF only after every write end is closed
-* In addition to the file-like convenience operations, expose operations (names to be finalized) for reading up to N bytes, reading exactly N bytes (premature EOF is an error), and reading to EOF. A partial read is normal; `write_bytes` writes all bytes or reports an error. Cancellation can leave a partially completed transfer; it cannot undo bytes already sent
+* Beyond a `File`'s functions, `read_some( count )` gives up to `count` bytes as soon as there are any, empty only at the end, and `read_exact( count )` gives exactly `count`, throwing if the end comes first.  `read_bytes( count )` waits for all `count` or the end, as a `File`'s does. Every read and write takes an optional token. What a cancelled or failed read had received stays for the next read.  `write_bytes` writes all bytes or throws, and a cancelled write can have written part
 * `at_end` reports EOF and may wait for data or EOF; a pipe with no data available is not necessarily at its end. Any byte read while checking is retained for subsequent reads. Closing an end twice is harmless
 * Pipe ends taken before a child is destroyed remain owned by their takers; destruction does not close their descriptors
 
@@ -334,8 +334,8 @@ var job = jobs.receive( of Job )( )             ' nothing when the parent has cl
 * **Waiting:** see [Blocking and Cancelling](#blocking-and-cancelling)
 * **Deadlock detection:** a thread that reads, writes or waits for a process counts as running, as something outside can wake it
 * **Constants:** starting a process while compiling must be an error, as for tasks. The compiler runs code to work out constants, and opening a file must not run a program
-* **The compiler:** needs internal additions, but no new syntax
-  * Reading C's `environ` (`_NSGetEnviron` on macOS needs none)
+* **The compiler:** needs internal additions. The one new syntax is `declare var`, for a C library's variables
+  * Reading C's `environ`, which is built as `declare var` (`_NSGetEnviron` on macOS needs none)
   * For `std.binary`: enforced invariant checking and in-place member construction with partial-initialization cleanup
   * For isolated tasks: checking captures, return values and the set of possible errors; generated child entry points for spawn/exec if that approach is used
 

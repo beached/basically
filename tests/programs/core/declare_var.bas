@@ -10,8 +10,8 @@ endnamespace
 declare var standard_output lib "c" alias "stdout" as Handle
 
 unsafe function Main( ) as Int32
-	std.println( "{} {}", c.option_index, c.opterr = 1 )
+	std.io.println( "{} {}", c.option_index, c.opterr = 1 )
 	readonly var out = standard_output
-	std.println( "{}", out = standard_output )
+	std.io.println( "{}", not std.is_null( out ) )
 	return 0
 endfunction

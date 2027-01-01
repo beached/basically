@@ -200,10 +200,405 @@ namespace std.process
 		endfunction
 	endclass
 
+	' The end of a pipe that is read.  It can be moved but not copied, e.g. into a
+	' task.  A read waits for what it needs, and throws std.task.CancelledError
+	' when the task or the token is cancelled.  What has arrived then stays for
+	' the next read
+	class PipeReader
+		' The descriptor plus one, or null when it is closed
+		private var handle as Handle
+		' What was received and not given yet, from position on
+		private var buffer as Char8[]
+		private var position = 0
+		private var ended = false
+
+		' Closed
+		function PipeReader( )
+		endfunction
+
+		' Takes a descriptor that does not block
+		unsafe function PipeReader( fd as Int32 )
+			handle = __AddressHandle( ( fd as Int64 ) + 1 )
+		endfunction
+
+		unsafe function ~PipeReader( )
+			close( )
+		endfunction
+
+		unsafe function is_open( ) as Boolean
+			return not is_null( handle )
+		endfunction
+
+		' Closing again does nothing
+		unsafe function close( )
+			when std.target.os <> "windows" then
+				var held = take( handle )
+				if not is_null( held ) then
+					_ = std.platform.posix.close( ( std.sys.address( held ) - 1 ) as Int32 )
+				endif
+			endwhen
+			buffer = Char8[0]
+			position = 0
+		endfunction
+
+		unsafe function __Descriptor( ) as Int32
+			if is_null( handle ) then
+				precondition_violation( "pipe is closed" )
+			endif
+			return ( std.sys.address( handle ) - 1 ) as Int32
+		endfunction
+
+		' Receives more.  Gives false at the end
+		private unsafe function fill( token as Handle ) as Boolean
+			var fd = __Descriptor( )
+			if ended then
+				return false
+			endif
+			if position > 0 then
+				buffer.remove( 0, position )
+				position = 0
+			endif
+			var held = buffer.size( )
+			buffer.resize( held + 65536 )
+			var count = 0
+			var code = 0 as Int32
+			var status = __ReadDescriptor( fd, std.sys.offset( std.sys.handle_of( buffer ), held ), 65536, token, __Never, count, code )
+			buffer.resize( held + count )
+			if status = __DescriptorFailed then
+				throw std.process.ProcessError( "Cannot read the pipe: " + std.platform.posix.error_text( code ), code )
+			elseif status <> __DescriptorReady then
+				throw std.task.CancelledError( )
+			endif
+			ended = count = 0
+			return count > 0
+		endfunction
+
+		private unsafe function give( size as Int64 ) as Char8[]
+			var units = buffer.slice( position, size )
+			position = position + size
+			return units
+		endfunction
+
+		private unsafe function ends_at( token as Handle ) as Boolean
+			while position = buffer.size( )
+				if not fill( token ) then
+					return true
+				endif
+			wend
+			return false
+		endfunction
+
+		private unsafe function line( token as Handle ) as String
+			var searched = position
+			loop
+				while searched < buffer.size( )
+					if buffer[searched] = 10 as Char8 then
+						var stop = searched
+						if stop > position and buffer[stop - 1] = 13 as Char8 then
+							stop = stop - 1
+						endif
+						var found = buffer.slice( position, stop - position )
+						position = searched + 1
+						return __DecodeLossy( found )
+					endif
+					searched = searched + 1
+				wend
+				var done = position
+				if not fill( token ) then
+					return __DecodeLossy( give( buffer.size( ) - position ) )
+				endif
+				' Fill moved what was left to the start
+				searched = searched - done
+			endloop
+		endfunction
+
+		private unsafe function rest( token as Handle ) as Char8[]
+			while fill( token )
+			wend
+			return give( buffer.size( ) - position )
+		endfunction
+
+		private unsafe function up_to( count as Int64, token as Handle ) as Byte[]
+			while buffer.size( ) - position < count
+				if not fill( token ) then
+					break
+				endif
+			wend
+			var size = buffer.size( ) - position
+			if count < size then
+				size = count
+			endif
+			return __AsBytes( give( size ) )
+		endfunction
+
+		private unsafe function arrived( count as Int64, token as Handle ) as Byte[]
+			if count > 0 then
+				_ = ends_at( token )
+			endif
+			var size = buffer.size( ) - position
+			if count < size then
+				size = count
+			endif
+			return __AsBytes( give( size ) )
+		endfunction
+
+		private unsafe function exactly( count as Int64, token as Handle ) as Byte[]
+			while buffer.size( ) - position < count
+				if not fill( token ) then
+					throw std.process.ProcessError( "The pipe ended before all of the bytes" )
+				endif
+			wend
+			return __AsBytes( give( count ) )
+		endfunction
+
+		' Whether nothing more will come.  Waits for data or the end
+		unsafe function at_end( ) as Boolean
+			return ends_at( __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function at_end( readonly token as std.task.Token ) as Boolean
+			return ends_at( token.__State( ) )
+		endfunction
+
+		' The next line, without its "\n" or "\r\n".  At the end it is empty
+		unsafe function read_line( ) as String
+			return line( __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function read_line( readonly token as std.task.Token ) as String
+			return line( token.__State( ) )
+		endfunction
+
+		' Everything left, as text
+		unsafe function read_text( ) as String
+			return __DecodeLossy( rest( __AddressHandle( 0 ) ) )
+		endfunction
+
+		unsafe function read_text( readonly token as std.task.Token ) as String
+			return __DecodeLossy( rest( token.__State( ) ) )
+		endfunction
+
+		' Everything left
+		unsafe function read_bytes( ) as Byte[]
+			return __AsBytes( rest( __AddressHandle( 0 ) ) )
+		endfunction
+
+		unsafe function read_bytes( readonly token as std.task.Token ) as Byte[]
+			return __AsBytes( rest( token.__State( ) ) )
+		endfunction
+
+		' count bytes, fewer only at the end
+		unsafe function read_bytes( count as Int64 ) as Byte[]
+			pre( count >= 0 )
+			return up_to( count, __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function read_bytes( count as Int64, readonly token as std.task.Token ) as Byte[]
+			pre( count >= 0 )
+			return up_to( count, token.__State( ) )
+		endfunction
+
+		' Up to count bytes, as soon as there are any.  Empty only at the end
+		unsafe function read_some( count as Int64 ) as Byte[]
+			pre( count > 0 )
+			return arrived( count, __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function read_some( count as Int64, readonly token as std.task.Token ) as Byte[]
+			pre( count > 0 )
+			return arrived( count, token.__State( ) )
+		endfunction
+
+		' count bytes.  Throws when the end comes first
+		unsafe function read_exact( count as Int64 ) as Byte[]
+			pre( count >= 0 )
+			return exactly( count, __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function read_exact( count as Int64, readonly token as std.task.Token ) as Byte[]
+			pre( count >= 0 )
+			return exactly( count, token.__State( ) )
+		endfunction
+	endclass
+
+	' The end of a pipe that is written.  It can be moved but not copied.  Nothing
+	' is kept in a buffer.  A write waits until all is written, and throws when
+	' nothing reads the pipe any more, or std.task.CancelledError, after which
+	' part may have been written
+	class PipeWriter
+		private var handle as Handle
+
+		' Closed
+		function PipeWriter( )
+		endfunction
+
+		' Takes a descriptor that does not block
+		unsafe function PipeWriter( fd as Int32 )
+			handle = __AddressHandle( ( fd as Int64 ) + 1 )
+		endfunction
+
+		unsafe function ~PipeWriter( )
+			close( )
+		endfunction
+
+		unsafe function is_open( ) as Boolean
+			return not is_null( handle )
+		endfunction
+
+		' The reader then comes to the end.  Closing again does nothing
+		unsafe function close( )
+			when std.target.os <> "windows" then
+				var held = take( handle )
+				if not is_null( held ) then
+					_ = std.platform.posix.close( ( std.sys.address( held ) - 1 ) as Int32 )
+				endif
+			endwhen
+		endfunction
+
+		unsafe function __Descriptor( ) as Int32
+			if is_null( handle ) then
+				precondition_violation( "pipe is closed" )
+			endif
+			return ( std.sys.address( handle ) - 1 ) as Int32
+		endfunction
+
+		private unsafe function send( from as Handle, size as Int64, token as Handle )
+			var fd = __Descriptor( )
+			var count = 0
+			var code = 0 as Int32
+			var status = __WriteDescriptor( fd, from, size, token, __Never, count, code )
+			if status = __DescriptorFailed then
+				throw std.process.ProcessError( "Cannot write to the pipe: " + std.platform.posix.error_text( code ), code )
+			elseif status <> __DescriptorReady then
+				throw std.task.CancelledError( )
+			endif
+		endfunction
+
+		private unsafe function send_text( readonly text as String, token as Handle )
+			var units = text.code_units( )
+			send( std.sys.handle_of( units ), units.size( ), token )
+		endfunction
+
+		private unsafe function send_bytes( readonly bytes as Byte[], token as Handle )
+			var copy = bytes
+			send( std.sys.handle_of( copy ), copy.size( ), token )
+		endfunction
+
+		unsafe function write( readonly text as String )
+			send_text( text, __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function write( readonly text as String, readonly token as std.task.Token )
+			send_text( text, token.__State( ) )
+		endfunction
+
+		' Writes text and a new line
+		unsafe function write_line( readonly text as String )
+			send_text( text + "\n", __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function write_line( readonly text as String, readonly token as std.task.Token )
+			send_text( text + "\n", token.__State( ) )
+		endfunction
+
+		unsafe function write_bytes( readonly bytes as Byte[] )
+			send_bytes( bytes, __AddressHandle( 0 ) )
+		endfunction
+
+		unsafe function write_bytes( readonly bytes as Byte[], readonly token as std.task.Token )
+			send_bytes( bytes, token.__State( ) )
+		endfunction
+
+		' Writes the bytes of a view, which std.Sink uses
+		unsafe function write( readonly bytes as View( of Byte[] ) )
+			send( bytes.__Data( ), bytes.size( ), __AddressHandle( 0 ) )
+		endfunction
+
+		function print( readonly value )
+			write( std.__Text( value ) )
+		endfunction
+
+		function print( format as String const, readonly first, readonly ...rest )
+			write( std.__Format( "std.process.PipeWriter.print", format, first, ...rest ) )
+		endfunction
+
+		function println( readonly value )
+			write_line( std.__Text( value ) )
+		endfunction
+
+		function println( format as String const, readonly first, readonly ...rest )
+			write_line( std.__Format( "std.process.PipeWriter.println", format, first, ...rest ) )
+		endfunction
+
+		function println( )
+			write( "\n" )
+		endfunction
+
+		function dump( sep as String const, readonly ...args )
+			write( std.__Joined( sep, ...args ) )
+		endfunction
+
+		function dumpln( sep as String const, readonly ...args )
+			write_line( std.__Joined( sep, ...args ) )
+		endfunction
+	endclass
+
+	' The descriptor, or one like it above the standard streams, so that making
+	' those of a child does not write over it
+	unsafe function __AboveStreams( fd as Int32 ) as Int32
+		when std.target.os = "windows" then
+			return fd
+		else
+			if fd > 2 as Int32 then
+				return fd
+			endif
+			var made = -1 as Int32
+			' F_DUPFD_CLOEXEC
+			when std.target.os = "macos" and std.target.arch = "aarch64" then
+				made = std.platform.posix.fcntl_apple_arm( fd, 67 as Int32, 0, 0, 0, 0, 0, 0, 3 )
+			elsewhen std.target.os = "macos" then
+				made = std.platform.posix.fcntl( fd, 67 as Int32, 3 as Int32 )
+			else
+				made = std.platform.posix.fcntl( fd, 1030 as Int32, 3 as Int32 )
+			endwhen
+			var code = __Errno( )
+			_ = std.platform.posix.close( fd )
+			if made < 0 as Int32 then
+				throw std.process.ProcessError( "Cannot make a pipe: " + std.platform.posix.error_text( code ), code )
+			endif
+			return made
+		endwhen
+	endfunction
+
+	' A pipe from writer to reader, whose ends here do not block.  The one a
+	' child is to have, which is to_child 0 or 1, or neither with -1, does
+	unsafe function __MakePipe( reader as Int32 mutable, writer as Int32 mutable, to_child as Int64 )
+		var code = __OpenPipe( reader, writer )
+		if code <> 0 as Int32 then
+			throw std.process.ProcessError( "Cannot make a pipe: " + std.platform.posix.error_text( code ), code )
+		endif
+		reader = std.process.__AboveStreams( reader )
+		writer = std.process.__AboveStreams( writer )
+		if ( to_child <> 0 and not __SetNonblocking( reader ) ) or ( to_child <> 1 and not __SetNonblocking( writer ) ) then
+			code = __Errno( )
+			throw std.process.ProcessError( "Cannot make a pipe: " + std.platform.posix.error_text( code ), code )
+		endif
+	endfunction
+
+	' A pipe with no process, whose ends can go to different tasks
+	unsafe function open_pipe( reader as std.process.PipeReader mutable, writer as std.process.PipeWriter mutable )
+		var from = 0 as Int32
+		var into = 0 as Int32
+		std.process.__MakePipe( from, into, -1 )
+		reader = std.process.PipeReader( from )
+		writer = std.process.PipeWriter( into )
+	endfunction
+
 	' What a standard stream of a child is
 	enum Stdio
 		automatic
 		inherit
+		pipe
 		discard
 		merge
 	endenum
@@ -217,6 +612,9 @@ namespace std.process
 		var input = std.process.Stdio.automatic
 		var output = std.process.Stdio.automatic
 		var errors = std.process.Stdio.automatic
+		' The most bytes of output and errors together that run collects, or -1
+		' for any number
+		var capture_limit = -1
 		private var input_path = ""
 		private var output_path = ""
 		private var errors_path = ""
@@ -375,6 +773,10 @@ namespace std.process
 		private var watch = 0 as Int32
 		private var ended = false
 		private var status as std.process.ExitStatus
+		' The ends of the pipes, which are closed until __SetPipes and once taken
+		private var input as std.process.PipeWriter
+		private var output as std.process.PipeReader
+		private var errors as std.process.PipeReader
 
 		' No process
 		function Child( )
@@ -388,6 +790,10 @@ namespace std.process
 		' A destructor cannot throw or be cancelled: it asks the process to end,
 		' waits a short time, then ends it
 		unsafe function ~Child( )
+			' Closed first, as a process can be waiting on one
+			input.close( )
+			output.close( )
+			errors.close( )
 			if not is_null( process ) and not ended then
 				when std.target.os <> "windows" then
 					var pid = std.sys.address( process ) as Int32
@@ -426,6 +832,41 @@ namespace std.process
 				endwhen
 			endif
 			close_watch( )
+		endfunction
+
+		' For std.process.start: takes the descriptors, each -1 when there is none
+		unsafe function __SetPipes( input_fd as Int32, output_fd as Int32, errors_fd as Int32 )
+			if input_fd >= 0 as Int32 then
+				input = std.process.PipeWriter( input_fd )
+			endif
+			if output_fd >= 0 as Int32 then
+				output = std.process.PipeReader( output_fd )
+			endif
+			if errors_fd >= 0 as Int32 then
+				errors = std.process.PipeReader( errors_fd )
+			endif
+		endfunction
+
+		' The end of a pipe setting, which is given once
+		unsafe function take_input( ) as std.process.PipeWriter
+			if not input.is_open( ) then
+				precondition_violation( "there is no input pipe to take" )
+			endif
+			return take( input )
+		endfunction
+
+		unsafe function take_output( ) as std.process.PipeReader
+			if not output.is_open( ) then
+				precondition_violation( "there is no output pipe to take" )
+			endif
+			return take( output )
+		endfunction
+
+		unsafe function take_errors( ) as std.process.PipeReader
+			if not errors.is_open( ) then
+				precondition_violation( "there is no errors pipe to take" )
+			endif
+			return take( errors )
 		endfunction
 
 		private unsafe function close_watch( )
@@ -509,14 +950,23 @@ namespace std.process
 			return true
 		endfunction
 
+		' For std.process.run, whose token may be none
+		unsafe function __Wait( token as Handle ) as std.process.ExitStatus
+			input.close( )
+			_ = wait_until( token, __Never )
+			return status
+		endfunction
+
 		' Waits for it to end.  Asking again gives the same
 		unsafe function wait( ) as std.process.ExitStatus
+			input.close( )
 			_ = wait_until( __AddressHandle( 0 ), __Never )
 			return status
 		endfunction
 
 		' Cancelling stops the wait, not the process
 		unsafe function wait( readonly token as std.task.Token ) as std.process.ExitStatus
+			input.close( )
 			_ = wait_until( token.__State( ), __Never )
 			return status
 		endfunction
@@ -715,7 +1165,7 @@ namespace std.process
 	endfunction
 
 	' Says how one standard stream of the child is made
-	unsafe function __AddStream( actions as Handle, fd as Int32, stdio as std.process.Stdio, readonly path as String, appends as Boolean )
+	unsafe function __AddStream( actions as Handle, fd as Int32, stdio as std.process.Stdio, readonly path as String, appends as Boolean, child_end as Int32 )
 		when std.target.os <> "windows" then
 			' O_WRONLY, O_CREAT, O_TRUNC and O_APPEND
 			var write_flags = 1 as Int32 | 64 as Int32 | 512 as Int32
@@ -744,6 +1194,8 @@ namespace std.process
 					when std.target.os = "macos" then
 						result = std.platform.posix.posix_spawn_file_actions_addinherit_np( actions, fd )
 					endwhen
+				case std.process.Stdio.pipe
+					result = std.platform.posix.posix_spawn_file_actions_adddup2( actions, child_end, fd )
 				case std.process.Stdio.discard
 					var flags = 0 as Int32
 					if fd <> 0 as Int32 then
@@ -791,6 +1243,65 @@ namespace std.process
 		endfunction
 	endclass
 
+	' The pipes of a spawn.  The ends still held are closed at the end
+	class __SpawnPipes
+		' Each plus one, or 0
+		private var ours as Int32[const 3]
+		private var child as Int32[const 3]
+
+		function __SpawnPipes( )
+		endfunction
+
+		unsafe function ~__SpawnPipes( )
+			when std.target.os <> "windows" then
+				for n = 0 to 3
+					if ours[n] > 0 as Int32 then
+						_ = std.platform.posix.close( ours[n] - ( 1 as Int32 ) )
+					endif
+					if child[n] > 0 as Int32 then
+						_ = std.platform.posix.close( child[n] - ( 1 as Int32 ) )
+					endif
+				next
+			endwhen
+		endfunction
+
+		unsafe function make( input as std.process.Stdio, output as std.process.Stdio, errors as std.process.Stdio )
+			if input = std.process.Stdio.pipe then
+				var reader = 0 as Int32
+				var writer = 0 as Int32
+				std.process.__MakePipe( reader, writer, 0 )
+				child[0] = reader + ( 1 as Int32 )
+				ours[0] = writer + ( 1 as Int32 )
+			endif
+			if output = std.process.Stdio.pipe then
+				from_child( 1 )
+			endif
+			if errors = std.process.Stdio.pipe then
+				from_child( 2 )
+			endif
+		endfunction
+
+		private unsafe function from_child( stream as Int64 )
+			var reader = 0 as Int32
+			var writer = 0 as Int32
+			std.process.__MakePipe( reader, writer, 1 )
+			ours[stream] = reader + ( 1 as Int32 )
+			child[stream] = writer + ( 1 as Int32 )
+		endfunction
+
+		' The child's end, or -1
+		function theirs( stream as Int64 ) as Int32
+			return child[stream] - ( 1 as Int32 )
+		endfunction
+
+		' Our end, or -1, which the caller then closes
+		function take_ours( stream as Int64 ) as Int32
+			var fd = ours[stream] - ( 1 as Int32 )
+			ours[stream] = 0 as Int32
+			return fd
+		endfunction
+	endclass
+
 	unsafe function __Spawn( readonly command as std.process.Command ) as std.process.Child
 		when std.target.os = "windows" then
 			throw std.process.ProcessError( "Starting processes is not supported on Windows yet" )
@@ -828,9 +1339,12 @@ namespace std.process
 			var settings = std.process.__SpawnSettings( )
 			var actions = settings.actions( )
 			var attributes = settings.attributes( )
-			std.process.__AddStream( actions, 0 as Int32, command.input, command.__InputPath( ), false )
-			std.process.__AddStream( actions, 1 as Int32, command.output, command.__OutputPath( ), command.__Appends( 1 ) )
-			std.process.__AddStream( actions, 2 as Int32, command.errors, command.__ErrorsPath( ), command.__Appends( 2 ) )
+			' Our ends are closed if anything fails, and the child's in any case
+			var pipes = std.process.__SpawnPipes( )
+			pipes.make( command.input, command.output, command.errors )
+			std.process.__AddStream( actions, 0 as Int32, command.input, command.__InputPath( ), false, pipes.theirs( 0 ) )
+			std.process.__AddStream( actions, 1 as Int32, command.output, command.__OutputPath( ), command.__Appends( 1 ), pipes.theirs( 1 ) )
+			std.process.__AddStream( actions, 2 as Int32, command.errors, command.__ErrorsPath( ), command.__Appends( 2 ), pipes.theirs( 2 ) )
 
 			' After the redirections, whose relative paths are from this program's
 			' directory
@@ -905,12 +1419,230 @@ namespace std.process
 			if result <> 0 as Int32 then
 				throw std.process.ProcessError( "Cannot start " + command.program + ": " + std.platform.posix.error_text( result ), result )
 			endif
-			return std.process.Child( pid, __ProcessDescriptor( pid ) )
+			var child = std.process.Child( pid, __ProcessDescriptor( pid ) )
+			child.__SetPipes( pipes.take_ours( 0 ), pipes.take_ours( 1 ), pipes.take_ours( 2 ) )
+			return child
 		endwhen
 	endfunction
 
 	' Starts the program, and does not wait for it
 	unsafe function start( readonly command as std.process.Command ) as std.process.Child
 		return std.process.__Spawn( command )
+	endfunction
+
+	' What run gives: how the program ended, and what it wrote
+	class Result
+		var status as std.process.ExitStatus
+		var output as Byte[]
+		var errors as Byte[]
+
+		function success( ) as Boolean
+			return status.success( )
+		endfunction
+
+		' Bytes that are not UTF-8 become U+FFFD
+		function output_text( ) as String
+			return std.process.__BytesText( output )
+		endfunction
+
+		function errors_text( ) as String
+			return std.process.__BytesText( errors )
+		endfunction
+
+		' Throws std.process.ExitError when it did not succeed
+		function check( )
+			if not status.success( ) then
+				throw std.process.ExitError( status, output, errors )
+			endif
+		endfunction
+
+		' check( ), which then gives the result back
+		function checked( ) as std.process.Result
+			check( )
+			return self
+		endfunction
+	endclass
+
+	' A program that did not succeed, with what it wrote
+	class ExitError
+		var status as std.process.ExitStatus
+		var output as Byte[]
+		var errors as Byte[]
+
+		function ExitError( )
+		endfunction
+
+		function ExitError( readonly status as std.process.ExitStatus, readonly output as Byte[], readonly errors as Byte[] )
+			self.status = status
+			self.output = output
+			self.errors = errors
+		endfunction
+
+		function message( ) as String
+			if status.code( ).has_value( ) then
+				return "The process exited with code " + status.code( ).value( ) as String
+			endif
+			return "The process was ended by signal " + status.signal_number( ).value( ) as String
+		endfunction
+	endclass
+
+	unsafe function __BytesText( readonly bytes as Byte[] ) as String
+		var copy = bytes
+		var units as Char8[]
+		std.copy_from_handle( std.sys.handle_of( copy ), copy.size( ), units )
+		return __DecodeLossy( units )
+	endfunction
+
+	' Reads what there is into collected.  Closes the pipe at its end
+	unsafe function __Collect( reader as std.process.PipeReader mutable, collected as Byte[] mutable )
+		when std.target.os <> "windows" then
+			var chunk = Byte[65536]
+			var got = std.platform.posix.read_memory( reader.__Descriptor( ), std.sys.handle_of( chunk ), 65536 as UInt64 )
+			if got > 0 then
+				chunk.resize( got )
+				collected.append_all( chunk )
+			elseif got = 0 then
+				reader.close( )
+			else
+				var code = __Errno( )
+				' EINTR
+				if code <> 4 as Int32 and code <> __WouldBlock( ) then
+					throw std.process.ProcessError( "Cannot read the pipe: " + std.platform.posix.error_text( code ), code )
+				endif
+			endif
+		endwhen
+	endfunction
+
+	' Starts the command, gives it the input, collects what it writes and waits
+	' for it.  has_input says whether the caller passed one
+	unsafe function __Run( readonly command as std.process.Command, readonly input as Byte[], has_input as Boolean, token as Handle ) as std.process.Result
+		var result = std.process.Result( )
+		when std.target.os = "windows" then
+			throw std.process.ProcessError( "Starting processes is not supported on Windows yet" )
+		else
+			if __TokenIsCancelled( __CurrentToken( ) ) or __TokenIsCancelled( token ) then
+				throw std.task.CancelledError( )
+			endif
+			var settings = command
+			if has_input and ( command.__InputPath( ).size( ) > 0 or ( command.input <> std.process.Stdio.automatic and command.input <> std.process.Stdio.pipe ) ) then
+				throw std.process.ProcessError( "The input is given in two ways" )
+			endif
+			if command.input = std.process.Stdio.automatic and command.__InputPath( ).size( ) = 0 then
+				settings.input = std.process.Stdio.pipe
+			endif
+			if command.output = std.process.Stdio.automatic and command.__OutputPath( ).size( ) = 0 then
+				settings.output = std.process.Stdio.pipe
+			endif
+			if command.errors = std.process.Stdio.automatic and command.__ErrorsPath( ).size( ) = 0 then
+				settings.errors = std.process.Stdio.pipe
+			endif
+
+			' The pipes are after the child, so they are closed before it is ended
+			var child = std.process.__Spawn( settings )
+			var writer = std.process.PipeWriter( )
+			var output = std.process.PipeReader( )
+			var errors = std.process.PipeReader( )
+			if settings.input = std.process.Stdio.pipe then
+				writer = child.take_input( )
+			endif
+			if settings.output = std.process.Stdio.pipe then
+				output = child.take_output( )
+			endif
+			if settings.errors = std.process.Stdio.pipe then
+				errors = child.take_errors( )
+			endif
+
+			var bytes = input
+			var sent = 0
+			while writer.is_open( ) or output.is_open( ) or errors.is_open( )
+				if writer.is_open( ) and sent = bytes.size( ) then
+					writer.close( )
+					continue
+				endif
+				var fds as std.platform.posix.PollFd[]
+				var one = std.platform.posix.PollFd( )
+				var writes = -1
+				var reads_output = -1
+				var reads_errors = -1
+				if writer.is_open( ) then
+					writes = fds.size( )
+					one.fd = writer.__Descriptor( )
+					one.events = 4 as Int16
+					fds.append( one )
+				endif
+				if output.is_open( ) then
+					reads_output = fds.size( )
+					one.fd = output.__Descriptor( )
+					one.events = 1 as Int16
+					fds.append( one )
+				endif
+				if errors.is_open( ) then
+					reads_errors = fds.size( )
+					one.fd = errors.__Descriptor( )
+					one.events = 1 as Int16
+					fds.append( one )
+				endif
+				var code = 0 as Int32
+				var ready = __WaitForDescriptors( fds, token, __Never, code )
+				if ready = __DescriptorFailed then
+					throw std.process.ProcessError( "Cannot wait for the process: " + std.platform.posix.error_text( code ), code )
+				elseif ready <> __DescriptorReady then
+					throw std.task.CancelledError( )
+				endif
+				if writes >= 0 and fds[writes].revents <> 0 as Int16 then
+					var written = __WriteWithoutSignal( writer.__Descriptor( ), std.sys.offset( std.sys.handle_of( bytes ), sent ), bytes.size( ) - sent, code )
+					if written >= 0 then
+						sent = sent + written
+					elseif code = 32 as Int32 then
+						' EPIPE: it does not want the rest
+						writer.close( )
+					elseif code <> 4 as Int32 and code <> __WouldBlock( ) then
+						throw std.process.ProcessError( "Cannot write to the process: " + std.platform.posix.error_text( code ), code )
+					endif
+				endif
+				if reads_output >= 0 and fds[reads_output].revents <> 0 as Int16 then
+					std.process.__Collect( output, result.output )
+				endif
+				if reads_errors >= 0 and fds[reads_errors].revents <> 0 as Int16 then
+					std.process.__Collect( errors, result.errors )
+				endif
+				if command.capture_limit >= 0 and result.output.size( ) + result.errors.size( ) > command.capture_limit then
+					throw std.process.ProcessError( "The process wrote more than the capture_limit" )
+				endif
+			wend
+			result.status = child.__Wait( token )
+		endwhen
+		return result
+	endfunction
+
+	' Runs the program to its end, and collects its output and errors.  Its input
+	' is empty
+	unsafe function run( readonly command as std.process.Command ) as std.process.Result
+		return std.process.__Run( command, Byte[0], false, __AddressHandle( 0 ) )
+	endfunction
+
+	unsafe function run( readonly command as std.process.Command, readonly input as String ) as std.process.Result
+		return std.process.__Run( command, __AsBytes( input.code_units( ) ), true, __AddressHandle( 0 ) )
+	endfunction
+
+	unsafe function run( readonly command as std.process.Command, readonly input as Byte[] ) as std.process.Result
+		return std.process.__Run( command, input, true, __AddressHandle( 0 ) )
+	endfunction
+
+	unsafe function run( readonly command as std.process.Command, readonly token as std.task.Token ) as std.process.Result
+		return std.process.__Run( command, Byte[0], false, token.__State( ) )
+	endfunction
+
+	unsafe function run( readonly command as std.process.Command, readonly input as String, readonly token as std.task.Token ) as std.process.Result
+		return std.process.__Run( command, __AsBytes( input.code_units( ) ), true, token.__State( ) )
+	endfunction
+
+	unsafe function run( readonly command as std.process.Command, readonly input as Byte[], readonly token as std.task.Token ) as std.process.Result
+		return std.process.__Run( command, input, true, token.__State( ) )
+	endfunction
+
+	' For when there is nothing else to set
+	unsafe function run( readonly program as String, readonly arguments as String[] ) as std.process.Result
+		return std.process.run( std.process.Command( program, arguments ) )
 	endfunction
 endnamespace
