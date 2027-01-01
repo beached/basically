@@ -962,10 +962,10 @@ namespace daw::basically::check::detail {
 			         describe + " takes a Boolean and gives a Boolean" );
 			return;
 		}
-		if( name == "holds_invariant" ) {
-			fail_if( not ast::is_system( f.file ) or f.params.size( ) != 1 or
-			           f.checked_result_type != prog.types.get( "Boolean" ),
-			         describe + " takes one value and gives a Boolean" );
+		if( name == "failed_invariant" or name == "invariant_check" or
+		    name == "invariant_message" or name == "invariant_argument" ) {
+			fail_if( not ast::is_system( f.file ) or f.params.empty( ),
+			         describe + " is for std.refl.check_class_invariants" );
 			return;
 		}
 		if( name == "do_not_optimize" ) {

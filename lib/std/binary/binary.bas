@@ -485,8 +485,10 @@ namespace std.binary
 			alias V = std.refl.typeof( m )
 			std.refl.member( result, m ) = std.binary.__read( V, from )
 		next
-		if not std.refl.holds_invariant( result ) then
-			throw std.binary.DecodeError( "the invariant of " + std.refl.typename( T ) + " does not hold" )
+		var failure = std.refl.check_class_invariants( result )
+		if failure.has_value( ) then
+			var why = failure.value( )
+			throw std.binary.DecodeError( "the invariant of " + std.refl.typename( T ) + " does not hold: " + why.message.value_or( why.check ) )
 		endif
 		return result
 	endfunction

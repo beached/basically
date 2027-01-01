@@ -68,10 +68,57 @@ namespace std.compile
 	declare function read_file intrinsic "compile_read_file" ( T as Type const, path as String, endian as std.Endian ) as T
 endnamespace
 
-' std.refl.holds_invariant( value ): whether each invariant of value's class
-' holds, without stopping the program when one does not.  true for a value
-' whose class has none
-declare function __holds_invariant intrinsic "holds_invariant" ( value ) as Boolean
+' The parts of std.refl.check_class_invariants.  The position of the first
+' clause of value's class that does not hold, or -1.  Nothing is stopped
+declare function __failed_invariant intrinsic "failed_invariant" ( value ) as Int64
+
+' The text of that clause's condition
+declare function __invariant_check intrinsic "invariant_check" ( value, position as Int64, text as String mutable )
+
+' How many values the clause's message takes, or -1 when it has no message.
+' text is set to what is before value number part, or after the last one
+declare function __invariant_message intrinsic "invariant_message" ( value, position as Int64, part as Int64, text as String mutable ) as Int64
+
+declare function __invariant_argument intrinsic "invariant_argument" ( value, position as Int64, index as Int64 ) as Int64
+
+namespace std.refl
+	' The first invariant clause that does not hold
+	class InvariantFailure
+		' Which clause it is, counting from 0
+		var position = 0
+		' Its condition, as written
+		var check = ""
+		' Its message with the values filled in, when it has one
+		var message as Optional( of String )
+	endclass
+endnamespace
+
+' std.refl.check_class_invariants( value ): runs each invariant clause of
+' value's class in order, up to the first that does not hold, which is returned.
+' Nothing when they all hold, or the class has none
+function __check_class_invariants( readonly value ) as Optional( of std.refl.InvariantFailure )
+	var position = __failed_invariant( value )
+	if position < 0 then
+		return Optional( of std.refl.InvariantFailure )( )
+	endif
+	var failure as std.refl.InvariantFailure
+	failure.position = position
+	__invariant_check( value, position, failure.check )
+	var message = ""
+	var count = __invariant_message( value, position, 0, message )
+	if count >= 0 then
+		var i = 0
+		while i < count
+			message.append( __invariant_argument( value, position, i ) as String )
+			var after = ""
+			_ = __invariant_message( value, position, i + 1, after )
+			message.append( after )
+			i += 1
+		wend
+		failure.message = Optional( of String )( message )
+	endif
+	return Optional( of std.refl.InvariantFailure )( failure )
+endfunction
 
 namespace std.optimization
 	' Immediately after VAR values = T[n].  The caller must write each element

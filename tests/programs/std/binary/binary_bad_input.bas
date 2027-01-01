@@ -10,7 +10,7 @@
 ' OUTPUT: there are more items than the limit
 ' OUTPUT: values are inside each other deeper than the limit
 ' OUTPUT: there are more bytes than the limit
-' OUTPUT: the invariant of Bounded does not hold
+' OUTPUT: the invariant of Bounded does not hold: low <= high
 ' OUTPUT: a map has a key twice
 import std.binary
 import std.hash_map

@@ -1644,16 +1644,9 @@ namespace daw::basically::ast {
 			b.CreateRet( func.getArg( 0 ) );
 			return;
 		}
-		if( name == "holds_invariant" ) {
-			auto const t = f.params[0]->checked_type;
-			auto const *cls = t ? t->class_decl : nullptr;
-			if( not cls or not cls->invariant_fn or
-			    cls->invariant_fn->contracts.empty( ) ) {
-				b.CreateRet( b.getTrue( ) );
-				return;
-			}
-			state.generate_holds_invariant( *cls,
-			                                state.storage.at( f.params[0].get( ) ) );
+		if( name == "failed_invariant" or name == "invariant_check" or
+		    name == "invariant_message" or name == "invariant_argument" ) {
+			state.generate_invariant_query( f, name );
 			return;
 		}
 		if( name == "do_not_optimize" ) {

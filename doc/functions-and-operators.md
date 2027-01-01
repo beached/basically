@@ -172,6 +172,21 @@ endclass
 * Code outside the class assumes it: after a constructor or a method that changes the object returns, and on entry to a public method that is called from outside.  Calls inside the class assume nothing
 * With `-O0`, `--check-std-post` or `-fhardened`, entry from outside checks the invariant and does not assume it, so that an object broken in a way that was not checked, such as by `unsafe` code, stops the program
 
+`std.refl.check_class_invariants( value )` asks whether an object's invariant holds, without stopping the program. It runs the clauses in order, up to the first that does not hold, and gives an `Optional( of std.refl.InvariantFailure )`
+
+```basic
+var failure = std.refl.check_class_invariants( range )
+if failure.has_value( ) then
+	var why = failure.value( )
+	std.io.println( "clause {}: {}", why.position, why.message.value_or( why.check ) )
+endif
+```
+
+* It has nothing when every clause holds, which includes a value whose type has no invariant
+* `position` is the clause's number, counting from 0, `check` is its condition as written, and `message` is its message with the values filled in, when it has one
+* Any code can call it. Only the object's own clauses are run, not those of its members
+* A clause that stops the program by itself, such as by indexing past the end of an array, still does
+
 ### Packs
 * `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none
 * As for an untyped parameter, the function is made for each call's arguments.  `...name` takes arguments of any types, and is made for each combination of them.  `...name as Type` takes arguments of that type, widening them as a `Type` parameter does, and is made for each number of them

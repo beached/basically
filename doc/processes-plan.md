@@ -209,7 +209,7 @@ endcustomize
 
 Anything else lists the members that go to its constructor, or has `write` and `read`.
 
-Assigning members does not check an `invariant`, so `decode` asks `std.refl.holds_invariant( value )`, which is for the `std` libraries, and throws `std.binary.DecodeError` when it is `false`.
+Assigning members does not check an `invariant`, so `decode` asks [`std.refl.check_class_invariants( value )`](functions-and-operators.md#class-invariants) and throws `std.binary.DecodeError` with the failed clause.
 
 ### Customizing
 
@@ -258,7 +258,7 @@ An isolated child that parses hostile input, and is taken over through a bug in 
 * Every length, `enum` value, `Boolean`, `CodePoint` and `String`'s UTF-8 is checked. Arrays are built an element at a time, and a `String`'s length is checked against the bytes left, so a forged length allocates nothing
 * `std.binary.Limits` bounds the total bytes, each length, the lengths added together and the nesting depth. Custom readers use the same budget
 * For a complete value, decoding rejects unexpected trailing bytes. A reader used inside another value consumes exactly its own representation
-* A decoded object must satisfy its class's `invariant`. Writing members through reflection does not check it, so decoding checks it with `std.refl.holds_invariant`. A constructor that member lines give values to, or that `read` calls, checks it as usual, and a failure there stops the program
+* A decoded object must satisfy its class's `invariant`. Writing members through reflection does not check it, so decoding checks it with `std.refl.check_class_invariants`. A constructor that member lines give values to, or that `read` calls, checks it as usual, and a failure there stops the program
 * Generic decoding default-constructs the object and assigns its members. The class has no constructor or destructor, so nothing else runs
 * Invalid input, including a failed invariant, is a `DecodeError`
 
@@ -354,7 +354,7 @@ var job = jobs.receive( of Job )( )             ' nothing when the parent has cl
 * **Constants:** starting a process while compiling must be an error, as for tasks. The compiler runs code to work out constants, and opening a file must not run a program
 * **The compiler:** needs internal additions. The one new syntax is `declare var`, for a C library's variables
   * Reading C's `environ`, which is built as `declare var` (`_NSGetEnviron` on macOS needs none)
-  * For `std.binary`: `std.refl.holds_invariant` (done)
+  * For `std.binary`: `std.refl.check_class_invariants` (done)
   * For isolated tasks: checking captures, return values and the set of possible errors; generated child entry points for spawn/exec if that approach is used
 
 ## Blocking and Cancelling

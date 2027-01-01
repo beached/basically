@@ -451,28 +451,153 @@ namespace daw::basically::compile {
 		}
 	}
 
-	void generate_code_state::generate_holds_invariant(
-	  ast::ASTNodeStatementClass const &cls, llvm::Value *me ) {
-		auto const &inv = *cls.invariant_fn;
-		auto *saved_me = std::exchange( current_me, me );
-		auto *prev_slot = std::exchange( storage[&inv], me );
-		auto *fn = builder.GetInsertBlock( )->getParent( );
-		auto *broken = llvm::BasicBlock::Create( ctx, "invariant.broken", fn );
-		for( auto const &c : inv.contracts ) {
+	void generate_code_state::generate_invariant_query(
+	  ast::ASTNodeStatementFunction const &f, std::string_view name ) {
+		auto const type = f.params[0]->checked_type;
+		auto const *cls = type ? type->class_decl : nullptr;
+		auto const *inv = cls ? cls->invariant_fn.get( ) : nullptr;
+		auto *i64 = llvm::Type::getInt64Ty( ctx );
+		auto const number = [&]( std::int64_t value ) {
+			return llvm::ConstantInt::getSigned( i64, value );
+		};
+		auto const count = inv ? inv->contracts.size( ) : std::size_t{ 0 };
+		auto const param = [&]( std::size_t n ) {
+			return builder.CreateLoad( i64, storage.at( f.params[n].get( ) ) );
+		};
+		// Puts a String literal in a MUTABLE String parameter, which holds ""
+		auto const give_text = [&]( std::size_t n, std::string const &units ) {
+			bool const is_ascii = std::ranges::all_of( units, []( char c ) {
+				return static_cast<unsigned char>( c ) < 128U;
+			} );
+			auto *text = string_literal_from_units( units, is_ascii );
+			auto const size = module->getDataLayout( ).getTypeAllocSize(
+			  llvm_type( f.params[n]->checked_type ) );
+			builder.CreateMemCpy( storage.at( f.params[n].get( ) ),
+			                      llvm::MaybeAlign( 8 ),
+			                      text,
+			                      llvm::MaybeAlign( 8 ),
+			                      size.getFixedValue( ) );
+		};
+		auto *saved_me = current_me;
+		llvm::Value *prev_slot = nullptr;
+		if( count > 0 ) {
+			current_me = storage.at( f.params[0].get( ) );
+			prev_slot = std::exchange( storage[inv], current_me );
+		}
+		// Runs a condition or a message's value where the invariant is
+		auto const in_invariant = [&]( auto const &generate ) {
 			bool const saved_in_contract = std::exchange( in_contract, true );
 			auto const mark = temporaries.size( );
-			auto *condition = c.condition->generate_code( *this );
+			auto *result = generate( );
 			flush_temporaries( mark );
 			in_contract = saved_in_contract;
-			auto *next = llvm::BasicBlock::Create( ctx, "invariant.holds", fn );
-			builder.CreateCondBr( condition, next, broken );
-			builder.SetInsertPoint( next );
+			return result;
+		};
+		auto *fn = builder.GetInsertBlock( )->getParent( );
+		auto const block = [&]( char const *label ) {
+			return llvm::BasicBlock::Create( ctx, label, fn );
+		};
+		// One block for each clause, chosen by its position
+		auto const for_position = [&]( auto const &make, auto const &otherwise ) {
+			auto *none = block( "invariant.none" );
+			auto *choose = builder.CreateSwitch( param( 1 ), none );
+			for( std::size_t n = 0; n < count; ++n ) {
+				auto *here = block( "invariant.clause" );
+				choose->addCase( number( static_cast<std::int64_t>( n ) ), here );
+				builder.SetInsertPoint( here );
+				make( inv->contracts[n] );
+			}
+			builder.SetInsertPoint( none );
+			otherwise( );
+		};
+		if( name == "failed_invariant" ) {
+			for( std::size_t n = 0; n < count; ++n ) {
+				auto *condition = in_invariant( [&] {
+					return inv->contracts[n].condition->generate_code( *this );
+				} );
+				auto *broken = block( "invariant.broken" );
+				auto *next = block( "invariant.holds" );
+				builder.CreateCondBr( condition, next, broken );
+				builder.SetInsertPoint( broken );
+				builder.CreateRet( number( static_cast<std::int64_t>( n ) ) );
+				builder.SetInsertPoint( next );
+			}
+			builder.CreateRet( number( -1 ) );
+		} else if( name == "invariant_check" ) {
+			for_position(
+			  [&]( auto const &c ) {
+				  give_text( 2, c.condition_text );
+				  builder.CreateRetVoid( );
+			  },
+			  [&] {
+				  builder.CreateRetVoid( );
+			  } );
+		} else if( name == "invariant_message" ) {
+			for_position(
+			  [&]( auto const &c ) {
+				  if( not c.message ) {
+					  builder.CreateRet( number( -1 ) );
+					  return;
+				  }
+				  // With values, the message was made into a printf format
+				  auto parts = std::vector<std::string>( 1 );
+				  if( c.message_args.empty( ) ) {
+					  parts.back( ) = c.format;
+				  } else {
+					  auto const format = std::string_view( c.format );
+					  for( std::size_t i = 0; i < format.size( ); ++i ) {
+						  if( format.substr( i ).starts_with( "%lld" ) ) {
+							  parts.emplace_back( );
+							  i += 3;
+						  } else {
+							  parts.back( ).push_back( format[i] );
+							  if( format.substr( i ).starts_with( "%%" ) ) {
+								  ++i;
+							  }
+						  }
+					  }
+				  }
+				  auto *none = block( "invariant.no_part" );
+				  auto *choose = builder.CreateSwitch( param( 2 ), none );
+				  for( std::size_t i = 0; i < parts.size( ); ++i ) {
+					  auto *here = block( "invariant.part" );
+					  choose->addCase( number( static_cast<std::int64_t>( i ) ), here );
+					  builder.SetInsertPoint( here );
+					  give_text( 3, parts[i] );
+					  builder.CreateRet(
+					    number( static_cast<std::int64_t>( c.message_args.size( ) ) ) );
+				  }
+				  builder.SetInsertPoint( none );
+				  builder.CreateRet(
+				    number( static_cast<std::int64_t>( c.message_args.size( ) ) ) );
+			  },
+			  [&] {
+				  builder.CreateRet( number( -1 ) );
+			  } );
+		} else {
+			for_position(
+			  [&]( auto const &c ) {
+				  auto *none = block( "invariant.no_value" );
+				  auto *choose = builder.CreateSwitch( param( 2 ), none );
+				  for( std::size_t i = 0; i < c.message_args.size( ); ++i ) {
+					  auto *here = block( "invariant.value" );
+					  choose->addCase( number( static_cast<std::int64_t>( i ) ), here );
+					  builder.SetInsertPoint( here );
+					  builder.CreateRet( in_invariant( [&] {
+						  return generate_as( *c.message_args[i], int64_type( ) );
+					  } ) );
+				  }
+				  builder.SetInsertPoint( none );
+				  builder.CreateRet( number( 0 ) );
+			  },
+			  [&] {
+				  builder.CreateRet( number( 0 ) );
+			  } );
 		}
-		builder.CreateRet( builder.getTrue( ) );
-		builder.SetInsertPoint( broken );
-		builder.CreateRet( builder.getFalse( ) );
-		storage[&inv] = prev_slot;
-		current_me = saved_me;
+		if( count > 0 ) {
+			storage[inv] = prev_slot;
+			current_me = saved_me;
+		}
 	}
 
 	void generate_code_state::emit_constructor_invariants( ) {
