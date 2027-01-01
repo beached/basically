@@ -158,7 +158,7 @@ endfunction
   * `continue` still updates the counter by `step` before the next iteration
 * `foreach {readonly} element in group`...`next`
   * With `readonly`, `element` cannot be mutated in the loop body even when `group` is mutable
-  * `group` is an array, or a class with `function size( ) as Int64` and `operator []( index as Int64 )` (see [Indexing](functions-and-operators.md#indexing))
+  * `group` is an array, a class with `function size( ) as Int64` and `operator []( index as Int64 )` (see [Indexing](functions-and-operators.md#indexing)), or a type looped over through [`std.Iterable`](#foreach-through-stditerable), which has [rules of its own](#foreach-through-stditerable) for `element` and `group`
   * When `group` is a multidimensional array, every element is visited, with the last index changing fastest
   * When `group` is a class, changing `element` needs its matching `operator []=`.  Without one, `element` is read-only and changing it is a compile error
   * `element` acts like `group[N]`, where `N` is the index of the current element: reading it reads that element, and assigning to it, or calling methods on it that change it, changes that element in `group`
@@ -169,6 +169,55 @@ endfunction
 * `repeat`...`until condition`
 * `loop`...`endloop` loops until a `break`, `return` or `throw`
 * `break` leaves the innermost loop.  `continue` starts its next iteration
+
+### `foreach` through `std.Iterable`
+
+A class with `has_more( )` and `pull( )` can be looped over, and so can any type that has a `customize` block for [`std.Iterable`](compile-time-and-generics.md#customization-points). The elements are made one at a time, as the loop asks for them:
+
+```basic
+class Countdown
+	var n = 3
+
+	function has_more( ) as Boolean     ' is there another?
+		return n > 0
+	endfunction
+
+	function pull( ) as Int64           ' the next one
+		pre( n > 0, "no more" )
+		n = n - 1
+		return n + 1
+	endfunction
+endclass
+
+foreach x in Countdown( )               ' 3, 2, 1
+	std.io.println( "{}", x )
+next
+```
+
+A type that you cannot change takes a block. Each loop makes one object of it, so the block can keep where it is in a `var`:
+
+```basic
+customize std.Iterable( of Bag )
+	alias Item = Int64                  ' what pull gives
+	private var at = 0
+
+	function has_more( from as Bag mutable ) as Boolean
+		return at < from.items.size( )
+	endfunction
+
+	function pull( from as Bag mutable ) as Int64
+		at = at + 1
+		return from.items[at - 1]
+	endfunction
+endcustomize
+```
+
+* `pull` does not need a call of `has_more` before it. Calling it when `has_more` would give `false` is an error, so a `pull` of your own should check that: with `pre` in a class, or by other means in a block, which cannot have `pre`
+* `foreach` calls `has_more` and then `pull`, in turn, until `has_more` gives `false`
+* `element` is a value of the loop's own. Changing or moving it does not touch `group`, and it is destroyed at the end of each turn. It need not be copyable
+* `group` is passed as `mutable`, so it cannot be `readonly`. Only one pass is guaranteed: what a second loop over the same `group` gives is up to its type
+* A `group` that is not a variable, or a member or element of one, is kept until the loop ends
+* A type with a block uses it. Otherwise a class with `size( )` and `operator []` uses those, even if it also has `has_more( )` and `pull( )`
 
 ## Flow Control
 * `if...then...{elseif...then}...{else}`...`endif`

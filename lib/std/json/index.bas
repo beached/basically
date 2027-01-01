@@ -150,6 +150,8 @@ namespace std.json
 			var input_size = input.size( )
 			var win_view = window.mutable_view( )
 			while local_indexed + 64 <= input_size and local_count + 64 <= capacity
+				' Indexing is in bursts, and the hardware prefetcher falls behind
+				std.optimization.prefetch( input, local_indexed + 2048 )
 				var bits = 0u64
 				when std.target.has( "avx512bw" ) then
 					readonly var block = std.simd.UInt8x64( input, local_indexed )

@@ -541,6 +541,19 @@ endif
 
 Use them where a profile points, and measure each one: a wrong hint makes code slower. For a whole path that is rarely taken, such as reporting an error or filling a buffer again, declaring a function `cold function` also keeps its code out of the way. The branch that a `throw` makes is already taken to be unlikely
 
+### Prefetch
+
+`std.optimization.prefetch( values, index )` asks the CPU to bring `values[index]` from memory into its cache, without waiting for it. It needs no import, and any code can call it: nothing is read or changed, and an index that `values` does not have does no harm. `values` is a `View`, so an array is given as `a.view( 0, a.size( ) )`
+
+```basic
+for i = 0 to bytes.size( ) step 64
+	std.optimization.prefetch( bytes, i + 2048 )
+	work( bytes, i )
+next
+```
+
+The CPU already fetches ahead of a plain walk through memory, so this helps only where it cannot keep up, such as a walk done in bursts between other work. Use it where a profile shows waiting for memory, and measure it, with more than one distance
+
 ### Files
 Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 

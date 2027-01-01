@@ -17,6 +17,21 @@ namespace std.json
 
 		const max_depth = 512
 
+		' Whether there was another element when __next_element last looked
+		private var another = false
+
+		' A reader of no text, for a class to hold until __set_input
+		function SimdReader( )
+		endfunction
+
+		' Starts a reader that has read nothing on bytes.  Assigning it a new
+		' reader would build one and then copy its index
+		function __set_input( bytes as View( of Byte[] ) )
+			input = bytes
+			values.__set_input( bytes )
+			at = index.seek( input, 0 )
+		endfunction
+
 		function SimdReader( bytes as View( of Byte[] ) )
 			input = bytes
 			values.__set_input( bytes )
@@ -303,15 +318,16 @@ namespace std.json
 		const __pow10_u64 = {
 			1u64, 10u64, 100u64, 1000u64, 10000u64, 100000u64, 1000000u64, 10000000u64, 100000000u64,
 			1000000000u64, 10000000000u64, 100000000000u64, 1000000000000u64, 10000000000000u64,
-			100000000000000u64, 1000000000000000u64, 10000000000000000u64
-		} as UInt64[const 17]
+			100000000000000u64, 1000000000000000u64, 10000000000000000u64,
+			100000000000000000u64, 1000000000000000000u64, 10000000000000000000u64
+		} as UInt64[const 20]
 
-		' A float of up to 19 digits with no exponent and the next token right
-		' after it: [-]digits[.digits].  The fractional part (up to 16 digits) is
-		' parsed in one 16-byte SWAR load ending at following
+		' A float with no exponent and the next token right after it:
+		' [-]digits[.digits], of up to 19 digits, not counting a 0 before the dot.
+		' The fractional part is parsed in SWAR loads ending at following
 		private unsafe function __bounded_float( of T )( raw as Handle, pos as Int64, following as Int64, result as T mutable ) as Boolean
 			var len = following - pos
-			if len < 1 or len > 21 then
+			if len < 1 or len > 22 then
 				return false
 			endif
 			var p = pos
@@ -347,7 +363,13 @@ namespace std.json
 				endif
 				p = p + 1
 				var frac_len = following - p
-				if frac_len < 1 or frac_len > 16 or following < 16 or following - int_start - 1 > 19 then
+				' The digits that count, which must fit in sig.  d0 = 0 is then all
+				' that is before the dot
+				var digits = following - int_start - 1
+				if d0 = 0u64 then
+					digits = frac_len
+				endif
+				if frac_len < 1 or digits > 19 or following < 24 then
 					return false
 				endif
 				readonly var zeros = &H3030303030303030u64
@@ -357,9 +379,20 @@ namespace std.json
 					var before = ( 1u64 << ( 8 * ( 8 - frac_len ) ) ) - 1u64
 					low = ( low & ( !before ) ) | ( zeros & before )
 					high = zeros
-				else
+				elseif frac_len < 16 then
 					var before = ( 1u64 << ( 8 * ( 16 - frac_len ) ) ) - 1u64
 					high = ( high & ( !before ) ) | ( zeros & before )
+				endif
+				' The 1 to 3 digits before the last 16
+				var top = 0u64
+				if frac_len > 16 then
+					var before = ( 1u64 << ( 8 * ( 24 - frac_len ) ) ) - 1u64
+					var word = ( std.__from_chars_fp.load_u64( raw, following - 24 ) & ( !before ) ) | ( zeros & before )
+					var values = word.sub_wrapped( zeros )
+					if ( ( word.add_wrapped( &H4646464646464646u64 ) | values ) & &H8080808080808080u64 ) <> 0u64 then
+						return false
+					endif
+					top = std.numeric.__ParseEightDigitValues( values )
 				endif
 				var high_values = high.sub_wrapped( zeros )
 				var low_values = low.sub_wrapped( zeros )
@@ -368,6 +401,7 @@ namespace std.json
 					return false
 				endif
 				var frac_val = std.numeric.__ParseEightDigitValues( high_values ) * 100000000u64 + std.numeric.__ParseEightDigitValues( low_values )
+				frac_val = frac_val.add_wrapped( top.mul_wrapped( 10000000000000000u64 ) )
 				sig = sig.mul_wrapped( __pow10_u64[frac_len] ).add_wrapped( frac_val )
 				exp_adj = -frac_len
 			else
@@ -618,6 +652,16 @@ namespace std.json
 
 		function has_element( ) as Boolean
 			return std.optimization.inline( has_more( std.json.__ascii.close_bracket ) )
+		endfunction
+
+		' As has_element, keeping the answer for __has_next, which takes nothing.
+		' It is for one array at a time, whose elements can have arrays in them
+		function __next_element( )
+			another = has_element( )
+		endfunction
+
+		function __has_next( ) as Boolean
+			return another
 		endfunction
 
 		function begin_object( )

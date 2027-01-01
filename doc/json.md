@@ -577,6 +577,32 @@ endfunction
 * `write_value`, `write_key_value` and `write_array_values` of a
   [`Writer`](#writing-by-hand) take them too
 
+## One Element at a Time
+
+`std.json.Elements( of T )` reads a JSON array without making an array of it. Each element is parsed as a `T` when it is asked for, as `from_json` would parse it, so only one is held at a time:
+
+```basic
+import std.json
+
+var total = 0
+foreach order in std.json.Elements( of Order )( std.as_bytes( text ) )
+	total = total + order.price
+next
+
+' an array further in, as member names with . between them
+foreach x in std.json.Elements( of Float64 )( bytes.view( ), "result.values" )
+	std.io.println( "{}", x )
+next
+```
+
+* It takes a `View( of Byte[] )` and reads from those bytes without copying them, so they cannot change while it is alive. A function cannot return it
+* It can also be used with `has_more( )` and `pull( )`. `pull` does not need `has_more` first, and with no element left it is a precondition violation
+* Only one pass can be made over it
+* A bad element throws `std.json.ParseError` when it is reached, after the ones before it were given. The range is not to be used after that
+* The `,` or `]` after an element is read with it, so text after the array's `]` is reported before the last element is given
+* With a path, or after `break`, the rest of the text is not checked
+* From a `std.io.MappedFile`, make it inside `file.read`, and pass `bytes.view( )`
+
 ## Writing by Hand
 
 `std.json.Writer( of Out )` writes one value a piece at a time to a sink that it

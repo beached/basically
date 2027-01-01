@@ -2086,6 +2086,14 @@ namespace daw::basically::check::detail {
 		/// FOREACH over a class: its size( ) AS Int64 and OPERATOR []( index AS
 		/// Int64 ).  Changing the element needs the matching OPERATOR []=
 		void check_foreach_class( ASTNodeStatementLoopForEach &fe, class_info &ci );
+		/// When item is a FOREACH whose group is looped over by std.Iterable,
+		/// replaces it with the loop that calls has_more( ) and pull( )
+		void lower_foreach( ASTNodePtr &item );
+		/// Whether FOREACH over a t goes through std.Iterable
+		[[nodiscard]] bool is_iterated_by_point( TypePtr t );
+		/// Groups that were copied only to work out their types
+		std::vector<ASTNodeExpressionPtr> typed_groups{ };
+		std::uint64_t lowered_loops = 0;
 		void check_var( ASTNodeStatementVar &v );
 		/// Whether n has a RETURN, or a BREAK or CONTINUE that is not inside a
 		/// loop in n, which would leave a FINALLY.  With value_only, only a RETURN

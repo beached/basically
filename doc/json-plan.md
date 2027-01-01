@@ -35,6 +35,7 @@ As of 2026-12-31. How to use it is in the [user guide](json.md); this section is
 | Annotations               | `name`, `ignored`, `default_value` (reading), `write_null` (writing), `reflect`, `reflect_all`, `use( of Name )( )`, `enum_string`, `enum_string_or_number`, `strict` (reading, on a class or block)                                                                                                                                                                                                                                                                                                        |
 | Blocks                    | member lines with their own keys, `construct`, computed output functions, in the order written; `as Name` alternatives                                                                                                                                                                                                                                                                                                                                                                                      |
 | By hand                   | `Writer` and `PrettyWriter` for values, enums as text, arrays and objects, which close what is open when they end; `Reader` for every JSON value, with `skip`, `position` and `seek`                                                                                                                                                                                                                                                                                                                        |
+| Elements of an array      | `std.json.Elements( of T )` parses one at a time, at the top or at a path of member names. See the [iteration plan](iteration-plan.md)                                                                                                                                                                                                                                                                                                                                                                      |
 | Sources and sinks         | read from `String`, `Byte[]` and `std.io.MappedFile`; write to `String`, `Byte[]`, `std.io.File` and `std.io.out`                                                                                                                                                                                                                                                                                                                                                                                           |
 | Mapping checks            | compile errors for two members with one key, a `std.json` member annotation on a whole class or block, `reflect` on a block, a public field in a block (usually a member line written with a type), two annotations of a member for one type or the same one twice, and an alternative for a type that the value cannot hold                                                                                                                                                                                |
 | Reading checks            | structure everywhere, and everything about a value that is parsed. What is skipped follows [what reading checks](#what-reading-checks). Missing members; the first of a duplicated key of a class is used, and the last of a map's; number ranges; at most 512 deep; a `ParseError` with a reason and byte offset                                                                                                                                                                                           |
@@ -152,7 +153,7 @@ To change with it: the `unknown_member` comment in `reader.bas`, the intrusive v
 
 **5. Later**
 
-* `each` and `Elements`, to visit array elements without making the array. `Elements` needs `foreach` over your own ranges ([6a](#6a-foreach-over-your-own-ranges))
+* A range over the members of an object, as a key and a value
 * The document view and `ValueLocation`
 * An optional `json.Value`
 
@@ -1178,6 +1179,8 @@ endfunction )
 * This is for input in memory. With [streaming](#streaming), `work` and its signature stay the same, and only one element needs to be in the buffer
 
 ### Ranges over arrays
+
+The [iteration plan](iteration-plan.md) replaces this section and step 6b below: `foreach` uses a `std.Iterable` customization point, and `std.json.Elements` follows from it.
 
 On top of `each`, a lazy, forward only range that `foreach` can loop over, parsing each element as the loop asks for it:
 

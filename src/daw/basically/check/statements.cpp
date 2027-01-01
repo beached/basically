@@ -998,8 +998,9 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		auto const needs = std::format(
-		  "foreach over class {} needs function size( ) as "
-		  "Int64 and operator []( index as Int64 )",
+		  "foreach over class {} needs function size( ) as Int64 and operator "
+		  "[]( index as Int64 ), or has_more( ) and pull( ), or a customize "
+		  "std.Iterable block",
 		  name );
 		fail_if( not has_method( ci, "size" ), needs );
 		fe.size_function = resolve_method( ci, "size", { } );
@@ -1032,6 +1033,121 @@ namespace daw::basically::check::detail {
 		fe.getter = getter;
 		fe.element_type = getter->checked_result_type;
 		fe.setter = find_setter( ci, *getter );
+	}
+	/// A block for the type comes first, then size( ) and OPERATOR [], which
+	/// change elements in place, then has_more( ) and pull( )
+	bool checker::is_iterated_by_point( TypePtr t ) {
+		if( not t or is_array( t ) or is_fixed_array( t ) ) {
+			return false;
+		}
+		auto const point = generic_classes.find( "std.Iterable" );
+		fail_if( point == generic_classes.end( ),
+		         "The prelude has no class std.Iterable" );
+		if( find_customization( *point->second, { t } ) ) {
+			return true;
+		}
+		auto *ci = class_of( t );
+		if( not ci or has_method( *ci, "__foreach_at" ) ) {
+			return false;
+		}
+		bool const indexed = has_method( *ci, "size" ) and
+		                     std::ranges::any_of( ci->getters, []( auto const *f ) {
+			                     return f->params.size( ) == 1U;
+		                     } );
+		return not indexed and has_method( *ci, "has_more" ) and
+		       has_method( *ci, "pull" );
+	}
+	/// FOREACH x IN group ... NEXT becomes
+	///   VAR $it = std.Iterable( of G )( )
+	///   LOOP
+	///     IF $it.has_more( group ) THEN VAR x = $it.pull( group ) ...
+	///     ELSE BREAK
+	/// ENDLOOP
+	/// A group that is not a variable, or a part of one, is kept in $group.  The
+	/// analyses and code generation then see an ordinary loop
+	void checker::lower_foreach( ASTNodePtr &item ) {
+		auto *fe = ast::dyn_cast<ASTNodeStatementLoopForEach>( item.get( ) );
+		if( not fe ) {
+			return;
+		}
+		// The group is checked where it ends up, so a copy gives its type here
+		checked_expressions.clear( );
+		auto typed = clone_node( fe->group );
+		auto const t = check_expr( *typed, nullptr );
+		if( not is_iterated_by_point( t ) ) {
+			typed_groups.push_back( std::move( typed ) );
+			return;
+		}
+		auto const *root = lvalue_root( *typed );
+		bool const is_variable =
+		  root and not ast::dyn_cast<ASTNodeStatementConst>( root ) and
+		  not through_class_element( *typed );
+		typed_groups.push_back( std::move( typed ) );
+
+		// What is made is reported as being where the loop is
+		auto const here = [&]( auto node ) {
+			node->line = item->line;
+			node->file = item->file;
+			return node;
+		};
+		auto const identifier = [&]( std::string const &name ) {
+			return here( daw::make_unique<ASTNodeIdentifier>( name ) );
+		};
+		auto const variable = [&]( std::string const &name,
+		                           ASTNodeExpressionPtr value ) {
+			return here( daw::make_unique<ASTNodeStatementVar>(
+			  identifier( name ), std::move( value ) ) );
+		};
+		auto result = here( daw::make_unique<ASTNodeBlock>( ) );
+		auto group = std::move( fe->group );
+		// Each loop has its own names, as loops nest.  A space keeps them apart
+		// from the program's, and reads well in an error
+		auto const number = std::to_string( ++lowered_loops );
+		auto const iterator_name = "foreach iterator " + number;
+		auto group_name = std::string( );
+		if( not is_variable ) {
+			group_name = "foreach group " + number;
+			result->append( variable( group_name, std::move( group ) ) );
+		}
+		auto const group_again = [&]( ) -> ASTNodeExpressionPtr {
+			if( not is_variable ) {
+				return identifier( group_name );
+			}
+			return clone_node( group );
+		};
+		auto type =
+		  here( daw::make_unique<ASTNodeExpressionTypeName>( "std.Iterable" ) );
+		auto argument =
+		  here( daw::make_unique<ASTNodeExpressionTypeName>( t->identifier ) );
+		argument->known = t;
+		type->type_args.push_back( std::move( argument ) );
+		auto made = here( daw::make_unique<ASTNodeExpressionFunctionCall>(
+		  type->display_name( ) ) );
+		made->constructed = std::move( type );
+		result->append( variable( iterator_name, std::move( made ) ) );
+
+		auto const call = [&]( std::string_view method ) {
+			auto args = daw::vector<ASTNodeExpressionPtr>( );
+			args.push_back( group_again( ) );
+			return here( daw::make_unique<ASTNodeExpressionMethodCall>(
+			  identifier( iterator_name ), method, std::move( args ) ) );
+		};
+		// _ declares nothing
+		auto element =
+		  variable( fe->element == "_" ? "foreach element " + number : fe->element,
+			          call( "pull" ) );
+		element->is_readonly = fe->is_readonly;
+		auto more = here( daw::make_unique<ASTNodeBlock>( ) );
+		more->append( std::move( element ) );
+		more->append( std::move( fe->loop_body ) );
+		auto done = here( daw::make_unique<ASTNodeBlock>( ) );
+		done->append( here( daw::make_unique<ASTNodeStatementBreak>( ) ) );
+		auto body = here( daw::make_unique<ASTNodeBlock>( ) );
+		body->append( here( daw::make_unique<ASTNodeStatementIfElseEndIf>(
+		  call( "has_more" ), std::move( more ), std::move( done ) ) ) );
+		result->append( here( daw::make_unique<ASTNodeStatementLoopLoopEndLoop>(
+		  std::move( body ) ) ) );
+		item = std::move( result );
 	}
 	void checker::check_var( ASTNodeStatementVar &v ) {
 		auto const &name = v.identifier->identifier_name;
@@ -1389,6 +1505,7 @@ namespace daw::basically::check::detail {
 						item = std::move( copies );
 					}
 				}
+				lower_foreach( item );
 				if( previous and
 				    ( ast::dyn_cast<ASTNodeStatementReturn>( previous ) or
 				      ast::dyn_cast<ASTNodeStatementBreak>( previous ) or

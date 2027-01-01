@@ -13,6 +13,9 @@
 #include "daw/basically/compile/generate_code_state.h"
 
 #include <llvm/IR/DataLayout.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/InstIterator.h>
+#include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/Support/raw_ostream.h>
@@ -23,6 +26,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace daw::basically::ast {
 	void generate_export_wrapper( compile::generate_code_state &state,
@@ -718,6 +722,93 @@ namespace daw::basically::compile {
 		}
 	}
 
+	/// Rewrites each load of a large aggregate that is only stored, as a move or
+	/// a swap is, into a copy of its bytes.  LLVM takes a value loaded whole
+	/// apart into every part it holds, one at a time, which is very slow to
+	/// compile for one with a large array in it
+	static void copy_large_values( llvm::Module &module ) {
+		static constexpr auto largest_as_value = std::uint64_t{ 128 };
+		auto const &layout = module.getDataLayout( );
+		auto const size_of = [&]( llvm::Type *type ) {
+			return layout.getTypeAllocSize( type ).getFixedValue( );
+		};
+		auto const is_only_stored = []( llvm::LoadInst const &load ) {
+			return std::all_of(
+			  load.user_begin( ), load.user_end( ), [&]( llvm::User const *user ) {
+				  auto const *store = llvm::dyn_cast<llvm::StoreInst>( user );
+				  return store and store->isSimple( ) and
+					       store->getValueOperand( ) == &load;
+			  } );
+		};
+		// Whether nothing can change what was loaded before the store
+		auto const is_stored_at_once = []( llvm::LoadInst const &load ) {
+			if( not load.hasOneUse( ) ) {
+				return false;
+			}
+			for( auto const *next = load.getNextNode( ); next;
+			     next = next->getNextNode( ) ) {
+				if( next == load.user_back( ) ) {
+					return true;
+				}
+				if( next->mayWriteToMemory( ) ) {
+					return false;
+				}
+			}
+			return false;
+		};
+		for( auto &function : module ) {
+			auto loads = std::vector<llvm::LoadInst *>( );
+			for( auto &instruction : llvm::instructions( function ) ) {
+				auto *load = llvm::dyn_cast<llvm::LoadInst>( &instruction );
+				if( load and load->isSimple( ) and
+				    load->getType( )->isAggregateType( ) and
+				    size_of( load->getType( ) ) > largest_as_value and
+				    not load->use_empty( ) and is_only_stored( *load ) ) {
+					loads.push_back( load );
+				}
+			}
+			for( auto *load : loads ) {
+				auto const size = size_of( load->getType( ) );
+				auto b = llvm::IRBuilder<>( load );
+				if( is_stored_at_once( *load ) ) {
+					auto *store = llvm::cast<llvm::StoreInst>( load->user_back( ) );
+					b.SetInsertPoint( store );
+					// The two may be the same place, as in p = p
+					b.CreateMemMove( store->getPointerOperand( ),
+					                 store->getAlign( ),
+					                 load->getPointerOperand( ),
+					                 load->getAlign( ),
+					                 size );
+					store->eraseFromParent( );
+					load->eraseFromParent( );
+					continue;
+				}
+				// Something is written in between, as by a swap, so the value is held
+				// until it is stored
+				auto &entry = function.getEntryBlock( );
+				auto top = llvm::IRBuilder<>( &entry, entry.getFirstInsertionPt( ) );
+				auto *held = top.CreateAlloca( load->getType( ), nullptr, "held" );
+				held->setAlignment( std::max( held->getAlign( ), load->getAlign( ) ) );
+				b.CreateMemCpy( held,
+				                held->getAlign( ),
+				                load->getPointerOperand( ),
+				                load->getAlign( ),
+				                size );
+				while( not load->use_empty( ) ) {
+					auto *store = llvm::cast<llvm::StoreInst>( load->user_back( ) );
+					b.SetInsertPoint( store );
+					b.CreateMemCpy( store->getPointerOperand( ),
+					                store->getAlign( ),
+					                held,
+					                held->getAlign( ),
+					                size );
+					store->eraseFromParent( );
+				}
+				load->eraseFromParent( );
+			}
+		}
+	}
+
 	// Lower marked dispatch switches to static blockaddress jump tables +
 	// indirectbr after all macros have been expanded into their host functions,
 	// so nested dispatch tables and dispatch tables inside macros work cleanly.
@@ -1166,6 +1257,7 @@ namespace daw::basically::compile {
 		state.debug_finish( );
 		expand_macros( *state.module );
 		lower_dispatch_tables( *state.module );
+		copy_large_values( *state.module );
 		auto errors = std::string( );
 		auto es = llvm::raw_string_ostream( errors );
 		if( llvm::verifyModule( *state.module, &es ) ) {

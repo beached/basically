@@ -83,6 +83,20 @@ namespace std.optimization
 	declare function likely intrinsic "likely" ( condition as Boolean ) as Boolean
 	declare function unlikely intrinsic "unlikely" ( condition as Boolean ) as Boolean
 
+	private declare function __prefetch intrinsic "llvm.prefetch.p0" ( address as Handle, rw as Int32, locality as Int32, data as Int32 )
+
+	' Asks the CPU to bring values[index] from memory into its cache, without
+	' waiting for it, e.g. some way ahead in a loop that a profile shows waiting
+	' for memory.  It is only a hint: nothing is read or changed, and an index
+	' that values does not have does no harm.  Measure it: one that does not help
+	' costs a little
+	unsafe function prefetch( of T )( values as View( of T[] ), index as Int64 )
+		' No range check: a prefetch of any address neither faults nor gives the
+		' program anything.  The arithmetic wraps, so no index stops the program.
+		' For reading, to keep in every level of cache, and of data
+		__prefetch( std.sys.offset( values.__Data( ), index.mul_wrapped( std.refl.sizeof( T ) ) ), 0, 3, 1 )
+	endfunction
+
 	' Passed to a constructor to promise that its data is valid, so that it need
 	' not be checked, e.g. String( units, std.optimization.promise_valid_data ).
 	' A broken promise is a precondition violation in a debug build.  Otherwise it
