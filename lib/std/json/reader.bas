@@ -393,10 +393,14 @@ namespace std.json
 				start = pos
 			wend
 			pos = pos + 1
-			if std.optimization.unlikely( used > 0 and not __IsValidUtf8ByBlock( std.sys.view( Char8, dest, used ) ) ) then
-				refuse_utf8( )
+			var state = 0
+			if used > 0 then
+				state = __UnitsStateByBlock( std.sys.view( Char8, dest, used ) )
+				if std.optimization.unlikely( state < 0 ) then
+					refuse_utf8( )
+				endif
 			endif
-			result.__Filled( used )
+			result.__FilledWithState( used, state )
 			return result
 		endfunction
 

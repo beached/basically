@@ -959,11 +959,18 @@ namespace std
 			if std.target.is_debug then
 				_ = __CheckUnits( std.sys.view( Char8, data, count ) )
 			endif
-			var state = __TrustedState( std.sys.view( Char8, data, count ) )
+			__FilledWithState( count, __TrustedState( std.sys.view( Char8, data, count ) ) )
+		endfunction
+
+		' Like __Filled, when the caller has already validated UTF-8 and computed
+		' state (0 or 3)
+		unsafe function __FilledWithState( count as Int64, state as Int64 )
+			var on_heap = store.bytes[last_byte] % 2 <> 0
 			if not on_heap then
 				store.bytes[last_byte] = ( count * 2 + state * state_scale ) as UInt8
 				return
 			endif
+			var data = store.heap.data( )
 			if count <= inline_units then
 				' A text this short is always in the object
 				var none = 0 as UInt64

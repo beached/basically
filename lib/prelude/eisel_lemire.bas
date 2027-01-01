@@ -206,9 +206,12 @@ namespace std.__from_chars_fp
 		return std.bit_cast( UInt64, std.simd.UInt8x8( std.sys.view( UInt8, std.sys.offset( from, index ), 8 ), 0 ) )
 	endfunction
 
-	unsafe function load_u32( from as Handle, index as Int64 ) as UInt32
-		var v = std.sys.view( UInt8, std.sys.offset( from, index ), 4 )
+	private function read_u32( readonly v as UInt8[] ) as UInt32
 		return ( v[0] as UInt32 ) | ( ( v[1] as UInt32 ) << 8 ) | ( ( v[2] as UInt32 ) << 16 ) | ( ( v[3] as UInt32 ) << 24 )
+	endfunction
+
+	unsafe function load_u32( from as Handle, index as Int64 ) as UInt32
+		return std.optimization.inline( read_u32( std.sys.view( UInt8, std.sys.offset( from, index ), 4 ) ) )
 	endfunction
 
 	function is_eight_digits( val as UInt64 ) as Boolean
