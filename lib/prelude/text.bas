@@ -582,7 +582,12 @@ endfunction
 
 ' Whether bytes that are lent are valid UTF-8, without making a String of them
 unsafe function __IsValidUtf8( readonly bytes as View( of Byte[] ) ) as Boolean
-	var units = std.sys.view( Char8, bytes.__Data( ), bytes.size( ) )
+	' A view is only free of a copy as a read-only argument, which is why it is
+	' not kept in a variable here or in what makes a String from bytes
+	return __AreValidUnits( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ) )
+endfunction
+
+private unsafe function __AreValidUnits( readonly units as Char8[] ) as Boolean
 	when std.target.has( "ssse3" ) or std.target.arch = "aarch64" then
 		if units.size( ) >= 16 then
 			return __IsValidUtf8ByBlock( units )
@@ -832,11 +837,10 @@ namespace std
 
 		' The same, of the bytes of UTF-8
 		unsafe function String( readonly bytes as Byte[], readonly promise as std.optimization.PromiseValidData )
-			var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
 			if std.target.is_debug then
-				set_units( units, if_ascii( __CheckUnits( units ) ) )
+				set_units( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ), if_ascii( __CheckUnits( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ) ) ) )
 			else
-				set_units( units, __TrustedState( units ) )
+				set_units( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ), __TrustedState( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ) ) )
 			endif
 		endfunction
 
@@ -851,30 +855,27 @@ namespace std
 		' The text whose UTF-8 is the bytes.  Bytes that are not valid UTF-8 are a
 		' precondition violation; std.try_decode_utf8 is for those that might not be
 		unsafe function String( readonly bytes as Byte[] )
-			var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
-			if __CheckUnits( units ) then
-				set_units( units, 0 )
+			if __CheckUnits( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ) ) then
+				set_units( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ), 0 )
 			else
-				set_units( units, 3 )
+				set_units( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ), 3 )
 			endif
 		endfunction
 
 		' For a new String.  Whether the bytes are valid UTF-8, which it then has
 		unsafe function __Decode( readonly bytes as Byte[] ) as Boolean
-			var units = std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) )
-			var state = __UnitsState( units )
+			var state = __UnitsState( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ) )
 			if state < 0 then
 				return false
 			endif
-			set_units( units, state )
+			set_units( std.sys.view( Char8, std.sys.handle_of( bytes ), bytes.size( ) ), state )
 			return true
 		endfunction
 
 		' Takes the text of bytes that are lent, such as a piece of what is being
 		' read, which the caller has checked to be UTF-8
 		unsafe function __SetValidView( readonly bytes as View( of Byte[] ) )
-			var units = std.sys.view( Char8, bytes.__Data( ), bytes.size( ) )
-			set_units( units, __TrustedState( units ) )
+			set_units( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ), __TrustedState( std.sys.view( Char8, bytes.__Data( ), bytes.size( ) ) ) )
 		endfunction
 
 		' For a new String.  Every UInt64 has at most 20 digits, which fit in it
@@ -1152,12 +1153,11 @@ namespace std
 		unsafe function __AppendUtf8( readonly bytes as View( of Byte[] ) )
 			var count = bytes.size( )
 			if count > 0 then
-				var units = std.sys.view( Char8, bytes.__Data( ), count )
 				var state = 0 as Int64
 				if std.target.is_debug then
-					state = if_ascii( __CheckUnits( units ) )
+					state = if_ascii( __CheckUnits( std.sys.view( Char8, bytes.__Data( ), count ) ) )
 				else
-					state = __TrustedState( units )
+					state = __TrustedState( std.sys.view( Char8, bytes.__Data( ), count ) )
 				endif
 				append_units( bytes.__Data( ), count, state )
 			endif

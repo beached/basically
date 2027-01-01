@@ -96,6 +96,7 @@ In the order suggested.
 1. Dates. Done in `std.time`, 2027-01-01, see [dates](#dates). Open: `std.json.date` does not reach the compiled reader, as it keeps its pattern in a variable
 2. Writing: size the output buffer up front, as copying and page faults are about a quarter of the time, then `write_string`
    * Measured 2027-01-01, µs per twitter write with the heap held by the process and with it returned to the system between writes: today 80 and about 200, 512 KB reserved first 84 and 193, no final copy into a `String` 79 and 143. So sizing the buffer first does not help. Next is a `String` that takes over the buffer instead of copying it
+   * Done 2027-01-01: `String` copied its bytes into a temporary array before copying them into itself, as `std.sys.view` kept in a `var` copies. Passing the view directly took a twitter write from about 87 µs to 73 and removed 410 allocations from a read. Measure again whether taking over the buffer is still worth it
 3. UTF-8: check only parsed strings and keys, as part of the scan of each string. Text outside strings that is not ASCII is already refused or is in a skipped value. Skipped strings are then not checked, which changes [what reading checks](#what-reading-checks). Every path that hands text to the program has to check
 4. Escaped strings: reserve once, copy the runs between escapes and check once
 5. Member names: compare with the known name inline instead of calling `String.__IsText`, about 4-5% of reading
