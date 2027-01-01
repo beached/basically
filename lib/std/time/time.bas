@@ -1040,7 +1040,7 @@ endfunction
 
 ' Whether name, or as much of it as count says, is next, in any case
 function __NextIs( readonly units, at as Int64, readonly name as String, count as Int64 ) as Boolean
-	var letters = name.code_units( )
+	var letters = std.as_bytes( name )
 	for n = 0 to count
 		var unit = __UnitOf( units, at + n )
 		if unit >= 65 and unit <= 90 then
@@ -1059,16 +1059,32 @@ endfunction
 
 ' Reads a name, or its first three letters
 function __ReadName( readonly units, at as Int64 mutable, readonly name as String ) as Boolean
-	var size = name.size( )
-	if __NextIs( units, at, name, size ) then
+	if not __NextIs( units, at, name, 3 ) then
+		return false
+	endif
+	var letters = std.as_bytes( name )
+	var size = letters.size( )
+	var full = true
+	for n = 3 to size
+		var unit = __UnitOf( units, at + n )
+		if unit >= 65 and unit <= 90 then
+			unit = unit + 32
+		endif
+		var letter = letters[n] as UInt8 as Int64
+		if letter >= 65 and letter <= 90 then
+			letter = letter + 32
+		endif
+		if unit <> letter then
+			full = false
+			break
+		endif
+	next
+	if full then
 		at = at + size
-		return true
-	endif
-	if __NextIs( units, at, name, 3 ) then
+	else
 		at = at + 3
-		return true
 	endif
-	return false
+	return true
 endfunction
 
 ' Reads the digits of a fraction of a second, at most count and at least 1.
@@ -1092,7 +1108,7 @@ endfunction
 ' Reads what pattern, which is known to be one, says.  decimals is how many the
 ' seconds can have
 function __ReadTime( readonly units, at as Int64 mutable, readonly pattern as String, decimals as Int64, parsed as __ParsedTime mutable ) as Boolean
-	var letters = pattern.code_units( )
+	var letters = std.as_bytes( pattern )
 	var n = 0
 	while n < letters.size( )
 		var letter = letters[n] as UInt8 as Int64
@@ -1110,7 +1126,14 @@ function __ReadTime( readonly units, at as Int64 mutable, readonly pattern as St
 			at = at + 1
 			continue
 		endif
-		var width = std.__FormatNumber( letters, n )
+		var width = -1
+		while n < letters.size( ) and ( letters[n] as UInt8 ) >= 48u8 and ( letters[n] as UInt8 ) <= 57u8
+			if width < 0 then
+				width = 0
+			endif
+			width = width * 10 + ( ( letters[n] as UInt8 ) - 48u8 ) as Int64
+			n = n + 1
+		wend
 		letter = letters[n] as UInt8 as Int64
 		var modified = letter = 69 or letter = 79
 		if modified then
@@ -2173,10 +2196,11 @@ namespace std.time
 
 	' start and the count are in Chars
 	function parse( readonly text as String, pattern as String const, value mutable, start as Int64 = 0 ) as std.time.ParseResult where std.refl.is_valid( value.__Decimals( ) )
-		var units = text.code_units( )
-		if units.size( ) = text.size( ) then
-			return std.time.parse( units, pattern, value, start )
+		var bytes = std.as_bytes( text )
+		if bytes.size( ) = text.size( ) then
+			return std.time.parse( bytes, pattern, value, start )
 		endif
+		var units = text.code_units( )
 		if start < 0 or start > text.size( ) then
 			__start_violation( start, text.size( ) )
 		endif
