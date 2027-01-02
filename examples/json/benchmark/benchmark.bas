@@ -9,11 +9,11 @@ namespace benchmark
 		var value = ns * 1000000.0
 		foreach unit in { "fs", "ps", "ns", "us", "ms" }
 			if value < 1000.0 then
-				return std.format( "{:.2}{}", value, unit )
+				return $"{value:.2}{unit}"
 			endif
 			value = value / 1000.0
 		next
-		return std.format( "{:.2}s", value )
+		return $"{value:.2}s"
 	endfunction
 
 	private function si_text( amount as Float64, digits as Int64, units as String[] ) as String

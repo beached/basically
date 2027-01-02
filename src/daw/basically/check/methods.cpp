@@ -568,27 +568,11 @@ namespace daw::basically::check::detail {
 	}
 	/// The member functions of integers: an operation, which can say what it
 	/// does when its result does not fit
-	std::optional<checker::integer_method_info>
-	checker::integer_method( std::string_view name ) {
-		enum : unsigned {
-			Plain = 1,
-			Checked = 2,
-			Wrapped = 4,
-			Saturated = 8,
-			Overflowing = 16,
-			Try = 32,
-			Modes = 62
-		};
-		struct entry {
-			std::string_view operation;
-			unsigned forms;
-			IntegerArgument argument;
-			IntegerSign sign;
-			bool only_numbers = false;
-		};
+
+	std::span<checker::integer_operation const> checker::integer_operations( ) {
 		using enum IntegerArgument;
 		using enum IntegerSign;
-		static constexpr entry operations[] = {
+		static constexpr integer_operation operations[] = {
 		  { "add", Modes, SameType, Either },
 		  { "sub", Modes, SameType, Either },
 		  { "mul", Modes, SameType, Either },
@@ -628,9 +612,33 @@ namespace daw::basically::check::detail {
 		  { "ilog2", Plain | Try, None, Either },
 		  { "is_power_of_two", Plain, None, Unsigned },
 		  { "next_power_of_two", Plain | Try, None, Unsigned } };
+		return operations;
+	}
+
+	std::vector<std::string> checker::integer_method_names( ) {
+		auto result = std::vector<std::string>( );
+		for( auto const &e : integer_operations( ) ) {
+			auto const name = std::string( e.operation );
+			if( ( e.forms & Plain ) != 0U ) {
+				result.push_back( name );
+			}
+			for( auto const &[ending, form] : integer_endings ) {
+				if( ( e.forms & form ) != 0U ) {
+					result.push_back( name + std::string( ending ) );
+				}
+			}
+			if( ( e.forms & Try ) != 0U ) {
+				result.push_back( "try_" + name );
+			}
+		}
+		return result;
+	}
+
+	std::optional<checker::integer_method_info>
+	checker::integer_method( std::string_view name ) {
 		auto known = [&]( std::string_view operation,
 		                  unsigned form ) -> std::optional<integer_method_info> {
-			for( auto const &e : operations ) {
+			for( auto const &e : integer_operations( ) ) {
 				if( e.operation == operation and ( e.forms & form ) != 0U ) {
 					return integer_method_info{ e.argument,
 					                            e.sign,
@@ -643,12 +651,7 @@ namespace daw::basically::check::detail {
 		if( name.starts_with( "try_" ) ) {
 			return known( name.substr( 4 ), Try );
 		}
-		constexpr std::pair<std::string_view, unsigned> endings[] = {
-		  { "_checked", Checked },
-		  { "_wrapped", Wrapped },
-		  { "_saturated", Saturated },
-		  { "_overflowing", Overflowing } };
-		for( auto const &[ending, form] : endings ) {
+		for( auto const &[ending, form] : integer_endings ) {
 			if( name.ends_with( ending ) ) {
 				return known( name.substr( 0, name.size( ) - ending.size( ) ), form );
 			}

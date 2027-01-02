@@ -487,7 +487,8 @@ if( NOT WIN32 )
 						"-DSOURCE=${CMAKE_SOURCE_DIR}/lsp/basically_lsp.bas"
 						"-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/lsp"
 						-P "${CMAKE_SOURCE_DIR}/tests/lsp.cmake" )
-	set_tests_properties( lsp PROPERTIES LABELS core )
+	# It waits a fixed time for each check, which a loaded machine can miss
+	set_tests_properties( lsp PROPERTIES LABELS core RUN_SERIAL TRUE )
 endif()
 # Stack traces, in each way of compiling
 add_test( NAME stack_trace

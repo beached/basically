@@ -384,6 +384,7 @@ namespace {
 
 	/// For --complete, whose document is written in place of the diagnostics
 	std::optional<daw::basically::check::completion_request> completions{ };
+	std::vector<std::string> aliases{ };
 
 	/// The text with what is being typed at line and column replaced by an
 	/// expression of the marker, after what it is a member of.  There is none
@@ -502,6 +503,56 @@ namespace {
 		return { with( replacement ), with( statement ) };
 	}
 
+	/// The names that ALIAS lines of the text give, which for a namespace are
+	/// only known while parsing
+	std::vector<std::string> alias_names( std::string_view text ) {
+		auto result = std::vector<std::string>( );
+		auto lines = std::istringstream( std::string( text ) );
+		for( auto line = std::string( ); std::getline( lines, line ); ) {
+			auto words = std::istringstream( line );
+			auto keyword = std::string( );
+			auto name = std::string( );
+			auto equals = std::string( );
+			if( words >> keyword >> name >> equals and keyword == "alias" and
+			    equals == "=" ) {
+				result.push_back( std::move( name ) );
+			}
+		}
+		return result;
+	}
+
+	/// When line of the text is an IMPORT: what of it comes before column, and
+	/// the text without the line
+	struct import_line {
+		std::string typed;
+		std::string without;
+	};
+	std::optional<import_line>
+	importing_at( std::string_view text, std::size_t line, std::size_t column ) {
+		auto start = std::size_t{ 0 };
+		for( std::size_t n = 1; n < line; ++n ) {
+			start = text.find( '\n', start );
+			if( start == std::string_view::npos ) {
+				return std::nullopt;
+			}
+			++start;
+		}
+		auto const end = std::min( text.find( '\n', start ), text.size( ) );
+		auto before = text.substr( start, end - start ).substr( 0, column - 1 );
+		before.remove_prefix(
+		  std::min( before.find_first_not_of( " \t" ), before.size( ) ) );
+		if( not before.starts_with( "import " ) ) {
+			return std::nullopt;
+		}
+		before.remove_prefix( before.find_first_not_of( ' ', 6 ) ==
+		                          std::string_view::npos
+		                        ? before.size( )
+														: before.find_first_not_of( ' ', 6 ) );
+		return import_line{
+		  std::string( before ),
+		  std::format( "{}{}", text.substr( 0, start ), text.substr( end ) ) };
+	}
+
 	/// Writes the document when it goes out of scope, however checking ends
 	struct json_document {
 		json_document( ) {}
@@ -509,6 +560,16 @@ namespace {
 		json_document &operator=( json_document const & ) = delete;
 		~json_document( ) {
 			if( completions ) {
+				if( completions->bare ) {
+					for( auto const &name : aliases ) {
+						if( std::ranges::none_of( completions->items,
+						                          [&]( auto const &item ) {
+							                          return item.name == name;
+						                          } ) ) {
+							completions->items.push_back( { name, "module", { } } );
+						}
+					}
+				}
 				std::cout << "{\"completions\":[";
 				auto separator = std::string_view( );
 				for( auto const &item : completions->items ) {
@@ -960,6 +1021,42 @@ int main( int argc, char **argv ) {
 			unsaved.emplace( ).path = path;
 			unsaved->text = std::move( text ).str( );
 		}
+		if( auto const import =
+		      importing_at( unsaved->text, complete_line, complete_column );
+		    import ) {
+			// The next part of the name of a library
+			auto const dot = import->typed.rfind( '.' );
+			auto const prefix = dot == std::string::npos
+			                      ? std::string( )
+			                      : import->typed.substr( 0, dot + 1 );
+			auto found = daw::basically::sources( );
+			auto without =
+			  daw::basically::unsaved_file{ unsaved->path, import->without };
+			try {
+				daw::basically::load_sources(
+				  path,
+				  import_dirs,
+				  daw::basically::compile::installed_files( ).prelude,
+				  std_dir,
+				  found,
+				  true,
+				  &without,
+				  true );
+			} catch( daw::basically::impl::compile_error const & ) {}
+			auto names = std::set<std::string>( );
+			for( auto const &library : found.system_libraries ) {
+				if( library.name.starts_with( prefix ) and
+				    not library.name.ends_with( "_runtime" ) ) {
+					auto const rest = library.name.substr( prefix.size( ) );
+					names.insert( rest.substr( 0, rest.find( '.' ) ) );
+				}
+			}
+			for( auto const &name : names ) {
+				completions->items.push_back( { name, "module", { } } );
+			}
+			auto const listed = json_document( );
+			return 0;
+		}
 		auto marked =
 		  mark_completion( unsaved->text, complete_line, complete_column, marker );
 		if( marked.empty( ) ) {
@@ -992,6 +1089,7 @@ int main( int argc, char **argv ) {
 			} catch( daw::basically::impl::compile_error const & ) { ++count; }
 			return count;
 		};
+		aliases = alias_names( unsaved->text );
 		auto best = std::size_t{ 0 };
 		if( marked.size( ) > 1 and
 		    syntax_errors( marked[1] ) < syntax_errors( marked[0] ) ) {

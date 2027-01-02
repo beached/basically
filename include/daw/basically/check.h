@@ -324,6 +324,9 @@ namespace daw::basically::check {
 		std::string marker;
 		/// Whether checking came to it, and so items is what can be there
 		bool reached = false;
+		/// Whether a name on its own can be there, not only a member of
+		/// something
+		bool bare = false;
 		std::vector<completion> items{ };
 	};
 	/// Ends checking, once the names for a completion_request are listed

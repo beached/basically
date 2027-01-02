@@ -100,14 +100,60 @@ namespace daw::basically::check::detail {
 		}
 	}
 
+	/// What is in a namespace of std and is not a declaration: what a library
+	/// that is not imported has, and the vector types
+	void checker::offer_std( std::string_view prefix ) {
+		if( not prefix.starts_with( "std." ) ) {
+			return;
+		}
+		for( auto const &library : options->files->system_libraries ) {
+			if( library.name.ends_with( "_runtime" ) ) {
+				continue;
+			}
+			for( auto const &provided : library.provides ) {
+				auto rest = std::string_view( provided );
+				if( not rest.starts_with( prefix ) ) {
+					continue;
+				}
+				rest.remove_prefix( prefix.size( ) );
+				offer( rest.substr( 0, rest.find( '.' ) ),
+				       "module",
+				       std::format( "import {}", library.name ) );
+			}
+		}
+		if( prefix != "std.simd." ) {
+			return;
+		}
+		for( auto const *lane : { "Boolean",
+		                          "Float32",
+		                          "Float64",
+		                          "Int8",
+		                          "Int16",
+		                          "Int32",
+		                          "Int64",
+		                          "UInt8",
+		                          "UInt16",
+		                          "UInt32",
+		                          "UInt64" } ) {
+			for( unsigned lanes = 2; lanes <= 64; lanes *= 2 ) {
+				auto const type = std::format( "{}x{}", lane, lanes );
+				if( find_type( std::format( "std.simd.{}", type ), 0 ) ) {
+					offer( type, "class", { } );
+				}
+			}
+		}
+	}
+
 	void checker::complete_name( std::string_view name ) {
 		auto const prefix =
 		  name.substr( 0, name.size( ) - options->completion->marker.size( ) );
 		options->completion->reached = true;
 		if( not prefix.empty( ) ) {
 			offer_globals( prefix );
+			offer_std( prefix );
 			throw completion_done{ };
 		}
+		options->completion->bare = true;
 		if( ctx ) {
 			for( auto scope = ctx->scopes.rbegin( ); scope != ctx->scopes.rend( );
 			     ++scope ) {
@@ -121,6 +167,17 @@ namespace daw::basically::check::detail {
 			offer_members( *ci );
 		}
 		offer_globals( prefix );
+		// The names of the namespaces that the code is in, without theirs
+		if( ctx ) {
+			auto const *ci = current_class( );
+			auto within = std::string_view( ci and ci->decl ? ci->decl->name
+			                                                : ctx->function->name );
+			for( auto dot = within.rfind( '.' ); dot != std::string_view::npos;
+			     dot = within.rfind( '.' ) ) {
+				within = within.substr( 0, dot );
+				offer_globals( std::format( "{}.", within ) );
+			}
+		}
 		for( auto const *type : { "Boolean",
 		                          "Byte",
 		                          "Char8",
@@ -183,10 +240,40 @@ namespace daw::basically::check::detail {
 		auto const t = check_expr( *access.object, nullptr );
 		options->completion->reached = true;
 		if( t and ( is_array( t ) or is_fixed_array( t ) ) ) {
+			bool const one = is_array( t ) ? t->rank == 1U : t->extents.size( ) == 1U;
 			for( auto const &method : array_methods ) {
+				bool const resizes = method.method != ArrayMethod::Size and
+				                     method.method != ArrayMethod::IsEmpty and
+				                     method.method != ArrayMethod::Rank and
+				                     method.method != ArrayMethod::Fill and
+				                     method.method != ArrayMethod::Reverse and
+				                     method.method != ArrayMethod::Slice;
+				if( ( resizes and is_fixed_array( t ) ) or
+				    ( not one and one_dimensional( method.method ) ) ) {
+					continue;
+				}
 				offer( method.name, "method", { } );
 			}
-			for( auto const &method : prelude_array_methods ) {
+			if( one ) {
+				for( auto const &method : prelude_array_methods ) {
+					offer( method, "method", { } );
+				}
+			}
+			offer( "view", "method", { } );
+			offer( "mutable_view", "method", { } );
+		} else if( t and ( is_integer( t ) or
+		                   ( is_vector( t ) and lane_is_integer( t ) ) ) ) {
+			for( auto const &method : integer_method_names( ) ) {
+				if( has_integer_method( t, method ) ) {
+					offer( method, "method", { } );
+				}
+			}
+		} else if( t and ( is_float( t ) or
+		                   ( is_vector( t ) and lane_is_float( t ) ) ) ) {
+			for( auto const *method : { "algebraic_add",
+			                            "algebraic_subtract",
+			                            "algebraic_multiply",
+			                            "algebraic_divide" } ) {
 				offer( method, "method", { } );
 			}
 		} else if( auto *ci = t ? class_of( t ) : nullptr; ci ) {

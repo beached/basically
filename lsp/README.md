@@ -54,9 +54,10 @@ autocmd User LspSetup call LspAddServer([#{
 It completes members after `.`, and elsewhere the variables, members, top-level
 names, types and keywords. It is worked out by checking the program, so:
 
+* In an `import`, the libraries that come with the compiler are listed, not the program's own
 * Nothing is listed in a generic function or class that nothing uses, and in a generic one that is used, the names are those for one of the types it is used with
 * A line that continues another, and the lines that begin a function or class, are not completed
-* Only the libraries that the file imports are listed
+* Only what the file imports is listed after `.`, apart from the names of the other libraries under `std.`
 
 ## Not Yet
 

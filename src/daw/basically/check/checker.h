@@ -2074,6 +2074,7 @@ namespace daw::basically::check::detail {
 		                   ASTNodeStatementFunctionUser const *f );
 		void offer_globals( std::string_view prefix );
 		void offer_members( class_info &ci );
+		void offer_std( std::string_view prefix );
 		[[noreturn]] void complete_name( std::string_view name );
 		[[noreturn]] void complete_member( ASTNodeExpressionMemberAccess &access );
 		struct array_method_info {
@@ -2136,6 +2137,33 @@ namespace daw::basically::check::detail {
 		/// does when its result does not fit
 		[[nodiscard]] static std::optional<integer_method_info>
 		integer_method( std::string_view name );
+		/// The forms an operation on integers has: its plain name, and the ones
+		/// that say what happens when the result does not fit
+		enum : unsigned {
+			Plain = 1,
+			Checked = 2,
+			Wrapped = 4,
+			Saturated = 8,
+			Overflowing = 16,
+			Try = 32,
+			Modes = 62
+		};
+		struct integer_operation {
+			std::string_view operation;
+			unsigned forms;
+			IntegerArgument argument;
+			IntegerSign sign;
+			bool only_numbers = false;
+		};
+		static constexpr std::pair<std::string_view, unsigned> integer_endings[] = {
+		  { "_checked", Checked },
+		  { "_wrapped", Wrapped },
+		  { "_saturated", Saturated },
+		  { "_overflowing", Overflowing } };
+		[[nodiscard]] static std::span<integer_operation const>
+		integer_operations( );
+		/// Every name that integer_method knows
+		[[nodiscard]] static std::vector<std::string> integer_method_names( );
 		[[nodiscard]] static bool has_sign( TypePtr t, IntegerSign sign );
 		/// Whether a type has the member function of integers called name
 		[[nodiscard]] static bool has_integer_method( TypePtr t,

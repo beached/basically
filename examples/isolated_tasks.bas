@@ -64,7 +64,7 @@ function Parse( readonly line as String ) as Record
 endfunction
 
 unsafe function Main( ) as Int32
-	var lines = { "apples:12", " pears:7", "plums:many", "figs", "", "\tdates:3", "limes:40" } as String[]
+	readonly var lines = { "apples:12", " pears:7", "plums:many", "figs", "", "\tdates:3", "limes:40" } as String[]
 	foreach line in lines
 		var parsing = std.process.isolate( Parse, line )
 		try

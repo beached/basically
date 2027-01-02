@@ -1404,3 +1404,23 @@ string( JSON detail GET "${compile_output}" completions 0 detail )
 if( NOT label STREQUAL "across" OR NOT detail STREQUAL "Int64" )
 	message( FATAL_ERROR "--complete gave:\n${compile_output}" )
 endif()
+
+# Built in types have members too, such as a vector
+file( WRITE "${WORK_DIR}/vector.bas" "function F( v as std.simd.Float64x8 )\n\tv.\nendfunction\n\nfunction Main( )\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" --complete=2:4 vector.bas
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 OUTPUT_VARIABLE out )
+string( JSON label GET "${out}" completions 0 label )
+if( NOT label STREQUAL "algebraic_add" )
+	message( FATAL_ERROR "--complete of a vector gave:\n${out}" )
+endif()
+
+# The libraries that come with the compiler can be completed in an import
+file( WRITE "${WORK_DIR}/import.bas" "import std.js\n\nfunction Main( )\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" --complete=1:14 import.bas
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 OUTPUT_VARIABLE out )
+string( FIND "${out}" [["label":"json","kind":"module"]] found )
+if( found EQUAL -1 )
+	message( FATAL_ERROR "--complete of an import gave:\n${out}" )
+endif()
