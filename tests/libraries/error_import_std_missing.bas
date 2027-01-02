@@ -1,4 +1,4 @@
-' EXPECT: error There is no library std.nothing.  Those that come with the compiler are: std.algorithm, std.benchmark, std.bigint, std.binary, std.binary_bigint, std.binary_bitset, std.binary_time, std.bitset, std.calendar, std.channel, std.char8_view, std.hash_map, std.json, std.json_bigint, std.json_bitset, std.json_date, std.json_time_zone, std.nullable, std.process, std.signal, std.sink, std.source, std.task, std.time, std.time_zone, std.tuple
+' EXPECT: error There is no library std.nothing.  Those that come with the compiler are: std.algorithm, std.benchmark, std.bigint, std.binary, std.binary_bigint, std.binary_bitset, std.binary_time, std.bitset, std.calendar, std.channel, std.char8_view, std.fs, std.hash_map, std.json, std.json_bigint, std.json_bitset, std.json_date, std.json_time_zone, std.nullable, std.process, std.signal, std.sink, std.source, std.task, std.time, std.time_zone, std.tuple
 import std.nothing
 
 function Main( args as String[] ) as Int32

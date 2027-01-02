@@ -265,7 +265,7 @@ catch( e as Int16 )
   ' Before the catch for anything, so it handles an Int16
 catch( e )
   switch e
-  case std.ErrorType
+  case std.fs.FileSystemError
     std.io.print_error( e.message( ) )
   case String, Int64
     std.io.print_error( "Unexpected text or number" )

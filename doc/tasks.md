@@ -123,7 +123,7 @@ function Main( args as String[] ) as Int32
 	for i = 1 to args.size( )
 		var path = args[i]
 		var text = std.task.run( function( ) std.io.read_text( path ) )
-		pages.append( std.task.recover( text, std.ErrorType, function( e ) "(" + e.message( ) + ")" ) )
+		pages.append( std.task.recover( text, std.fs.FileSystemError, function( e ) "(" + e.message( ) + ")" ) )
 	next
 	var total = std.task.and_then( std.task.all( pages ), function( texts )
 		var size = 0

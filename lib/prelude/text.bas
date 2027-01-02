@@ -1382,12 +1382,6 @@ namespace std
 			return __WriteAll( file, std.sys.view( Char8, first_unit( ), unit_count( ) ) )
 		endfunction
 
-		' Writes the units to a C FILE *.  Gives false when it fails
-		unsafe function __WriteTo( file as Handle ) as Boolean
-			var count = unit_count( ) as UInt64
-			return count = 0 or __FWriteUnits( std.sys.view( Char8, first_unit( ), unit_count( ) ), 1, count, file ) = count
-		endfunction
-
 		' Whether they are equal, which is quicker to find than their order
 		unsafe function __Same( readonly other as String ) as Boolean
 			if is_normal( ) and other.is_normal( ) then
