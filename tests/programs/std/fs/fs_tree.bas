@@ -2,8 +2,7 @@
 ' OUTPUT: done
 ' Directories above and below, links, copies and moves.  A line is printed for
 ' what is wrong.  The names have the process id in them, as the test can run
-' more than once at the same time.  Everything that is removed is in a
-' directory that the test makes; the refusal to remove the root is not tried
+' more than once at the same time
 import std.fs
 
 alias io = std.io
@@ -30,11 +29,6 @@ endfunction
 
 function Directories( readonly path as std.fs.Path ) as Boolean
 	std.fs.create_directories( path )
-	return true
-endfunction
-
-function RemoveTree( readonly path as std.fs.Path ) as Boolean
-	std.fs.remove_tree( path )
 	return true
 endfunction
 
@@ -76,6 +70,17 @@ unsafe function Fill( readonly tree as std.fs.Path, readonly outside as std.fs.P
 	std.fs.create_symbolic_link( "nothing", tree.join( "a/broken" ) )
 endfunction
 
+' Removes what Fill made, each by its name
+unsafe function Clear( readonly tree as std.fs.Path )
+	foreach name in { "a/out", "a/near", "a/broken", "a/b/deep", "file" }
+		_ = std.fs.remove_file_if_exists( tree.join( name ) )
+	next
+	foreach name in { "a/b", "a" }
+		_ = std.fs.remove_directory_if_exists( tree.join( name ) )
+	next
+	std.fs.remove_directory( tree )
+endfunction
+
 unsafe function Making( readonly root as std.fs.Path )
 	var deep = root.join( "x/y/z" )
 	std.fs.create_directories( deep )
@@ -88,29 +93,10 @@ unsafe function Making( readonly root as std.fs.Path )
 	io.write_text( file, "x" )
 	Check( "a file in the way", Kind( function( ) std.fs.create_directory_if_missing( file ) ) = std.fs.FileSystemErrorKind.already_exists )
 	Check( "under a file", Kind( function( ) Directories( file.join( "a/b" ) ) ) = std.fs.FileSystemErrorKind.not_directory )
-	std.fs.remove_tree( root.join( "x" ) )
-	Check( "removed", not std.fs.exists( root.join( "x" ) ) )
-endfunction
-
-unsafe function Removing( readonly root as std.fs.Path )
-	var outside = root.join( "outside" )
-	std.fs.create_directory( outside )
-	io.write_text( outside.join( "kept" ), "kept" )
-	var tree = root.join( "tree" )
-	Fill( tree, outside )
-	std.fs.create_symbolic_link( outside, root.join( "link" ) )
-	' A link with a / at the end is still the link
-	std.fs.remove_tree( std.fs.Path( root.join( "link" ).to_string( ) + "/" ) )
-	Check( "a link alone", not std.fs.is_symbolic_link( root.join( "link" ) ) and std.fs.is_file( outside.join( "kept" ) ) )
-	std.fs.remove_tree( tree )
-	Check( "a tree", not std.fs.exists( tree ) )
-	Check( "not what its links name", io.read_text( outside.join( "kept" ) ) = "kept" )
-	Check( "none", Kind( function( ) RemoveTree( tree ) ) = std.fs.FileSystemErrorKind.not_found )
-	Check( ".", Kind( function( ) RemoveTree( outside.join( "." ) ) ) = std.fs.FileSystemErrorKind.invalid_path )
-	Check( "..", Kind( function( ) RemoveTree( outside.join( ".." ) ) ) = std.fs.FileSystemErrorKind.invalid_path )
-	Check( "nothing was emptied", std.fs.is_file( outside.join( "kept" ) ) )
-	std.fs.remove_tree( outside.join( "kept" ) )
-	std.fs.remove_tree( outside )
+	std.fs.remove_file( file )
+	foreach name in { "x/y/z", "x/y", "x/w", "x/new", "x" }
+		std.fs.remove_directory( root.join( name ) )
+	next
 endfunction
 
 unsafe function Links( readonly root as std.fs.Path )
@@ -205,19 +191,25 @@ unsafe function Copying( readonly root as std.fs.Path )
 	' A link in the destination is not written through
 	var elsewhere = root.join( "elsewhere" )
 	std.fs.create_directory( elsewhere )
-	std.fs.remove_tree( copy.join( "a" ) )
+	foreach name in { "a/out", "a/near", "a/broken", "a/b/deep" }
+		std.fs.remove_file( copy.join( name ) )
+	next
+	std.fs.remove_directory( copy.join( "a/b" ) )
+	std.fs.remove_directory( copy.join( "a" ) )
 	std.fs.create_symbolic_link( elsewhere, copy.join( "a" ) )
 	Check( "a link for a directory", Kind( function( ) std.fs.copy_tree( tree, copy, options ) ) = std.fs.FileSystemErrorKind.already_exists )
 	Check( "nothing went through it", Count( elsewhere ) = 0 )
-	std.fs.remove_tree( elsewhere )
+	std.fs.remove_file( copy.join( "a" ) )
+	std.fs.remove_directory( elsewhere )
 
 	var moved = root.join( "moved" )
 	Check( "not moved over", Kind( function( ) Move( tree, copy ) ) = std.fs.FileSystemErrorKind.already_exists )
 	std.fs.move( tree, moved )
 	Check( "moved", not std.fs.exists( tree ) and io.read_text( moved.join( "file" ) ) = "changed" )
-	std.fs.remove_tree( moved )
-	std.fs.remove_tree( copy )
-	std.fs.remove_tree( outside )
+	Clear( moved )
+	_ = std.fs.remove_file_if_exists( copy.join( "file" ) )
+	std.fs.remove_directory( copy )
+	std.fs.remove_directory( outside )
 endfunction
 
 ' /dev/shm is a file system of its own, where a move is a copy
@@ -230,24 +222,28 @@ unsafe function Across( readonly root as std.fs.Path )
 	var tree = far.join( "tree" )
 	Fill( tree, root )
 	var here = root.join( "here" )
-	std.fs.move( tree, here )
-	Check( "a tree moved across", not std.fs.exists( tree ) and io.read_text( here.join( "a/b/deep" ) ) = "two" and std.fs.is_symbolic_link( here.join( "a/broken" ) ) )
-	std.fs.move( here.join( "file" ), far.join( "file" ) )
-	Check( "a file moved across", io.read_text( far.join( "file" ) ) = "one" and not std.fs.exists( here.join( "file" ) ) )
-	std.fs.move( here.join( "a/broken" ), far.join( "broken" ) )
-	Check( "a link moved across", std.fs.read_link( far.join( "broken" ) ).to_string( ) = "nothing" )
-	io.write_text( here.join( "taken" ), "here" )
-	Check( "not over what is there", Kind( function( ) Move( far.join( "file" ), here.join( "taken" ) ) ) = std.fs.FileSystemErrorKind.already_exists )
-	Check( "both are left", io.read_text( far.join( "file" ) ) = "one" and io.read_text( here.join( "taken" ) ) = "here" )
-	std.fs.remove_tree( here )
-	std.fs.remove_tree( far )
+	Check( "a directory does not move across", Kind( function( ) Move( tree, here ) ) = std.fs.FileSystemErrorKind.cross_device )
+	Check( "and stays", io.read_text( tree.join( "a/b/deep" ) ) = "two" and not std.fs.exists( here ) )
+
+	var file = root.join( "file" )
+	std.fs.move( tree.join( "file" ), file )
+	Check( "a file moved across", io.read_text( file ) = "one" and not std.fs.exists( tree.join( "file" ) ) )
+	var link = root.join( "broken" )
+	std.fs.move( tree.join( "a/broken" ), link )
+	Check( "a link moved across", std.fs.read_link( link ).to_string( ) = "nothing" )
+	io.write_text( tree.join( "file" ), "there" )
+	Check( "not over what is there", Kind( function( ) Move( tree.join( "file" ), file ) ) = std.fs.FileSystemErrorKind.already_exists )
+	Check( "both are left", io.read_text( tree.join( "file" ) ) = "there" and io.read_text( file ) = "one" )
+	std.fs.remove_file( file )
+	std.fs.remove_file( link )
+	Clear( tree )
+	std.fs.remove_directory( far )
 endfunction
 
 unsafe function Main( ) as Int32
 	var root = std.fs.absolute( "basically_fs_tree_" + getpid( ) as String )
 	std.fs.create_directory( root )
 	Making( root )
-	Removing( root )
 	Links( root )
 	Copying( root )
 	Across( root )

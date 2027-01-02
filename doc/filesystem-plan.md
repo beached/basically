@@ -850,15 +850,15 @@ An overlay for the Basically compiler/LSP can read unsaved editor documents firs
 
 ### Version 1 (Linux)
 
-| Step         | Deliverable                                                     | Difficulty |
-|--------------|-----------------------------------------------------------------|------------|
-| 1 (done)     | std.io.File moves to a native descriptor, with no new functions | Medium     |
-| 2 (done)     | Opaque paths and parsing                                        | Medium     |
-| 3 (done)     | New File functions and std.fs.open                              | Medium     |
-| 4 (done)     | Metadata                                                        | Medium     |
-| 5 (done)     | Directory listing                                               | Low–medium |
-| 6 (done)     | Create, remove, rename                                          | Low–medium |
-| 7 (optional) | Application discovery using existing executable lookup          | Low        |
+| Step     | Deliverable                                                     | Difficulty |
+|----------|-----------------------------------------------------------------|------------|
+| 1 (done) | std.io.File moves to a native descriptor, with no new functions | Medium     |
+| 2 (done) | Opaque paths and parsing                                        | Medium     |
+| 3 (done) | New File functions and std.fs.open                              | Medium     |
+| 4 (done) | Metadata                                                        | Medium     |
+| 5 (done) | Directory listing                                               | Low–medium |
+| 6 (done) | Create, remove, rename                                          | Low–medium |
+| 7 (done) | Application discovery using existing executable lookup          | Low        |
 
 **Step 1: descriptors.** Replace FILE* in std.io.File with a native descriptor and its own read and write buffers, keeping every existing function and its behaviour, including `File(path, mode)`. It comes first and adds nothing, so the existing file tests show that nothing changed. Test also that buffered writes reach the file on close and when the File ends, exactly one close, move-only ownership, descriptor 0, close-on-exec, partial writes by the system, interrupted calls, read-ahead followed by a write, output-to-input transitions, terminal ownership on flush/close failures, and destructor failure behavior. Use fault injection to verify that native close still happens after a failed flush and is never retried. Compare large reads, line reading, small and large writes, and mixed seek/read against the existing FILE* implementation before proceeding.
 
@@ -925,13 +925,20 @@ Lexical tests: /foo/bar, foo/bar, foo//bar, foo/, .foo, .foo.txt, foo., foo.tar.
 - The errno numbers of Linux on MIPS and SPARC are mapped to their kinds.
 - Not tested: a file system without RENAME_NOREPLACE, concurrent creation from several tasks, and other processors than x86-64, which only compile.
 
-**Done after version 1:** create_directories, create_directory_if_missing, remove_tree, absolute, resolve_existing, set_current_directory, create_symbolic_link, create_hard_link, read_link, copy_file, copy_tree and move. The last three and remove_tree are in lib/std/fs/tree.bas, the rest in mutate.bas, tested by tests/programs/std/fs/fs_tree.bas.
+**Done after version 1:** create_directories, create_directory_if_missing, absolute, resolve_existing, set_current_directory, create_symbolic_link, create_hard_link, read_link, copy_file, copy_tree and move. The last three are in lib/std/fs/tree.bas, the rest in mutate.bas, tested by tests/programs/std/fs/fs_tree.bas.
 
 - Linux only.
-- remove_tree works from open directory handles (openat, unlinkat), and refuses ., .. and the root.
+- remove_tree was built and then taken out for now. Nothing removes recursively, so move of a directory to another file system throws cross_device.
 - CopyOptions has only overwrite. Copies keep permissions, and no times, owners, hard links or holes.
 - copy_file reads and writes; there is no copy_file_range or cloning.
-- Not tested: removing the root, which must be refused and was not tried, as a fault in that check would remove everything; a directory swapped for a link while remove_tree runs; running out of descriptors on a very deep tree.
+
+**Step 7 and more are done**, in lib/std/fs/places.bas, tested by tests/programs/std/fs/fs_places.bas: application_path, application_directory, application_name, get_space_info, and the standard locations of 11.2.
+
+- Linux only.
+- application_path reads /proc/self/exe. std.process uses that name only to start the program again, so there was no code to share.
+- The standard locations follow XDG and use the bytes of the environment variables.
+- SpaceInfo has capacity, free and available, in bytes, from statvfs.
+- Not tested: a home directory from the account differing from HOME, and other processors than x86-64, which only compile.
 
 **Step 7 (optional): application discovery.** application_path, application_directory, application_name. Reuse the existing std.process executable-discovery primitive if it preserves native names and does not create a dependency cycle. Test different working directories, argv[0] manipulation where supported, symlinks, paths with spaces and invalid UTF-8, and renamed/deleted executable observations. Do not delay version 1 to implement this step if native process support needs substantial redesign.
 
