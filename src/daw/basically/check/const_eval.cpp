@@ -312,6 +312,14 @@ namespace daw::basically::check::detail {
 			auto const counts = [&] {
 				return std::pair{ prog.classes.size( ), prog.functions.size( ) };
 			};
+			// Within the check of a function, the methods of classes are not all
+			// checked: one could need that function, which is not finished.  Those
+			// that a written call names have been checked for it, so only the
+			// ones that can run without one are left
+			bool const within_function =
+			  std::ranges::any_of( states, []( auto const &entry ) {
+				  return entry.second == CheckState::InProgress;
+			  } );
 			for( auto known = std::pair<std::size_t, std::size_t>{ };
 			     known != counts( ); ) {
 				known = counts( );
@@ -332,7 +340,9 @@ namespace daw::basically::check::detail {
 					}
 					if( not ci.decl->generic ) {
 						for( auto *f : class_functions( ci ) ) {
-							if( not f->is_generic( ) ) {
+							if( not f->is_generic( ) and
+							    ( not within_function or f->is_constructor or
+							      f->is_destructor ) ) {
 								ensure_checked( *f );
 							}
 						}

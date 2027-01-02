@@ -4,6 +4,10 @@
 
 Status: proposed 2026-12-30. Stages 1 and 2 of [error recovery](#error-recovery) are built (2027-01-02).
 
+## The Server
+
+Built (2027-01-02): `lsp/basically_lsp.bas`, written in Basically, shows diagnostics. See [lsp/README.md](../lsp/README.md), and the `lsp` test.
+
 ## Goal
 
 Syntax highlighting and autocomplete for Basically in Vim (9.1, not Neovim).
@@ -26,7 +30,7 @@ Writing the server in Basically, with these compiler changes, is the proposal.  
 | Write replies without buffering         | `std.io.out`                                                                                                                                   |
 | Read and write JSON                     | `std.json`                                                                                                                                     |
 | Open documents, symbol tables           | `String`, `std.HashMap`                                                                                                                        |
-| Run the compiler and capture its output | No process API.  C `posix_spawn` and pipes through `declare`, POSIX only                                                                       |
+| Run the compiler and capture its output | `std.process.run`, which takes the input                                                                                                       |
 | Positions                               | LSP counts UTF-16 units by default, the compiler counts bytes.  Convert, or negotiate `positionEncoding` of `utf-8` if the client has it       |
 
 ### Registering Handlers
@@ -43,14 +47,39 @@ server.register( "add", function( l as Int64, r as Int64 ) l + r )
 
 ## Compiler changes
 
-* **Check mode:** `--check` reports errors and generates no code (built). Still needed: diagnostics as JSON, and reading unsaved editor text
+* **Check mode:** `--check` reports errors and writes no code (built), and `--check=json` gives them as [JSON](#diagnostics) (built). `--stdin-file=path` reads one file's text from standard input (built)
   * The driver is in `src/daw/basically.cpp`.  Errors are `impl::compile_error` (`include/daw/basically/errors.h`), warnings are in `sources::warnings` and `program::warnings`
-  * Only syntax errors have a column.  Other errors have the line of the statement
 * **Symbols query:** names, types, members and where each is declared
-  * AST nodes (`include/daw/basically/ast/ast_node.h`) record a line and a file, but no column or end
+  * AST nodes (`include/daw/basically/ast/ast_node.h`) record a line and a file, and in `at` where an error about them is, with its column. Nothing records where a node ends
   * Tokens (`LexValue`) do have a line and column
   * Names and types are inside the checker (`src/daw/basically/check/checker.h`)
 * **Error recovery:** code being typed is nearly always broken, especially just after `foo.`. See [error recovery](#error-recovery). Until the parser recovers, completion uses the last good result
+
+## Diagnostics
+
+`basically --check=json source.bas` writes one document to standard output, and exits with 1 when there is an error:
+
+```json
+{"diagnostics":[{"file":"a.bas","line":5,"column":13,"severity":"error","message":"Unexpected token in expression","notes":[]}]}
+```
+
+* `severity` is `error` or `warning`
+* `line` and `column` count from 1, and 0 is not known. The column counts bytes
+* A type error is at the operator, member name, call or name that is wrong, and one about a whole statement at its start. Errors found by the later analyses often have no column
+* `file` is as the compiler opened it, so a relative source path gives relative ones
+* A note has `file`, `line`, `column` and `message`. A note whose message is empty only points at a line
+* Mistakes in the command line, and an unknown target, are still text on standard error, with no document
+
+For a file with unsaved changes, give its path with `--stdin-file` and its text on standard input:
+
+```
+basically --check=json --stdin-file=lib/part.bas main.bas < buffer
+```
+
+* The source argument is still the program. The file can be any of the program's or of what it imports, and errors name it as usual
+* The file need not exist: it can be a new program, or a new file in a directory that is compiled. A new file that starts a new library's directory is not found
+* Only one file can be given. The others are read from disk
+* A path that is not one of the program's files gives a warning
 
 ## Error Recovery
 
@@ -83,12 +112,12 @@ Completion after `foo.` needs more than these: the parser has to keep the unfini
 ## Notes
 
 * **Speed**, measured 2026-12-30 with `cmake-build/rel_clang22` on `examples/hello.bas` and `examples/sample.bas`: `--ast` about 40 ms, `--emit-llvm` about 390 ms.  Checking alone was not measured.  This suits checking on save or after a pause
-* **Untrusted files:** checking works out constants by running code, so opening a file in the editor could run code from it.  Decide what the check mode does about this
+* **Untrusted files:** checking works out constants by running code, so opening a file in the editor could run code from it. Accepted (2027-01-02): no option to turn it off
 * `examples/mandelbrot_tasks.bas` failed with that build and the repository's `lib` (`Symbols not found: utf8proc_map, utf8proc_iterate`).  The build may be stale; not investigated
 * A build that was made at another path needs `--std-dir lib`
 
 ## Open questions
 
 * Is the server in Basically, with C++ compiler changes, as proposed?
-* Where do the Vim files and the server live in the repository, and are they installed with the compiler?
+* Are the Vim files and the server installed with the compiler? They live in `lsp/` (decided 2027-01-02)
 * Does the server only need to run on POSIX at first?

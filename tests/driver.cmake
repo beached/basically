@@ -790,7 +790,7 @@ expect_error( function_end.bas "function one( ) as Int32\n\treturn 1\nendmacro\n
 
 expect_error( undeclared.bas
               "function Main( args as String[] ) as Int32\n\tvar total = 0\n\treturn count\nendfunction\n"
-							"undeclared.bas:3: error: In function Main: count is not declared\n 3 | \treturn count\n" )
+							"undeclared.bas:3:9: error: In function Main: count is not declared\n 3 | \treturn count\n   | \t       ^\n" )
 expect_error( parse_error.bas
               "function Main( args as String[] ) as Int32\n\tvar x = 1 +\n\treturn 0\nendfunction\n"
               "parse_error.bas:2:13: error: Unexpected token in expression\n 2 | \tvar x = 1 +\n   | \t           ^\n" )
@@ -1316,3 +1316,75 @@ list( TRANSFORM found REPLACE "^[^:]*:([0-9]+):.*$" "\\1" )
 if( NOT found STREQUAL "5;14;24;28;32;37;41;46;47" )
 	message( FATAL_ERROR "--check found syntax errors on lines '${found}':\n${errors}" )
 endif()
+
+# --check=json writes the same as one JSON document, also when nothing is wrong
+function( check_json source expected_result expected_count )
+	execute_process( COMMAND "${COMPILER}" --check=json "${source}"
+									 WORKING_DIRECTORY "${WORK_DIR}"
+									 OUTPUT_VARIABLE out
+									 ERROR_VARIABLE errors
+									 RESULT_VARIABLE result )
+	if( NOT result EQUAL expected_result OR NOT errors STREQUAL "" )
+		message( FATAL_ERROR "--check=json of ${source} gave ${result}:\n${errors}" )
+	endif()
+	string( JSON count LENGTH "${out}" diagnostics )
+	if( NOT count EQUAL expected_count )
+		message( FATAL_ERROR "--check=json of ${source} wrote:\n${out}" )
+	endif()
+	set( check_output "${out}" PARENT_SCOPE )
+endfunction()
+check_json( "${CMAKE_CURRENT_LIST_DIR}/driver/check_syntax.bas" 1 9 )
+foreach( member IN ITEMS "line;5" "column;13" "severity;error"
+				 "message;Unexpected token in expression" )
+	list( GET member 0 name )
+	list( GET member 1 value )
+	string( JSON found GET "${check_output}" diagnostics 0 "${name}" )
+	if( NOT found STREQUAL value )
+		message( FATAL_ERROR "--check=json gave ${name} '${found}', not '${value}'" )
+	endif()
+endforeach()
+check_json( "${SOURCE}" 0 0 )
+
+# A type error is at what is wrong, not only on its line.  --stdin-file gives the
+# text of a file, which need not be on disk
+file( WRITE "${WORK_DIR}/unsaved.in" "function Main( )\n\tvar a = 1 + missing\nendfunction\n" )
+file( WRITE "${WORK_DIR}/saved.bas" "function Main( )\nendfunction\n" )
+foreach( name IN ITEMS saved.bas never_saved.bas )
+	execute_process( COMMAND "${COMPILER}" --check=json "--stdin-file=${name}" ${name}
+									 WORKING_DIRECTORY "${WORK_DIR}"
+									 INPUT_FILE "${WORK_DIR}/unsaved.in"
+									 OUTPUT_VARIABLE out
+									 RESULT_VARIABLE result )
+	if( NOT result EQUAL 1 )
+		message( FATAL_ERROR "--stdin-file=${name} gave ${result}:\n${out}" )
+	endif()
+	foreach( member IN ITEMS "file;${name}" "line;2" "column;14" )
+		list( GET member 0 key )
+		list( GET member 1 value )
+		string( JSON found GET "${out}" diagnostics 0 ${key} )
+		if( NOT found STREQUAL value )
+			message( FATAL_ERROR "--stdin-file=${name} gave ${key} '${found}':\n${out}" )
+		endif()
+	endforeach()
+endforeach()
+
+# A file of a library that comes with the compiler is checked as part of it, not
+# as a program, and is named as it was given
+get_filename_component( std_dir "${SOURCE}/../../../../lib" ABSOLUTE )
+foreach( name IN ITEMS prelude/files.bas std/json/reader.bas )
+	set( library_file "${std_dir}/${name}" )
+	file( READ "${library_file}" text )
+	file( WRITE "${WORK_DIR}/library.in" "${text}\nnamespace std.json\n\tfunction __mistake( ) as Int64\n\t\treturn missing\n\tendfunction\nendnamespace\n" )
+	execute_process( COMMAND "${COMPILER}" --std-dir "${std_dir}" --check=json "--stdin-file=${library_file}" "${library_file}"
+									 INPUT_FILE "${WORK_DIR}/library.in"
+									 OUTPUT_VARIABLE out
+									 RESULT_VARIABLE result )
+	string( JSON count LENGTH "${out}" diagnostics )
+	if( NOT result EQUAL 1 OR NOT count EQUAL 1 )
+		message( FATAL_ERROR "--check of ${name} gave ${result}:\n${out}" )
+	endif()
+	string( JSON found GET "${out}" diagnostics 0 file )
+	if( NOT found STREQUAL library_file )
+		message( FATAL_ERROR "--check of ${name} named '${found}':\n${out}" )
+	endif()
+endforeach()

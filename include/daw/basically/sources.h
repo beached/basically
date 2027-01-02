@@ -119,6 +119,14 @@ namespace daw::basically {
 		}
 	};
 
+	/// Text to read in place of a file's, such as what an editor has not saved
+	struct unsaved_file {
+		std::string path{ };
+		std::string text{ };
+		/// Set when the file is one that was read
+		bool used = false;
+	};
+
 	/// Reads the program at path, a file or a directory of them, and the
 	/// libraries it imports.  A library is a directory, and import a.b is a/b.
 	/// They are looked for beside what imports them, and then in import_dirs.  The prelude is the .bas files in prelude_path and
@@ -128,10 +136,15 @@ namespace daw::basically {
 	/// an impl::compile_error, whose place is in result.
 	///
 	/// An IMPORT is only looked for before the first other line, unless
-	/// every_import is set, so that a mistake above one does not hide it
+	/// every_import is set, so that a mistake above one does not hide it.
+	///
+	/// When unsaved is not null, its file's text is its text.  The file does not
+	/// have to exist: it can be the program, or one in a directory that is
+	/// compiled
 	void load_sources( std::string const &path,
 	                   std::vector<std::string> const &import_dirs,
 	                   std::string const &prelude_path,
 	                   std::string const &std_dir, sources &result,
-	                   bool every_import = false );
+	                   bool every_import = false, unsaved_file *unsaved = nullptr,
+	                   bool check_library_source = false );
 } // namespace daw::basically

@@ -80,6 +80,11 @@ namespace daw::basically::impl {
 				error_location = source_location{ line, 0, file };
 			}
 		}
+		explicit location_scope( source_location where ) {
+			if( where.line != 0 ) {
+				error_location = where;
+			}
+		}
 		location_scope( location_scope const & ) = delete;
 		location_scope &operator=( location_scope const & ) = delete;
 		~location_scope( ) {

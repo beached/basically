@@ -1491,7 +1491,7 @@ namespace daw::basically::check::detail {
 	}
 	void checker::check_stmt( ASTNode &n, ASTNode const *preceding ) {
 		checked_expressions.clear( );
-		auto const here = impl::location_scope( n.line, n.file );
+		auto const here = impl::location_scope( ast::position_of( n ) );
 		if( auto *p = ast::dyn_cast<ASTNodeBlock>( &n ); p ) {
 			ctx->scopes.emplace_back( );
 			ASTNode const *previous = nullptr;
@@ -1517,7 +1517,7 @@ namespace daw::basically::check::detail {
 					break;
 				}
 				auto &item = p->body[at];
-				auto const at_item = impl::location_scope( item->line, item->file );
+				auto const at_item = impl::location_scope( ast::position_of( *item ) );
 				if( auto *fe =
 				      ast::dyn_cast<ASTNodeStatementLoopForEach>( item.get( ) );
 				    fe ) {

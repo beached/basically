@@ -18,6 +18,7 @@
 
 #include <daw/daw_string_view.h>
 #include <llvm/ADT/SmallString.h>
+#include <llvm/Support/ConvertUTF.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/TargetParser/Host.h>
 #include <llvm/TargetParser/Triple.h>
@@ -27,12 +28,14 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <system_error>
 
 #include <iostream>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -66,6 +69,13 @@ namespace {
 		     "                      carrying on after an error to find those of "
 		     "the\n"
 		     "                      other functions\n"
+		     "  --check=json        --check, writing what is wrong to standard "
+		     "output\n"
+		     "                      as JSON\n"
+		     "  --stdin-file=path   with --check, reads the text of path, one of "
+		     "the\n"
+		     "                      program's files, from standard input, such as\n"
+		     "                      what an editor has not saved\n"
 		     "  -MD                 also writes the files the output is made from, "
 		     "as\n"
 		     "                      a makefile rule, for make and ninja.  It is "
@@ -314,6 +324,78 @@ namespace {
 		return result;
 	}
 
+	/// A JSON string holding text.  A byte that is not part of UTF-8, as a path
+	/// can have, becomes U+FFFD
+	std::string json_string( std::string_view text ) {
+		auto result = std::string( "\"" );
+		for( std::size_t n = 0; n < text.size( ); ) {
+			auto const c = static_cast<unsigned char>( text[n] );
+			if( c >= 0x80U ) {
+				auto code_point = llvm::UTF32{ };
+				auto const *first =
+				  reinterpret_cast<llvm::UTF8 const *>( text.data( ) + n );
+				auto const *const start = first;
+				auto const *const last =
+				  reinterpret_cast<llvm::UTF8 const *>( text.data( ) + text.size( ) );
+				if( llvm::convertUTF8Sequence(
+				      &first, last, &code_point, llvm::strictConversion ) ==
+				    llvm::conversionOK ) {
+					auto const size = static_cast<std::size_t>( first - start );
+					result += text.substr( n, size );
+					n += size;
+				} else {
+					result += "\\ufffd";
+					++n;
+				}
+				continue;
+			}
+			if( c == '"' or c == '\\' ) {
+				result += '\\';
+				result += static_cast<char>( c );
+			} else if( c < 0x20U ) {
+				result += std::format( "\\u{:04x}", static_cast<unsigned>( c ) );
+			} else {
+				result += static_cast<char>( c );
+			}
+			++n;
+		}
+		result += '"';
+		return result;
+	}
+
+	/// With --check=json, the errors and warnings, each as a JSON object, to be
+	/// written as one document at the end
+	std::optional<std::vector<std::string>> json_diagnostics{ };
+
+	/// The members that say where something is.  A line or column of 0 is not
+	/// known
+	std::string json_place( daw::basically::impl::source_location const &where,
+	                        daw::basically::sources const &files ) {
+		return std::format( "\"file\":{},\"line\":{},\"column\":{}",
+		                    json_string( files.file( where.file ).path ),
+		                    where.line,
+		                    where.column );
+	}
+
+	/// Writes the document when it goes out of scope, however checking ends
+	struct json_document {
+		json_document( ) {}
+		json_document( json_document const & ) = delete;
+		json_document &operator=( json_document const & ) = delete;
+		~json_document( ) {
+			if( not json_diagnostics ) {
+				return;
+			}
+			std::cout << "{\"diagnostics\":[";
+			auto separator = std::string_view( );
+			for( auto const &diagnostic : *json_diagnostics ) {
+				std::cout << separator << diagnostic;
+				separator = ",";
+			}
+			std::cout << "]}\n";
+		}
+	};
+
 	void print_notes( std::vector<daw::basically::impl::error_note> const &notes,
 	                  daw::basically::sources const &files ) {
 		for( auto const &note : notes ) {
@@ -337,12 +419,31 @@ namespace {
 
 	void report( std::string_view kind, std::string const &message,
 	             daw::basically::impl::source_location const &where,
-	             daw::basically::sources const &files ) {
+	        daw::basically::sources const &files,
+	        std::vector<daw::basically::impl::error_note> const &notes = { } ) {
+		if( json_diagnostics ) {
+			auto entry =
+			  std::format( "{{{},\"severity\":{},\"message\":{},\"notes\":[",
+				             json_place( where, files ),
+				             json_string( kind ),
+				             json_string( message ) );
+			auto separator = std::string_view( );
+			for( auto const &note : notes ) {
+				entry += std::format( "{}{{{},\"message\":{}}}",
+				                      separator,
+				                      json_place( note.where, files ),
+				                      json_string( note.text ) );
+				separator = ",";
+			}
+			json_diagnostics->push_back( entry + "]}" );
+			return;
+		}
 		auto const &source = files.file( where.file );
 		auto const &file = source.path;
 		auto const text = std::string_view( source.text );
 		if( where.line == 0 ) {
 			std::cerr << file << ": " << kind << ": " << message << '\n';
+			print_notes( notes, files );
 			return;
 		}
 		std::cerr << file << ':' << where.line;
@@ -359,6 +460,7 @@ namespace {
 			start = start == std::string_view::npos ? start : start + 1;
 		}
 		if( start == std::string_view::npos or start >= text.size( ) ) {
+			print_notes( notes, files );
 			return;
 		}
 		auto line = text.substr( start, text.find( '\n', start ) - start );
@@ -381,6 +483,7 @@ namespace {
 			std::cerr << ' ' << std::string( number.size( ), ' ' ) << " | " << mark
 			          << "^\n";
 		}
+		print_notes( notes, files );
 	}
 } // namespace
 
@@ -392,6 +495,7 @@ int main( int argc, char **argv ) {
 	using daw::basically::compile::WarnSpills;
 	bool show_ast = false;
 	bool check_only = false;
+	auto unsaved = std::optional<daw::basically::unsaved_file>( );
 	bool allow_reserved = false;
 	bool shared = false;
 	bool static_lib = false;
@@ -423,6 +527,15 @@ int main( int argc, char **argv ) {
 			show_ast = true;
 		} else if( arg == "--check" ) {
 			check_only = true;
+		} else if( arg.starts_with( "--stdin-file=" ) ) {
+			unsaved.emplace( ).path = value( arg, "--stdin-file=" );
+		} else if( arg == "--check=json" ) {
+			check_only = true;
+			json_diagnostics.emplace( );
+		} else if( arg.starts_with( "--check=" ) ) {
+			std::cerr << "basically: error: --check is --check or --check=json, not "
+			          << arg << '\n';
+			return 2;
 		} else if( arg == "--allow-reserved" ) {
 			allow_reserved = true;
 		} else if( arg == "-g" ) {
@@ -663,20 +776,42 @@ int main( int argc, char **argv ) {
 	}
 	import_dirs.push_back(
 	  daw::basically::compile::installed_files( ).libraries );
+	if( unsaved ) {
+		if( not check_only ) {
+			std::cerr << "basically: error: --stdin-file needs --check\n";
+			return 2;
+		}
+		auto text = std::stringstream( );
+		text << std::cin.rdbuf( );
+		unsaved->text = std::move( text ).str( );
+	}
 	auto files = daw::basically::sources( );
+	auto const document = json_document( );
 
 	try {
 		auto const &installation = daw::basically::compile::installed_files( );
-		daw::basically::load_sources(
-		  path, import_dirs, installation.prelude, std_dir, files, check_only );
+		daw::basically::load_sources( path,
+		                              import_dirs,
+		                              installation.prelude,
+		                              std_dir,
+		                              files,
+		                              check_only,
+		                              unsaved ? &*unsaved : nullptr,
+		                              check_only );
+		if( unsaved and not unsaved->used ) {
+			report( "warning",
+			        "--stdin-file: " + unsaved->path +
+			          " is not a file of this program, so it was not read",
+			        { },
+			        files );
+		}
 		auto error_count = std::size_t{ 0 };
 		auto on_error =
 		  std::function<void( daw::basically::impl::compile_error const & )>( );
 		if( check_only ) {
 			on_error = [&]( daw::basically::impl::compile_error const &e ) {
 				++error_count;
-				report( "error", e.message, e.where, files );
-				print_notes( e.notes, files );
+				report( "error", e.message, e.where, files, e.notes );
 			};
 		}
 		auto ast = daw::basically::parser::parse( files, allow_reserved, on_error );
@@ -904,8 +1039,7 @@ int main( int argc, char **argv ) {
 			return 1;
 		}
 	} catch( daw::basically::impl::compile_error const &e ) {
-		report( "error", e.message, e.where, files );
-		print_notes( e.notes, files );
+		report( "error", e.message, e.where, files, e.notes );
 		return 1;
 	}
 }

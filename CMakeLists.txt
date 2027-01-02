@@ -477,6 +477,17 @@ add_test( NAME driver
 					"-DSOURCE=${CMAKE_SOURCE_DIR}/tests/programs/core/hello_world.bas"
                   "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/driver"
                   -P "${CMAKE_SOURCE_DIR}/tests/driver.cmake" )
+# The language server, which is written in Basically.  It needs POSIX
+if( NOT WIN32 )
+	add_test( NAME lsp
+						COMMAND "${CMAKE_COMMAND}"
+						"-DCOMPILER=$<TARGET_FILE:${PROJECT_NAME}>"
+						"-DSTD_DIR=${CMAKE_SOURCE_DIR}/lib"
+						"-DSOURCE=${CMAKE_SOURCE_DIR}/lsp/basically_lsp.bas"
+						"-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/lsp"
+						-P "${CMAKE_SOURCE_DIR}/tests/lsp.cmake" )
+	set_tests_properties( lsp PROPERTIES LABELS core )
+endif()
 # Stack traces, in each way of compiling
 add_test( NAME stack_trace
           COMMAND "${CMAKE_COMMAND}"

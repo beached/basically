@@ -753,9 +753,13 @@ namespace daw::basically::parser::detail {
 			result.append( std::move( op ) );
 		};
 		auto line = std::uint32_t{ 0 };
+		auto position = impl::source_location{ };
 		auto add = [&]( auto node ) {
 			if( node->line == 0 ) {
 				locate( node, line, state );
+			}
+			if( node->line == position.line ) {
+				mark( node, position );
 			}
 			add_prefix( *node, state );
 			result.append( std::move( node ) );
@@ -774,6 +778,7 @@ namespace daw::basically::parser::detail {
 			auto const warnings = state.warnings.size( );
 			try {
 				line = lex_parts[0].line;
+				position = here( lex_parts, state );
 				state.statement_line = line;
 				state.locals.clear( );
 				state.type_names.clear( );

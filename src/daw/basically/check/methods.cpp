@@ -2075,6 +2075,8 @@ namespace daw::basically::check::detail {
 		return result;
 	}
 	TypePtr checker::check_expr( ASTNodeExpression &e, TypePtr hint ) {
+		// An error in it is at it, not only somewhere in its statement
+		auto const here = impl::location_scope( e.at );
 		auto const *any_allowed_here = std::exchange( any_allowed, nullptr );
 		auto t = [&] {
 			auto const key =

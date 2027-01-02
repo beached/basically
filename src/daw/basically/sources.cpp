@@ -15,6 +15,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <utility>
 #include <string_view>
@@ -53,14 +54,41 @@ namespace daw::basically {
 			return result;
 		}
 
+		/// Whether two paths are of one file, which need not exist
+		bool is_same_file( fs::path const &a, fs::path const &b ) {
+			auto error = std::error_code( );
+			if( fs::equivalent( a, b, error ) ) {
+				return true;
+			}
+			auto const full = []( fs::path const &p ) {
+				auto ignored = std::error_code( );
+				return fs::weakly_canonical( fs::absolute( p, ignored ), ignored );
+			};
+			return full( a ) == full( b );
+		}
+
 		struct loader {
 			sources &result;
 			std::vector<std::string> const &import_dirs;
 			fs::path prelude_dir;
 			/// The units being loaded, each imported by the one before
 			std::vector<std::size_t> loading{ };
-			/// As load_sources was given it
+			/// As load_sources was given them
 			bool every_import = false;
+			unsaved_file *unsaved = nullptr;
+			/// The file being checked, when it comes with the compiler.  It is
+			/// named as it was given, which is how an editor knows it
+			std::string const *library_source = nullptr;
+
+			/// The text to use for a file, when it is not what the file holds
+			[[nodiscard]] std::optional<std::string>
+			unsaved_text( fs::path const &path ) {
+				if( not unsaved or not is_same_file( path, unsaved->path ) ) {
+					return std::nullopt;
+				}
+				unsaved->used = true;
+				return unsaved->text;
+			}
 
 			/// An error for what no part of a file can have, even a comment
 			static void check_unicode( source_text const &file, ast::SourceFile id ) {
@@ -86,8 +114,14 @@ namespace daw::basically {
 			};
 
 			/// Reads a file that comes with the compiler
-			[[nodiscard]] static system_file
+			[[nodiscard]] system_file
 			read_system_file( fs::path const &path, impl::source_location where ) {
+				auto name = library_source and is_same_file( path, *library_source )
+				              ? *library_source
+				              : path.string( );
+				if( auto text = unsaved_text( path ); text ) {
+					return { std::move( name ), std::move( *text ) };
+				}
 				auto stream = std::ifstream( path, std::ios::binary );
 				if( not stream ) {
 					fail_at( where,
@@ -96,7 +130,7 @@ namespace daw::basically {
 				}
 				auto text = std::stringstream( );
 				text << stream.rdbuf( );
-				return { path.string( ), std::move( text ).str( ) };
+				return { std::move( name ), std::move( text ).str( ) };
 			}
 
 			/// Splits a file into tokens, and finds its IMPORTs
@@ -202,6 +236,18 @@ namespace daw::basically {
 							paths.push_back( it->path( ) );
 						}
 					}
+					// One that has not been saved yet is there too
+					if( not error and unsaved ) {
+						auto const added = fs::path( unsaved->path );
+						auto const parent =
+						  added.has_parent_path( ) ? added.parent_path( ) : fs::path( "." );
+						auto ignored = std::error_code( );
+						if( added.extension( ) == ".bas" and
+						    not fs::exists( added, ignored ) and
+						    is_same_file( parent, path ) ) {
+							paths.push_back( path / added.filename( ) );
+						}
+					}
 					// A library can have all of its files in directories in it
 					if( error or ( paths.empty( ) and unit == sources::program_unit ) ) {
 						fail_at(
@@ -214,12 +260,17 @@ namespace daw::basically {
 					paths.push_back( path );
 				}
 				for( auto const &p : paths ) {
-					auto stream = std::ifstream( p, std::ios::binary );
-					if( not stream ) {
-						fail_at( where, std::format( "cannot open {}", p.string( ) ) );
-					}
+					auto given = unsaved_text( p );
 					auto text = std::stringstream( );
-					text << stream.rdbuf( );
+					if( given ) {
+						text.str( std::move( *given ) );
+					} else {
+						auto stream = std::ifstream( p, std::ios::binary );
+						if( not stream ) {
+							fail_at( where, std::format( "cannot open {}", p.string( ) ) );
+						}
+						text << stream.rdbuf( );
+					}
 					if( unit == sources::program_unit and
 					    result.units[unit].files.empty( ) ) {
 						// Its place was made first
@@ -628,7 +679,8 @@ namespace daw::basically {
 	                   std::vector<std::string> const &import_dirs,
 	                   std::string const &prelude_path,
 	                   std::string const &std_dir, sources &result,
-	                   bool every_import ) {
+	                   bool every_import, unsaved_file *unsaved,
+	                   bool check_library_source ) {
 		auto const prelude_dir = std_dir.empty( ) ? fs::path( prelude_path )
 		                                          : fs::path( std_dir ) / "prelude";
 		auto const std_library_dir =
@@ -636,6 +688,7 @@ namespace daw::basically {
 		                   : fs::path( std_dir ) / "std";
 		auto load = loader{ result, import_dirs, prelude_dir };
 		load.every_import = every_import;
+		load.unsaved = unsaved;
 		auto program = path;
 		while( program.size( ) > 1 and program.ends_with( '/' ) ) {
 			// Or its parent would be itself
@@ -646,7 +699,28 @@ namespace daw::basically {
 		  source_unit{ { }, prelude_dir.string( ), { }, true } );
 		result.files.emplace_back( );
 		result.files.front( ).path = path;
-		for( auto const &entry : find_prelude_files( prelude_dir ) ) {
+		auto const prelude_files = find_prelude_files( prelude_dir );
+		auto const system_libraries = find_system_libraries( std_library_dir );
+		// A file that comes with the compiler is not a program.  It is checked as
+		// part of what it belongs to, which a program made up here imports
+		auto library_program = std::optional<std::string>( );
+		if( check_library_source ) {
+			auto const is_checked = [&]( fs::path const &file ) {
+				return is_same_file( file, path );
+			};
+			if( std::ranges::any_of( prelude_files, is_checked ) ) {
+				library_program = "";
+			}
+			for( auto const &library : system_libraries ) {
+				if( std::ranges::any_of( library.paths, is_checked ) ) {
+					library_program = std::format( "import {}\n", library.name );
+				}
+			}
+			if( library_program ) {
+				load.library_source = &path;
+			}
+		}
+		for( auto const &entry : prelude_files ) {
 			auto source = load.read_system_file( entry, { } );
 			auto const id = load.add_file( sources::prelude_unit,
 			                               std::move( source.path ),
@@ -656,9 +730,15 @@ namespace daw::basically {
 		// The places the prelude does not use, then those for the files that are
 		// only used when they are imported
 		result.files.resize( sources::first_system_library );
-		result.system_libraries = find_system_libraries( std_library_dir );
+		result.system_libraries = system_libraries;
 		result.files.resize( result.files.size( ) + ast::system_library_capacity );
-		load.add_files( sources::program_unit, { } );
+		if( library_program ) {
+			auto const id = load.add_file(
+			  sources::program_unit, path, std::move( *library_program ) );
+			load.read( id );
+		} else {
+			load.add_files( sources::program_unit, { } );
+		}
 		load.loading.push_back( sources::program_unit );
 		load.load_imports( sources::program_unit );
 	}

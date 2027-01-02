@@ -796,8 +796,8 @@ namespace daw::basically::parser::detail {
 			return args;
 		}
 	}
-	[[nodiscard]] ast::ASTNodeExpressionPtr parse_primary( lexer_range &lex_parts,
-	                                                       parser_state &state ) {
+	[[nodiscard]] static ast::ASTNodeExpressionPtr
+	parse_primary_node( lexer_range &lex_parts, parser_state &state ) {
 		switch( lex_parts[0].type ) {
 		case LexTypes::Function:
 			return parse_lambda( lex_parts, state, false );
@@ -1079,6 +1079,13 @@ namespace daw::basically::parser::detail {
 	}
 	/// Indexing, calls, member access and AS conversions that follow an
 	/// expression
+	ast::ASTNodeExpressionPtr parse_primary( lexer_range &lex_parts,
+	                                         parser_state &state ) {
+		auto const start = here( lex_parts, state );
+		auto result = parse_primary_node( lex_parts, state );
+		mark( result, start );
+		return result;
+	}
 	[[nodiscard]] ast::ASTNodeExpressionPtr
 	parse_postfix( lexer_range &lex_parts, parser_state &state,
 	               ast::ASTNodeExpressionPtr expr ) {
@@ -1088,6 +1095,7 @@ namespace daw::basically::parser::detail {
 			}
 			switch( lex_parts[0].type ) {
 			case LexTypes::LeftSquareBracket: {
+				auto const start = here( lex_parts, state );
 				lex_parts.remove_prefix( );
 				auto indices = daw::vector<ast::ASTNodeExpressionPtr>( );
 				{
@@ -1111,17 +1119,22 @@ namespace daw::basically::parser::detail {
 				  std::move( expr ), std::move( indices ) );
 				index->alignment = parse_alignment( lex_parts, state );
 				expr = std::move( index );
+				mark( expr, start );
 				break;
 			}
-			case LexTypes::LeftBracket:
+			case LexTypes::LeftBracket: {
+				auto const start = here( lex_parts, state );
 				expr = daw::make_unique<ast::ASTNodeExpressionCall>(
 				  std::move( expr ), parse_call_arguments( lex_parts, state ) );
+				mark( expr, start );
 				break;
+			}
 			case LexTypes::Dot: {
 				lex_parts.remove_prefix( );
 				if( state.bracket_depth > 0 ) {
 					skip_newlines( lex_parts );
 				}
+				auto const start = here( lex_parts, state );
 				auto member =
 				  expect_identifier( lex_parts, "Expected a member name after ." );
 				if( lex_parts[0].type == LexTypes::LeftBracket ) {
@@ -1133,17 +1146,21 @@ namespace daw::basically::parser::detail {
 					expr = daw::make_unique<ast::ASTNodeExpressionMemberAccess>(
 					  std::move( expr ), member );
 				}
+				mark( expr, start );
 				break;
 			}
-			case LexTypes::As:
+			case LexTypes::As: {
 				// AS binds tighter than any operator, like a cast
+				auto const start = here( lex_parts, state );
 				lex_parts.remove_prefix( );
 				if( state.bracket_depth > 0 ) {
 					skip_newlines( lex_parts );
 				}
 				expr = daw::make_unique<ast::ASTNodeExpressionConvert>(
 				  std::move( expr ), parse_type( lex_parts, state, true ) );
+				mark( expr, start );
 				break;
+			}
 			case LexTypes::Unknown:
 			case LexTypes::Alias:
 			case LexTypes::At:
@@ -1240,12 +1257,14 @@ namespace daw::basically::parser::detail {
 	                                                     parser_state &state ) {
 		if( auto op = peek_operator( lex_parts, state, operator_type::Prefix );
 		    op ) {
+			auto const start = here( lex_parts, state );
 			if( is_negative_literal( lex_parts, state, *op ) ) {
 				// The minus is part of the literal, so AS and other postfix
 				// operators apply to the negative value: -128 AS Int8
 				lex_parts.remove_prefix( );
 				auto negative = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
 				  op->name, op->precedence, parse_primary( lex_parts, state ) );
+				mark( negative, start );
 				return parse_postfix( lex_parts, state, std::move( negative ) );
 			}
 			lex_parts.remove_prefix( );
@@ -1253,8 +1272,10 @@ namespace daw::basically::parser::detail {
 				skip_newlines( lex_parts );
 			}
 			auto operand = parse_binary( lex_parts, state, op->precedence );
-			return daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
+			auto result = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
 			  op->name, op->precedence, std::move( operand ) );
+			mark( result, start );
+			return result;
 		}
 		return parse_postfix( lex_parts, state, parse_primary( lex_parts, state ) );
 	}
@@ -1271,6 +1292,7 @@ namespace daw::basically::parser::detail {
 				if( comparison_precedence > limit ) {
 					return lhs;
 				}
+				auto const start = here( lex_parts, state );
 				lex_parts.remove_prefix( );
 				if( state.bracket_depth > 0 ) {
 					skip_newlines( lex_parts );
@@ -1290,12 +1312,14 @@ namespace daw::basically::parser::detail {
 					        "Expected ) after binding in is" );
 				}
 				lhs = std::move( is_node );
+				mark( lhs, start );
 				continue;
 			}
 			auto op = peek_operator( lex_parts, state, operator_type::Infix );
 			if( not op or op->precedence > limit ) {
 				return lhs;
 			}
+			auto const start = here( lex_parts, state );
 			lex_parts.remove_prefix( );
 			if( state.bracket_depth > 0 ) {
 				skip_newlines( lex_parts );
@@ -1309,10 +1333,12 @@ namespace daw::basically::parser::detail {
 				args.push_back( std::move( rhs ) );
 				lhs = daw::make_unique<ast::ASTNodeExpressionMethodCall>(
 				  std::move( lhs ), std::string( function ), std::move( args ) );
+				mark( lhs, start );
 				continue;
 			}
 			lhs = daw::make_unique<ast::ASTNodeExpressionOperatorCall>(
 			  op->name, op->precedence, std::move( lhs ), std::move( rhs ) );
+			mark( lhs, start );
 		}
 	}
 	/// The places that can be assigned to

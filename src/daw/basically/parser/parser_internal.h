@@ -351,10 +351,13 @@ namespace daw::basically::parser::detail {
 	                                  std::size_t length ) {
 		auto whole = lex_parts[0].part;
 		auto const line = lex_parts[0].line;
+		auto const column = lex_parts[0].column;
 		lex_parts.add_prefix( );
 		lex_parts[0] = LexValue( LexTypes::Identifier,
 		                         daw::string_view( whole ).substr( 0, length ) );
 		lex_parts[0].line = line;
+		lex_parts[0].column = column;
+		lex_parts[1].column = column + static_cast<std::uint32_t>( length );
 		lex_parts[1].part = whole.substr( length );
 	}
 	/// Whether the | that starts or ends the parameters of |x| expression is
@@ -368,6 +371,7 @@ namespace daw::basically::parser::detail {
 			lex_parts.remove_prefix( );
 		} else {
 			lex_parts[0].part.erase( 0, length );
+			lex_parts[0].column += static_cast<std::uint32_t>( length );
 		}
 	}
 	/// The member function that alg_add, alg_sub, alg_mul or alg_div calls,
@@ -592,6 +596,19 @@ namespace daw::basically::parser::detail {
 			node->file = state.file;
 		}
 	}
+	/// Where the next token is
+	[[nodiscard]] constexpr impl::source_location
+	here( lexer_range const &lex_parts, parser_state const &state ) {
+		return impl::source_location{
+		  lex_parts[0].line, lex_parts[0].column, state.file };
+	}
+	/// Records where an error about a node is, when nothing more exact has
+	template<typename Node>
+	constexpr void mark( Node &node, impl::source_location where ) {
+		if( node and node->at.line == 0 ) {
+			node->at = where;
+		}
+	}
 	/// The words that end blocks, for errors
 	/// The words that end a block, as text: "endif, else or elseif"
 	template<LexTypes... EndOfBlock>
@@ -634,8 +651,10 @@ namespace daw::basically::parser::detail {
 			}
 			auto const line = lex_parts[0].line;
 			state.statement_line = line;
+			auto const start = here( lex_parts, state );
 			auto statement = parse_statement( lex_parts, state );
 			locate( statement, line, state );
+			mark( statement, start );
 			block->append( std::move( statement ) );
 		}
 		state.open_blocks.pop_back( );
