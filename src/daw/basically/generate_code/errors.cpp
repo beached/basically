@@ -718,8 +718,16 @@ namespace daw::basically::compile {
 		};
 		if( t->rank > 0 ) {
 			auto const name = t->display_name( );
-			copy_functions[t] = declare( name + ".$copy", 2 );
-			destroy_functions[t] = declare( name + ".$destroy", 1 );
+			auto *pointee = array_type( t->rank );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			if( not evaluating ) {
+				copy_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+				copy_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
+				if( is_deeply_readonly_type( t ) ) {
+					copy_functions[t]->addParamAttr( 1, llvm::Attribute::ReadOnly );
+				}
+			}
+			destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			auto *reserve_fn = llvm::Function::Create(
 			  llvm::FunctionType::get(
 			    void_t,
@@ -728,6 +736,9 @@ namespace daw::basically::compile {
 			  llvm::Function::InternalLinkage,
 			  name + ".$reserve",
 			  module.get( ) );
+			if( not evaluating ) {
+				mark_ptr( reserve_fn, 0, pointee, true );
+			}
 			reserve_functions[t] = reserve_fn;
 			pending_object_fn_types.emplace( reserve_fn, t );
 			auto resize_params = std::vector<llvm::Type *>(
@@ -738,17 +749,28 @@ namespace daw::basically::compile {
 			  llvm::Function::InternalLinkage,
 			  name + ".$resize",
 			  module.get( ) );
+			if( not evaluating ) {
+				mark_ptr( resize_fn, 0, pointee, true );
+			}
 			resize_functions[t] = resize_fn;
 			pending_object_fn_types.emplace( resize_fn, t );
 		} else if( check::is_fixed_array( t ) ) {
 			auto const name = t->display_name( );
 			auto const element = element_of( t );
+			auto *pointee = llvm_type( t );
 			if( check::is_object( element ) ) {
-				init_functions[t] = declare( name + ".$init", 1 );
+				init_functions[t] = declare( name + ".$init", 1, pointee );
 			}
-			copy_functions[t] = declare( name + ".$copy", 2 );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			if( not evaluating ) {
+				copy_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+				copy_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
+				if( is_deeply_readonly_type( t ) ) {
+					copy_functions[t]->addParamAttr( 1, llvm::Attribute::ReadOnly );
+				}
+			}
 			if( needs_destroy( element ) ) {
-				destroy_functions[t] = declare( name + ".$destroy", 1 );
+				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			}
 		} else if( auto const it = prog->classes.find( t );
 		           it != prog->classes.end( ) ) {
@@ -757,8 +779,19 @@ namespace daw::basically::compile {
 			auto *pointee = class_type( t );
 			init_functions[t] = declare( name + ".$init", 1, pointee );
 			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			if( not evaluating ) {
+				copy_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+				copy_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
+				if( is_deeply_readonly_type( t ) and not ci.copy_constructor ) {
+					copy_functions[t]->addParamAttr( 1, llvm::Attribute::ReadOnly );
+				}
+			}
 			if( ci.is_lambda and not ci.captures.empty( ) ) {
 				leave_functions[t] = declare( name + ".$leave", 2, pointee );
+				if( not evaluating ) {
+					leave_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+					leave_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
+				}
 			}
 			if( ci.needs_destroy ) {
 				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
@@ -1046,8 +1079,15 @@ namespace daw::basically::compile {
 			auto *pointee = class_type( t );
 			init_functions[t] = declare( name + ".$init", 1, pointee );
 			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			copy_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+			copy_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
+			if( is_deeply_readonly_type( t ) and not ci.copy_constructor ) {
+				copy_functions[t]->addParamAttr( 1, llvm::Attribute::ReadOnly );
+			}
 			if( ci.is_lambda and not ci.captures.empty( ) ) {
 				leave_functions[t] = declare( name + ".$leave", 2, pointee );
+				leave_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+				leave_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
 			}
 			if( ci.needs_destroy ) {
 				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
@@ -1078,6 +1118,11 @@ namespace daw::basically::compile {
 				init_functions[t] = declare( name + ".$init", 1, pointee );
 			}
 			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			copy_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+			copy_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
+			if( is_deeply_readonly_type( t ) ) {
+				copy_functions[t]->addParamAttr( 1, llvm::Attribute::ReadOnly );
+			}
 			if( needs_destroy( element ) ) {
 				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			}
@@ -1086,6 +1131,11 @@ namespace daw::basically::compile {
 			auto const name = t->display_name( );
 			auto *pointee = array_type( t->rank );
 			copy_functions[t] = declare( name + ".$copy", 2, pointee );
+			copy_functions[t]->addParamAttr( 0, llvm::Attribute::NoAlias );
+			copy_functions[t]->addParamAttr( 1, llvm::Attribute::NoAlias );
+			if( is_deeply_readonly_type( t ) ) {
+				copy_functions[t]->addParamAttr( 1, llvm::Attribute::ReadOnly );
+			}
 			destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			reserve_functions[t] = llvm::Function::Create(
 			  llvm::FunctionType::get(
