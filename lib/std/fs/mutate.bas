@@ -1,4 +1,4 @@
-' PROVIDES: std.fs.create_directory std.fs.remove_file std.fs.remove_file_if_exists std.fs.remove_directory std.fs.remove_directory_if_exists std.fs.rename std.fs.replace std.fs.current_directory
+' PROVIDES: std.fs.create_directory std.fs.remove_file std.fs.remove_file_if_exists std.fs.remove_directory std.fs.remove_directory_if_exists std.fs.rename std.fs.replace std.fs.current_directory std.fs.create_directory_if_missing std.fs.create_directories std.fs.set_current_directory std.fs.absolute std.fs.resolve_existing std.fs.create_symbolic_link std.fs.create_hard_link std.fs.read_link
 ' ----------------------------------------------------------------------------
 ' Making, removing and renaming
 ' ----------------------------------------------------------------------------
@@ -182,5 +182,177 @@ namespace std.fs
 	' The directory that paths without a root are from
 	function current_directory( ) as std.fs.Path
 		return std.fs.private.read_current( )
+	endfunction
+endnamespace
+
+namespace std.fs.private
+	declare function change_directory lib "c" alias "chdir" ( path as std.CStringView ) as Int32
+	declare function make_symbolic_link lib "c" alias "symlink" ( target as std.CStringView, name as std.CStringView ) as Int32
+	declare function make_hard_link lib "c" alias "link" ( existing as std.CStringView, name as std.CStringView ) as Int32
+	declare function link_target lib "c" alias "readlink" ( path as std.CStringView, units as Byte[] mutable, size as UInt64 ) as Int64
+	declare function real_path lib "c" alias "realpath" ( path as std.CStringView, resolved as Handle ) as Handle
+
+	' Makes a directory, and gives false when there is one already
+	unsafe function make_if_missing( readonly path as std.fs.Path ) as Boolean
+		try
+			std.fs.private.make( path )
+		catch( e as std.fs.FileSystemError )
+			if e.kind = std.fs.FileSystemErrorKind.already_exists and std.fs.is_directory( path ) then
+				return false
+			endif
+			throw e
+		endtry
+		return true
+	endfunction
+
+	' Makes the directories above path that are not there, and path
+	unsafe function make_all( readonly path as std.fs.Path )
+		try
+			_ = std.fs.private.make_if_missing( path )
+			return
+		catch( e as std.fs.FileSystemError )
+			if e.kind <> std.fs.FileSystemErrorKind.not_found then
+				throw e
+			endif
+			var above = path.parent( )
+			var none = std.fs.Path( )
+			if above = none or above = path then
+				throw e
+			endif
+			std.fs.private.make_all( above )
+		endtry
+		_ = std.fs.private.make_if_missing( path )
+	endfunction
+
+	unsafe function fail_pair( operation as std.fs.FileSystemOperation, readonly source as String, readonly destination as String, code as Int32, readonly text as String )
+		var error = std.fs.FileSystemError( std.fs.__ErrnoKind( code ), operation, source, code as UInt64, std.fs.ErrorDomain.errno, text + ": " + __TextAt( __StrError( code ) ) )
+		error.destination = destination
+		throw error
+	endfunction
+
+	' A link named name: a symbolic one to target, or a hard one of it
+	unsafe function make_link( readonly target as std.fs.Path, readonly name as std.fs.Path, symbolic as Boolean )
+		when std.target.os = "linux" then
+			var points_at = target.__Native( )
+			var made = name.__Native( )
+			var result = 0 as Int32
+			if symbolic then
+				result = std.fs.private.make_symbolic_link( points_at, made )
+			else
+				result = std.fs.private.make_hard_link( points_at, made )
+			endif
+			if result <> 0 as Int32 then
+				var code = __Errno( )
+				std.fs.private.fail_pair( std.fs.FileSystemOperation.link, target.to_display_string( ), name.to_display_string( ), code, "Cannot make the link " + name.to_display_string( ) + " to " + target.to_display_string( ) )
+			endif
+		else
+			std.fs.private.unsupported( std.fs.FileSystemOperation.link, name.to_display_string( ) )
+		endwhen
+	endfunction
+
+	unsafe function read_target( readonly path as std.fs.Path ) as std.fs.Path
+		when std.target.os = "linux" then
+			var native = path.__Native( )
+			var size = 256
+			loop
+				var units as Byte[]
+				units.resize( size )
+				var count = std.fs.private.link_target( native, units, size as UInt64 )
+				if count < 0 then
+					__FileFailed( std.fs.FileSystemOperation.read_link, path.to_display_string( ) )
+				endif
+				' A full buffer can have cut it short
+				if count < size then
+					units.resize( count )
+					return std.fs.Path( std.CString( units ) )
+				endif
+				size = size * 2
+			endloop
+		else
+			std.fs.private.unsupported( std.fs.FileSystemOperation.read_link, path.to_display_string( ) )
+			return std.fs.Path( )
+		endwhen
+	endfunction
+
+	unsafe function resolve( readonly path as std.fs.Path ) as std.fs.Path
+		when std.target.os = "linux" then
+			var native = path.__Native( )
+			var none as Handle
+			var found = std.fs.private.real_path( native, none )
+			if std.is_null( found ) then
+				__FileFailed( std.fs.FileSystemOperation.resolve, path.to_display_string( ) )
+			endif
+			var units as Byte[]
+			std.copy_from_handle( found, std.platform.linux.strlen( found ) as Int64, units )
+			std.platform.posix.free( found )
+			return std.fs.Path( std.CString( units ) )
+		else
+			std.fs.private.unsupported( std.fs.FileSystemOperation.resolve, path.to_display_string( ) )
+			return std.fs.Path( )
+		endwhen
+	endfunction
+
+	unsafe function enter( readonly path as std.fs.Path )
+		when std.target.os = "linux" then
+			var native = path.__Native( )
+			if std.fs.private.change_directory( native ) <> 0 as Int32 then
+				__FileFailed( std.fs.FileSystemOperation.set_current_directory, path.to_display_string( ) )
+			endif
+		else
+			std.fs.private.unsupported( std.fs.FileSystemOperation.set_current_directory, path.to_display_string( ) )
+		endwhen
+	endfunction
+endnamespace
+
+namespace std.fs
+	' Makes a directory unless there is one, and gives whether it made it.  What
+	' has the name and is not a directory, or a link to one, throws
+	function create_directory_if_missing( readonly path ) as Boolean where std.fs.private.is_path_like( std.refl.typeof( path ) )
+		return std.fs.private.make_if_missing( std.fs.Path( path ) )
+	endfunction
+
+	' Makes the directory and those above it that are not there
+	function create_directories( readonly path ) where std.fs.private.is_path_like( std.refl.typeof( path ) )
+		std.fs.private.make_all( std.fs.Path( path ) )
+	endfunction
+
+	' Of the whole process, so every task sees it
+	function set_current_directory( readonly path ) where std.fs.private.is_path_like( std.refl.typeof( path ) )
+		std.fs.private.enter( std.fs.Path( path ) )
+	endfunction
+
+	' The path with a root: path itself, or from the current directory.  Nothing
+	' is looked up, and . and .. stay.  The empty path throws
+	function absolute( readonly path ) as std.fs.Path where std.fs.private.is_path_like( std.refl.typeof( path ) )
+		var given = std.fs.Path( path )
+		if given = std.fs.Path( ) then
+			std.fs.private.fail( "", "it is empty" )
+		endif
+		if given.is_absolute( ) then
+			return given
+		endif
+		return std.fs.current_directory( ).join( given )
+	endfunction
+
+	' The path of what path names, with a root and without links, . or ..  All
+	' of it has to be there
+	function resolve_existing( readonly path ) as std.fs.Path where std.fs.private.is_path_like( std.refl.typeof( path ) )
+		return std.fs.private.resolve( std.fs.Path( path ) )
+	endfunction
+
+	' A link named link whose text is target, which need not name anything
+	function create_symbolic_link( readonly target, readonly link ) where std.fs.private.is_path_like( std.refl.typeof( target ) ) and std.fs.private.is_path_like( std.refl.typeof( link ) )
+		std.fs.private.make_link( std.fs.Path( target ), std.fs.Path( link ), true )
+	endfunction
+
+	' Another name for the file existing, on the same file system
+	function create_hard_link( readonly existing, readonly link ) where std.fs.private.is_path_like( std.refl.typeof( existing ) ) and std.fs.private.is_path_like( std.refl.typeof( link ) )
+		std.fs.private.make_link( std.fs.Path( existing ), std.fs.Path( link ), false )
+	endfunction
+
+	' What a symbolic link says, as it is: a relative one is from the directory
+	' the link is in
+	function read_link( readonly path ) as std.fs.Path where std.fs.private.is_path_like( std.refl.typeof( path ) )
+		return std.fs.private.read_target( std.fs.Path( path ) )
 	endfunction
 endnamespace

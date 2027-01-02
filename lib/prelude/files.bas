@@ -52,6 +52,14 @@ namespace std.fs
 		rename
 		replace
 		current_directory
+		set_current_directory
+		' Making a hard or a symbolic link, and reading one
+		link
+		read_link
+		' Finding what a path names, links and all
+		resolve
+		copy
+		move
 	endenum
 
 	' What native_code is a number of
@@ -228,6 +236,18 @@ namespace std.fs
 			return "Cannot rename "
 		case std.fs.FileSystemOperation.replace
 			return "Cannot replace with "
+		case std.fs.FileSystemOperation.set_current_directory
+			return "Cannot change the current directory to "
+		case std.fs.FileSystemOperation.link
+			return "Cannot make the link "
+		case std.fs.FileSystemOperation.read_link
+			return "Cannot read the link "
+		case std.fs.FileSystemOperation.resolve
+			return "Cannot resolve "
+		case std.fs.FileSystemOperation.copy
+			return "Cannot copy "
+		case std.fs.FileSystemOperation.move
+			return "Cannot move "
 		case std.fs.FileSystemOperation.current_directory
 			' Names no path
 			return "Cannot get the current directory"

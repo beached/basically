@@ -813,6 +813,32 @@ These make, remove and rename. They take the same kinds of path, and are for Lin
 * On a network file system, an error does not always mean that nothing happened, so do not repeat one without looking
 * `std.io.delete_file` also removes an empty directory, which `std.fs.remove_file` does not
 
+More of them, each of which is one call of the system:
+
+| Function                                      | What it does                                                                                                 |
+|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------|
+| `std.fs.create_directory_if_missing( path )`  | Makes a directory unless there is one, and gives whether it made it                                          |
+| `std.fs.set_current_directory( path )`        | Changes the current directory, of the whole process, so every task sees it                                   |
+| `std.fs.resolve_existing( path )`             | The path with a root and without links, `.` or `..`.  All of it has to be there                              |
+| `std.fs.create_symbolic_link( target, link )` | Makes `link`, whose text is `target`, which need not name anything                                           |
+| `std.fs.create_hard_link( existing, link )`   | Gives a file another name, on the same file system                                                           |
+| `std.fs.read_link( path )`                    | What a symbolic link says, as it is                                                                          |
+| `std.fs.absolute( path )`                     | `path` with a root, from the current directory when it has none.  It looks nothing up, and `.` and `..` stay |
+
+These are many calls of the system, so one that fails can leave part of it done:
+
+| Function                                  | What it does                                                                                                                                                                                                                 |
+|-------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `std.fs.create_directories( path )`       | Makes the directory, and those above it that are not there                                                                                                                                                                   |
+| `std.fs.remove_tree( path )`              | Removes `path`, and everything in it when it is a directory.  Symbolic links are removed and never followed, even one put in place of a directory while it runs.  A path that ends in `.` or `..`, and the root, are refused |
+| `std.fs.copy_file( source, destination )` | Copies a file's bytes and permissions.  A link is followed                                                                                                                                                                   |
+| `std.fs.copy_tree( source, destination )` | Copies a directory and everything in it.  The links in it are copied as links, and other things than files and directories are refused.  The destination cannot be inside the source                                         |
+| `std.fs.move( source, destination )`      | `rename`, and between file systems a copy and then a removal of `source`                                                                                                                                                     |
+
+* None writes over what is there.  `copy_file` and `copy_tree` take a `std.fs.CopyOptions` as a third argument, whose `overwrite` makes them do so. A file is then written under another name and renamed, so it is the old one or the new one.  `copy_tree` does not write through a symbolic link that is inside the destination
+* A failed `copy_file` leaves nothing behind. A failed `copy_tree` leaves what it copied. A failed `move` between file systems can leave both
+* Times, owners and hard links are not kept by a copy, and a sparse file is filled in
+
 * A 0 byte, a root where there cannot be one, and the like throw a [`std.fs.FileSystemError`](errors.md#filesystemerror) with `operation` `parse`
 
 ### Sinks, Sources and Nullable Types

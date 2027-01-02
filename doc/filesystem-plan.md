@@ -925,6 +925,14 @@ Lexical tests: /foo/bar, foo/bar, foo//bar, foo/, .foo, .foo.txt, foo., foo.tar.
 - The errno numbers of Linux on MIPS and SPARC are mapped to their kinds.
 - Not tested: a file system without RENAME_NOREPLACE, concurrent creation from several tasks, and other processors than x86-64, which only compile.
 
+**Done after version 1:** create_directories, create_directory_if_missing, remove_tree, absolute, resolve_existing, set_current_directory, create_symbolic_link, create_hard_link, read_link, copy_file, copy_tree and move. The last three and remove_tree are in lib/std/fs/tree.bas, the rest in mutate.bas, tested by tests/programs/std/fs/fs_tree.bas.
+
+- Linux only.
+- remove_tree works from open directory handles (openat, unlinkat), and refuses ., .. and the root.
+- CopyOptions has only overwrite. Copies keep permissions, and no times, owners, hard links or holes.
+- copy_file reads and writes; there is no copy_file_range or cloning.
+- Not tested: removing the root, which must be refused and was not tried, as a fault in that check would remove everything; a directory swapped for a link while remove_tree runs; running out of descriptors on a very deep tree.
+
 **Step 7 (optional): application discovery.** application_path, application_directory, application_name. Reuse the existing std.process executable-discovery primitive if it preserves native names and does not create a dependency cycle. Test different working directories, argv[0] manipulation where supported, symlinks, paths with spaces and invalid UTF-8, and renamed/deleted executable observations. Do not delay version 1 to implement this step if native process support needs substantial redesign.
 
 ### Later
