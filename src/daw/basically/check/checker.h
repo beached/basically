@@ -703,9 +703,10 @@ namespace daw::basically::check::detail {
 		/// Which branch of a WHEN is taken
 		[[nodiscard]] bool when_condition( ASTNodeExpression &condition );
 		/// Puts the statements of the branch taken by the WHEN that is statement
-		/// n of a block in its place, and returns them
-		std::vector<ASTNode const *> expand_when( ASTNodeBlock &block,
-		                                          std::size_t n );
+		/// n of a block in its place, and returns how many there are.  The WHEN is
+		/// destroyed, and a later node can have its address, so do not use the
+		/// address of a statement to remember anything about it
+		std::size_t expand_when( ASTNodeBlock &block, std::size_t n );
 		/// Adds the members of the branches taken by a class's WHENs, and then
 		/// sorts its members, which waits for that
 		void resolve_whens( class_info &ci );

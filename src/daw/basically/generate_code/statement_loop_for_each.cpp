@@ -96,8 +96,12 @@ namespace daw::basically::ast {
 		state.loops.pop_back( );
 
 		b.SetInsertPoint( step );
+		// Below the size before this, so it cannot overflow
 		b.CreateStore( b.CreateAdd( b.CreateLoad( i64, index ),
-		                            llvm::ConstantInt::get( i64, 1 ) ),
+		                            llvm::ConstantInt::get( i64, 1 ),
+		                            "",
+		                            true,
+		                            true ),
 		               index );
 		auto *back = b.CreateBr( cond );
 		// The library's loops end.  The program's could add to the group

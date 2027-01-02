@@ -1495,8 +1495,10 @@ namespace daw::basically::check::detail {
 		if( auto *p = ast::dyn_cast<ASTNodeBlock>( &n ); p ) {
 			ctx->scopes.emplace_back( );
 			ASTNode const *previous = nullptr;
-			// Which WHEN each statement that one put here came from
-			auto from_when = std::map<ASTNode const *, std::size_t>( );
+			// Which WHEN put each statement of the block here, or 0.  By position,
+			// as a statement can be replaced, and a new node can have the address of
+			// one that is gone
+			auto from_when = std::vector<std::size_t>( p->body.size( ), 0 );
 			auto when_count = std::size_t{ 0 };
 			// Where the statements start that follow a WHEN's RETURN, BREAK or
 			// CONTINUE.  They are checked, as after an IF, and then left out
@@ -1505,12 +1507,11 @@ namespace daw::basically::check::detail {
 				while(
 				  at < p->body.size( ) and
 				       ast::dyn_cast<ASTNodeStatementWhen>( p->body[at].get( ) ) ) {
-					auto const found = from_when.find( p->body[at].get( ) );
-					auto const id =
-					  found == from_when.end( ) ? ++when_count : found->second;
-					for( auto const *added : expand_when( *p, at ) ) {
-						from_when[added] = id;
-					}
+					auto const id = from_when[at] != 0 ? from_when[at] : ++when_count;
+					auto const added = expand_when( *p, at );
+					auto const first =
+					  from_when.begin( ) + static_cast<std::ptrdiff_t>( at );
+					from_when.insert( from_when.erase( first ), added, id );
 				}
 				if( at >= p->body.size( ) ) {
 					break;
@@ -1543,11 +1544,8 @@ namespace daw::basically::check::detail {
 				    ( ast::dyn_cast<ASTNodeStatementReturn>( previous ) or
 				      ast::dyn_cast<ASTNodeStatementBreak>( previous ) or
 				      ast::dyn_cast<ASTNodeStatementContinue>( previous ) ) ) {
-					auto const jump = from_when.find( previous );
-					auto const here_from = from_when.find( item.get( ) );
-					if( jump != from_when.end( ) and
-					    ( here_from == from_when.end( ) or
-					      here_from->second != jump->second ) ) {
+					auto const jump = from_when[at - 1];
+					if( jump != 0 and from_when[at] != jump ) {
 						if( not dead_from ) {
 							dead_from = at;
 						}

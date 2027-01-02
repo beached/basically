@@ -442,7 +442,7 @@ namespace daw::basically::compile {
 			auto *lane = lane_index( *ix->target, *ix->indices[0] );
 			auto *lane_type =
 			  llvm::cast<llvm::FixedVectorType>( llvm_type( t ) )->getElementType( );
-			return builder.CreateGEP( lane_type, vector, lane );
+			return builder.CreateInBoundsGEP( lane_type, vector, lane );
 		}
 		if( auto const *ix = ast::dyn_cast<ast::ASTNodeExpressionIndex>( &e );
 		    ix and not ix->created_element ) {
@@ -757,8 +757,8 @@ namespace daw::basically::compile {
 					  builder.CreateLShr( abs_bit, builder.getInt64( 3 ) );
 					auto *norm_off = builder.CreateAnd( abs_bit, builder.getInt64( 7 ) );
 					auto *is_empty = builder.CreateICmpEQ( count, builder.getInt64( 0 ) );
-					auto *shifted_ptr =
-					  builder.CreateGEP( builder.getInt8Ty( ), base_ptr, byte_shift );
+					auto *shifted_ptr = builder.CreateInBoundsGEP(
+					  builder.getInt8Ty( ), base_ptr, byte_shift );
 					auto *final_ptr = builder.CreateSelect(
 					  is_empty, llvm::ConstantPointerNull::get( ptr_ty ), shifted_ptr );
 					auto *final_off =

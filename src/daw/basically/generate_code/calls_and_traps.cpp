@@ -453,6 +453,12 @@ namespace daw::basically::compile {
 			}
 			return std::format( "precondition violation ({})", name );
 		}
+
+		/// Ends a function that reports a violation, which stops the program
+		void end_report( llvm::IRBuilderBase &b ) {
+			b.CreateIntrinsic( llvm::Intrinsic::trap, { } );
+			b.CreateUnreachable( );
+		}
 	} // namespace
 
 	/// The name the program knows a function by, or nothing for those that the
@@ -594,6 +600,7 @@ namespace daw::basically::compile {
 				  module.get( ) );
 				report->addFnAttr( llvm::Attribute::NoInline );
 				report->addFnAttr( llvm::Attribute::Cold );
+				report->addFnAttr( llvm::Attribute::NoReturn );
 				report->addFnAttr( llvm::Attribute::NoUnwind );
 				report->setMemoryEffects( llvm::MemoryEffects::readOnly( ) |
 				                          llvm::MemoryEffects::inaccessibleMemOnly( ) );
@@ -619,7 +626,7 @@ namespace daw::basically::compile {
 				    length,
 				    message,
 				    b.CreateLoad( ptr, b.CreateStructGEP( pair, where, 1 ) ) } );
-				b.CreateRetVoid( );
+				end_report( b );
 				b.SetInsertPoint( unknown );
 				b.CreateCall( print,
 				              { b.getInt32( 2 ),
@@ -627,7 +634,7 @@ namespace daw::basically::compile {
 				                head,
 				                length,
 				                message } );
-				b.CreateRetVoid( );
+				end_report( b );
 			}
 			builder.CreateCall( report,
 			                    { at ? at : place( ),
@@ -654,6 +661,7 @@ namespace daw::basically::compile {
 			  module.get( ) );
 			report->addFnAttr( llvm::Attribute::NoInline );
 			report->addFnAttr( llvm::Attribute::Cold );
+			report->addFnAttr( llvm::Attribute::NoReturn );
 			report->addFnAttr( llvm::Attribute::NoUnwind );
 			// The program ends after it, so nothing can see what else it changes.
 			// This lets code around a check be optimized as if it was not there
@@ -679,12 +687,12 @@ namespace daw::basically::compile {
 			    length,
 			    message,
 			    b.CreateLoad( ptr, b.CreateStructGEP( pair, where, 1 ) ) } );
-			b.CreateRetVoid( );
+			end_report( b );
 			b.SetInsertPoint( unknown );
 			b.CreateCall(
 			  print,
 			  { b.getInt32( 2 ), text_constant( "%.*s\n" ), length, message } );
-			b.CreateRetVoid( );
+			end_report( b );
 		}
 		builder.CreateCall( report, { at, units, size } );
 	}
@@ -711,6 +719,7 @@ namespace daw::basically::compile {
 			  module.get( ) );
 			describe->addFnAttr( llvm::Attribute::NoInline );
 			describe->addFnAttr( llvm::Attribute::Cold );
+			describe->addFnAttr( llvm::Attribute::NoReturn );
 			describe->addFnAttr( llvm::Attribute::NoUnwind );
 			// As for basically.violation
 			describe->setMemoryEffects( llvm::MemoryEffects::readOnly( ) |
@@ -734,7 +743,7 @@ namespace daw::basically::compile {
 			                                   describe->getArg( 3 ),
 			                                   describe->getArg( 4 ) } );
 			report_violation( describe->getArg( 0 ), buffer, size );
-			builder.CreateRetVoid( );
+			end_report( builder );
 			builder.SetCurrentDebugLocation( saved_location );
 		}
 		numbers.resize( 3, builder.getInt64( 0 ) );

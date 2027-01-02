@@ -132,7 +132,8 @@ namespace daw::basically::compile {
 
 	llvm::Instruction *
 	generate_code_state::mark_number( llvm::Instruction *access ) {
-		auto const *type = llvm::getLoadStoreType( access );
+		// A vector's lanes are numbers too
+		auto const *type = llvm::getLoadStoreType( access )->getScalarType( );
 		if( type->isIntegerTy( ) or type->isFloatingPointTy( ) ) {
 			mark( access, "number" );
 		}
@@ -249,7 +250,7 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::element_at( check::TypePtr t,
 	                                              llvm::Value *data,
 	                                              llvm::Value *index ) {
-		return builder.CreateGEP(
+		return builder.CreateInBoundsGEP(
 		  llvm_type( element_of( t ) ), data, { index }, "element" );
 	}
 
@@ -282,8 +283,8 @@ namespace daw::basically::compile {
 			data = builder.CreateLoad( builder.getPtrTy( ),
 			                           member_address( array, vci.members[0] ),
 			                           "view.data" );
-			size = builder.CreateLoad(
-			  i64, member_address( array, vci.members[1] ), "view.count" );
+			size = mark_number( builder.CreateLoad(
+			  i64, member_address( array, vci.members[1] ), "view.count" ) );
 			elem_ty = llvm_type( vci.view_element_type );
 		} else {
 			size = array_size( t, array );
@@ -297,7 +298,7 @@ namespace daw::basically::compile {
 		         "lanes.range",
 		         "%lld lanes from index %lld out of range for size %lld",
 		         { count, index, size } );
-		return builder.CreateGEP( elem_ty, data, index );
+		return builder.CreateInBoundsGEP( elem_ty, data, index );
 	}
 
 	llvm::Value *
@@ -306,10 +307,10 @@ namespace daw::basically::compile {
 	                                 llvm::FixedVectorType *vector ) {
 		auto *address = lanes_address( t, array, index, vector->getNumElements( ) );
 		// Elements are only as aligned as one element
-		return builder.CreateAlignedLoad(
+		return mark_number( builder.CreateAlignedLoad(
 		  vector,
 		  address,
-		  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) );
+		  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) ) );
 	}
 
 	llvm::Value *generate_code_state::load_partial_lanes(
@@ -328,8 +329,8 @@ namespace daw::basically::compile {
 			data = builder.CreateLoad( builder.getPtrTy( ),
 			                           member_address( array, vci.members[0] ),
 			                           "view.data" );
-			size = builder.CreateLoad(
-			  i64, member_address( array, vci.members[1] ), "view.count" );
+			size = mark_number( builder.CreateLoad(
+			  i64, member_address( array, vci.members[1] ), "view.count" ) );
 			elem_ty = llvm_type( vci.view_element_type );
 		} else {
 			size = array_size( t, array );
@@ -347,7 +348,7 @@ namespace daw::basically::compile {
 		         "lanes.range",
 		         "%lld lanes from index %lld out of range for size %lld",
 		         { count, index, size } );
-		auto *src = builder.CreateGEP( elem_ty, data, index );
+		auto *src = builder.CreateInBoundsGEP( elem_ty, data, index );
 		auto const elem_align =
 		  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) );
 		auto *func = builder.GetInsertBlock( )->getParent( );
@@ -358,7 +359,8 @@ namespace daw::basically::compile {
 		  builder.CreateICmpEQ( count, lanes_val ), full_bb, tail_bb );
 
 		builder.SetInsertPoint( full_bb );
-		auto *full_val = builder.CreateAlignedLoad( vector, src, elem_align );
+		auto *full_val =
+		  mark_number( builder.CreateAlignedLoad( vector, src, elem_align ) );
 		builder.CreateBr( done_bb );
 
 		builder.SetInsertPoint( tail_bb );
@@ -390,8 +392,8 @@ namespace daw::basically::compile {
 		auto *address = lanes_address( t, array, index, half_lanes );
 		auto const elem_align =
 		  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) );
-		auto *lo =
-		  builder.CreateAlignedLoad( builder.getInt64Ty( ), address, elem_align );
+		auto *lo = mark_number(
+		  builder.CreateAlignedLoad( builder.getInt64Ty( ), address, elem_align ) );
 		auto *v2i64 = llvm::FixedVectorType::get( builder.getInt64Ty( ), 2 );
 		auto *zero = llvm::ConstantAggregateZero::get( v2i64 );
 		auto *pair = builder.CreateInsertElement( zero, lo, builder.getInt32( 0 ) );
@@ -408,10 +410,10 @@ namespace daw::basically::compile {
 			own_elements( t, array );
 		}
 		auto *address = lanes_address( t, array, index, vector->getNumElements( ) );
-		(void)builder.CreateAlignedStore(
+		(void)mark_number( builder.CreateAlignedStore(
 		  value,
 		  address,
-		  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) );
+		  module->getDataLayout( ).getABITypeAlign( vector->getElementType( ) ) ) );
 	}
 
 	llvm::Value *generate_code_state::checked_element( check::TypePtr t,
@@ -628,7 +630,7 @@ namespace daw::basically::compile {
 		auto *store = member_address( text, prog->string_store );
 		auto *last = builder.CreateLoad(
 		  builder.getInt8Ty( ),
-		  builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 23 ) );
+		  builder.CreateConstInBoundsGEP1_64( builder.getInt8Ty( ), store, 23 ) );
 		auto *outside =
 		  builder.CreateTrunc( last, builder.getInt1Ty( ), "outside" );
 		auto *data =
@@ -641,7 +643,8 @@ namespace daw::basically::compile {
 		auto *size = builder.CreateSelect(
 		  outside,
 		  builder.CreateLoad(
-		    i64, builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 8 ) ),
+		    i64,
+		    builder.CreateConstInBoundsGEP1_64( builder.getInt8Ty( ), store, 8 ) ),
 		  inside,
 		  "size" );
 		return { data, size };
@@ -653,7 +656,7 @@ namespace daw::basically::compile {
 		auto *store = member_address( text, prog->string_store );
 		auto *last = builder.CreateLoad(
 		  builder.getInt8Ty( ),
-		  builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 23 ) );
+		  builder.CreateConstInBoundsGEP1_64( builder.getInt8Ty( ), store, 23 ) );
 		// state == 0 means all ASCII without "\r\n", so Char count == unit count.
 		auto *is_ascii =
 		  builder.CreateICmpULT( last, builder.getInt8( 64 ), "string.ascii" );
@@ -681,7 +684,7 @@ namespace daw::basically::compile {
 		builder.SetInsertPoint( heap_bb );
 		auto *heap_count = mark_non_negative( builder.CreateLoad(
 		  i64,
-		  builder.CreateConstGEP1_64( builder.getInt8Ty( ), store, 8 ),
+		  builder.CreateConstInBoundsGEP1_64( builder.getInt8Ty( ), store, 8 ),
 		  "heap.size" ) );
 		builder.CreateBr( done );
 
@@ -867,12 +870,12 @@ namespace daw::basically::compile {
 		builder.SetInsertPoint( loop );
 		auto *one = llvm::ConstantInt::get( i64, 1 );
 		if( reverse ) {
-			auto *previous = builder.CreateSub( i, one );
+			auto *previous = builder.CreateNSWSub( i, one );
 			builder.CreateStore( previous, slot );
 			body( previous );
 		} else {
 			body( i );
-			builder.CreateStore( builder.CreateAdd( i, one ), slot );
+			builder.CreateStore( builder.CreateNSWAdd( i, one ), slot );
 		}
 		mark_finite_loop( builder.CreateBr( cond ) );
 		builder.SetInsertPoint( done );
@@ -909,7 +912,7 @@ namespace daw::basically::compile {
 	llvm::Value *generate_code_state::extent_address( check::TypePtr t,
 	                                                  llvm::Value *array,
 	                                                  llvm::Value *dimension ) {
-		return builder.CreateGEP(
+		return builder.CreateInBoundsGEP(
 		  array_type( t->rank ),
 		  array,
 		  { builder.getInt64( 0 ), builder.getInt32( Extents ), dimension },
@@ -926,10 +929,10 @@ namespace daw::basically::compile {
 		if( t->rank == 1 ) {
 			return array_size( t, array );
 		}
-		return mark_non_negative( builder.CreateLoad(
+		return mark_non_negative( mark_array_field( builder.CreateLoad(
 		  builder.getInt64Ty( ),
 		  extent_address( t, array, builder.getInt64( dimension ) ),
-		  "extent" ) );
+		  "extent" ) ) );
 	}
 
 	void generate_code_state::store_extents(
@@ -939,8 +942,8 @@ namespace daw::basically::compile {
 			return;
 		}
 		for( std::size_t n = 0; n < extents.size( ); ++n ) {
-			builder.CreateStore( extents[n],
-			                     extent_address( t, array, builder.getInt64( n ) ) );
+			(void)mark_array_field( builder.CreateStore(
+			  extents[n], extent_address( t, array, builder.getInt64( n ) ) ) );
 		}
 	}
 

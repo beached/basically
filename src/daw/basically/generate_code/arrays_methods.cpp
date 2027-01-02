@@ -162,8 +162,8 @@ namespace daw::basically::compile {
 				         "size.dimension",
 				         "dimension %lld out of range for %lld dimensions",
 				         { dimension, dimensions } );
-				return mark_non_negative(
-				  builder.CreateLoad( i64, extent_address( t, array, dimension ) ) );
+				return mark_non_negative( mark_array_field(
+				  builder.CreateLoad( i64, extent_address( t, array, dimension ) ) ) );
 			}
 			if( not m.params.empty( ) ) {
 				// A one dimensional array has only dimension 0
@@ -410,7 +410,8 @@ namespace daw::basically::ast {
 		if( check::passed_by_pointer( checked_type ) ) {
 			return address;
 		}
-		return state.builder.CreateLoad( state.llvm_type( checked_type ), address );
+		return state.mark_number(
+		  state.builder.CreateLoad( state.llvm_type( checked_type ), address ) );
 	}
 
 	/// Type[count]( args )
