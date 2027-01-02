@@ -1,4 +1,4 @@
-' EXPECT: error a.bas:3: error: In function nosy.f: There is no function helper
+' EXPECT: error a.bas:3:10: error: In function nosy.f: There is no function helper
 import nosy
 
 function helper( ) as Int64

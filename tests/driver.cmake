@@ -790,7 +790,7 @@ expect_error( function_end.bas "function one( ) as Int32\n\treturn 1\nendmacro\n
 
 expect_error( undeclared.bas
               "function Main( args as String[] ) as Int32\n\tvar total = 0\n\treturn count\nendfunction\n"
-							"undeclared.bas:3: error: In function Main: count is not declared\n 3 | \treturn count\n" )
+							"undeclared.bas:3:9: error: In function Main: count is not declared\n 3 | \treturn count\n   | \t       ^\n" )
 expect_error( parse_error.bas
               "function Main( args as String[] ) as Int32\n\tvar x = 1 +\n\treturn 0\nendfunction\n"
               "parse_error.bas:2:13: error: Unexpected token in expression\n 2 | \tvar x = 1 +\n   | \t           ^\n" )
@@ -1282,3 +1282,145 @@ expect_match( atomics.ll "store atomic i64 10, ptr %value release" )
 expect_match( atomics.ll "atomicrmw add ptr %value, i64 2 monotonic" )
 expect_match( atomics.ll "cmpxchg ptr %value, i64 %[0-9]+, i64 20 acq_rel acquire" )
 expect_match( atomics.ll "cmpxchg weak ptr %[^,]+, i64 %[0-9]+, i64 300 monotonic monotonic" )
+
+# --check finds the errors of every function, each once, and writes nothing
+execute_process( COMMAND "${COMPILER}" --check -o checked
+								 "${CMAKE_CURRENT_LIST_DIR}/driver/check_errors.bas"
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 ERROR_VARIABLE errors
+								 RESULT_VARIABLE result )
+if( NOT result EQUAL 1 )
+	message( FATAL_ERROR "--check of check_errors.bas gave ${result}:\n${errors}" )
+endif()
+string( REGEX MATCHALL ": error: In function [A-Za-z]+" found "${errors}" )
+list( TRANSFORM found REPLACE ".* " "" )
+if( NOT found STREQUAL "Typed;UsesTyped;Broken;IsOk;Second" )
+	message( FATAL_ERROR "--check found errors in '${found}':\n${errors}" )
+endif()
+if( EXISTS "${WORK_DIR}/checked" )
+	message( FATAL_ERROR "--check wrote a file" )
+endif()
+
+# --check finds the first syntax error of each declaration, and then checks
+# nothing
+execute_process( COMMAND "${COMPILER}" --check
+								 "${CMAKE_CURRENT_LIST_DIR}/driver/check_syntax.bas"
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 ERROR_VARIABLE errors
+								 RESULT_VARIABLE result )
+if( NOT result EQUAL 1 )
+	message( FATAL_ERROR "--check of check_syntax.bas gave ${result}:\n${errors}" )
+endif()
+string( REGEX MATCHALL "check_syntax.bas:[0-9]+:[0-9]+: error:" found "${errors}" )
+list( TRANSFORM found REPLACE "^[^:]*:([0-9]+):.*$" "\\1" )
+if( NOT found STREQUAL "5;14;24;28;32;37;41;46;47" )
+	message( FATAL_ERROR "--check found syntax errors on lines '${found}':\n${errors}" )
+endif()
+
+# --check=json writes the same as one JSON document, also when nothing is wrong
+function( check_json source expected_result expected_count )
+	execute_process( COMMAND "${COMPILER}" --check=json "${source}"
+									 WORKING_DIRECTORY "${WORK_DIR}"
+									 OUTPUT_VARIABLE out
+									 ERROR_VARIABLE errors
+									 RESULT_VARIABLE result )
+	if( NOT result EQUAL expected_result OR NOT errors STREQUAL "" )
+		message( FATAL_ERROR "--check=json of ${source} gave ${result}:\n${errors}" )
+	endif()
+	string( JSON count LENGTH "${out}" diagnostics )
+	if( NOT count EQUAL expected_count )
+		message( FATAL_ERROR "--check=json of ${source} wrote:\n${out}" )
+	endif()
+	set( check_output "${out}" PARENT_SCOPE )
+endfunction()
+check_json( "${CMAKE_CURRENT_LIST_DIR}/driver/check_syntax.bas" 1 9 )
+foreach( member IN ITEMS "line;5" "column;13" "severity;error"
+				 "message;Unexpected token in expression" )
+	list( GET member 0 name )
+	list( GET member 1 value )
+	string( JSON found GET "${check_output}" diagnostics 0 "${name}" )
+	if( NOT found STREQUAL value )
+		message( FATAL_ERROR "--check=json gave ${name} '${found}', not '${value}'" )
+	endif()
+endforeach()
+check_json( "${SOURCE}" 0 0 )
+
+# A type error is at what is wrong, not only on its line.  --stdin-file gives the
+# text of a file, which need not be on disk
+file( WRITE "${WORK_DIR}/unsaved.in" "function Main( )\n\tvar a = 1 + missing\nendfunction\n" )
+file( WRITE "${WORK_DIR}/saved.bas" "function Main( )\nendfunction\n" )
+foreach( name IN ITEMS saved.bas never_saved.bas )
+	execute_process( COMMAND "${COMPILER}" --check=json "--stdin-file=${name}" ${name}
+									 WORKING_DIRECTORY "${WORK_DIR}"
+									 INPUT_FILE "${WORK_DIR}/unsaved.in"
+									 OUTPUT_VARIABLE out
+									 RESULT_VARIABLE result )
+	if( NOT result EQUAL 1 )
+		message( FATAL_ERROR "--stdin-file=${name} gave ${result}:\n${out}" )
+	endif()
+	foreach( member IN ITEMS "file;${name}" "line;2" "column;14" )
+		list( GET member 0 key )
+		list( GET member 1 value )
+		string( JSON found GET "${out}" diagnostics 0 ${key} )
+		if( NOT found STREQUAL value )
+			message( FATAL_ERROR "--stdin-file=${name} gave ${key} '${found}':\n${out}" )
+		endif()
+	endforeach()
+endforeach()
+
+# A file of a library that comes with the compiler is checked as part of it, not
+# as a program, and is named as it was given
+get_filename_component( std_dir "${SOURCE}/../../../../lib" ABSOLUTE )
+foreach( name IN ITEMS prelude/files.bas std/json/reader.bas )
+	set( library_file "${std_dir}/${name}" )
+	file( READ "${library_file}" text )
+	file( WRITE "${WORK_DIR}/library.in" "${text}\nnamespace std.json\n\tfunction __mistake( ) as Int64\n\t\treturn missing\n\tendfunction\nendnamespace\n" )
+	execute_process( COMMAND "${COMPILER}" --std-dir "${std_dir}" --check=json "--stdin-file=${library_file}" "${library_file}"
+									 INPUT_FILE "${WORK_DIR}/library.in"
+									 OUTPUT_VARIABLE out
+									 RESULT_VARIABLE result )
+	string( JSON count LENGTH "${out}" diagnostics )
+	if( NOT result EQUAL 1 OR NOT count EQUAL 1 )
+		message( FATAL_ERROR "--check of ${name} gave ${result}:\n${out}" )
+	endif()
+	string( JSON found GET "${out}" diagnostics 0 file )
+	if( NOT found STREQUAL library_file )
+		message( FATAL_ERROR "--check of ${name} named '${found}':\n${out}" )
+	endif()
+endforeach()
+
+# --complete lists what can be typed at a position, in a program that is not
+# finished: here, members before the if has its endif
+file( WRITE "${WORK_DIR}/complete.bas" "class Point\n\tvar across = 0\nendclass\n\nfunction Main( )\n\tvar point = Point( )\n\tif point.\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" --complete=7:11 complete.bas
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 OUTPUT_VARIABLE compile_output
+								 RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "--complete gave ${result}:\n${compile_output}" )
+endif()
+string( JSON label GET "${compile_output}" completions 0 label )
+string( JSON detail GET "${compile_output}" completions 0 detail )
+if( NOT label STREQUAL "across" OR NOT detail STREQUAL "Int64" )
+	message( FATAL_ERROR "--complete gave:\n${compile_output}" )
+endif()
+
+# Built in types have members too, such as a vector
+file( WRITE "${WORK_DIR}/vector.bas" "function F( v as std.simd.Float64x8 )\n\tv.\nendfunction\n\nfunction Main( )\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" --complete=2:4 vector.bas
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 OUTPUT_VARIABLE out )
+string( JSON label GET "${out}" completions 0 label )
+if( NOT label STREQUAL "algebraic_add" )
+	message( FATAL_ERROR "--complete of a vector gave:\n${out}" )
+endif()
+
+# The libraries that come with the compiler can be completed in an import
+file( WRITE "${WORK_DIR}/import.bas" "import std.js\n\nfunction Main( )\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" --complete=1:14 import.bas
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 OUTPUT_VARIABLE out )
+string( FIND "${out}" [["label":"json","kind":"module"]] found )
+if( found EQUAL -1 )
+	message( FATAL_ERROR "--complete of an import gave:\n${out}" )
+endif()

@@ -633,6 +633,107 @@ namespace daw::basically::parser::detail {
 		}
 		return true;
 	}
+	namespace {
+		[[nodiscard]] bool is_declaration_modifier( LexValue const &token ) {
+			return token.type == LexTypes::Private or
+			       token.type == LexTypes::Public or token.type == LexTypes::Unsafe or
+			       is_word( token, "export" ) or is_word( token, "noinline" ) or
+			       is_word( token, "customizable" );
+		}
+		[[nodiscard]] bool starts_declaration( LexValue const &token ) {
+			return is_declaration_modifier( token ) or token.type == LexTypes::At or
+			       token.type == LexTypes::Function or
+			       token.type == LexTypes::Class or token.type == LexTypes::Variant or
+			       token.type == LexTypes::Enum or token.type == LexTypes::Operator or
+			       token.type == LexTypes::Const or token.type == LexTypes::Declare or
+			       token.type == LexTypes::Alias or
+			       token.type == LexTypes::Namespace or
+			       token.type == LexTypes::EndNamespace or
+			       is_word( token, "customize" ) or is_word( token, "import" );
+		}
+		/// Moves lex_parts, at a declaration with a syntax error, to where
+		/// parsing can carry on.  A CLASS, VARIANT, ENUM or CUSTOMIZE ends at its
+		/// own end, when that comes before another of them.  Otherwise, as the
+		/// end of the declaration cannot be relied on, it is the next line that
+		/// starts a declaration and is indented no further than this one, so that
+		/// what is inside this one is passed over
+		void skip_declaration( lexer_range &lex_parts ) {
+			auto const size = lex_parts.size( );
+			auto const type_at = [&]( std::size_t n ) {
+				return n < size ? lex_parts[n].type : LexTypes::EndOfFile;
+			};
+			auto const next_line = [&]( std::size_t n ) {
+				while( type_at( n ) != LexTypes::EndOfLine and
+				       type_at( n ) != LexTypes::EndOfFile ) {
+					++n;
+				}
+				while( type_at( n ) == LexTypes::EndOfLine ) {
+					++n;
+				}
+				return n;
+			};
+			auto first = std::size_t{ 0 };
+			while( type_at( first ) == LexTypes::StartOfFile or
+			       type_at( first ) == LexTypes::EndOfLine ) {
+				++first;
+			}
+			if( type_at( first ) == LexTypes::EndOfFile ) {
+				lex_parts.remove_prefix( first );
+				return;
+			}
+			auto const column = lex_parts[first].column;
+			// Its annotations are part of it
+			while( type_at( first ) == LexTypes::At and
+			       type_at( next_line( first ) ) != LexTypes::EndOfFile ) {
+				first = next_line( first );
+			}
+			auto word = first;
+			while( word + 1 < size and is_declaration_modifier( lex_parts[word] ) ) {
+				++word;
+			}
+			auto const kind = type_at( word );
+			bool const is_customize =
+			  word < size and is_word( lex_parts[word], "customize" );
+			if( kind == LexTypes::Class or kind == LexTypes::Variant or
+			    kind == LexTypes::Enum or is_customize ) {
+				for( auto n = next_line( word ); type_at( n ) != LexTypes::EndOfFile;
+				     n = next_line( n ) ) {
+					auto const type = type_at( n );
+					if( is_customize
+					      ? is_word( lex_parts[n], "endcustomize" )
+								: type == ( kind == LexTypes::Class ? LexTypes::EndClass
+								            : kind == LexTypes::Variant
+					                    ? LexTypes::EndVariant
+															: LexTypes::EndEnum ) ) {
+						lex_parts.remove_prefix( next_line( n ) );
+						return;
+					}
+					if( type == LexTypes::Class or type == LexTypes::Variant or
+					    type == LexTypes::Enum or type == LexTypes::Namespace or
+					    type == LexTypes::EndNamespace ) {
+						break;
+					}
+				}
+			}
+			auto n = next_line( word );
+			for( ; type_at( n ) != LexTypes::EndOfFile; n = next_line( n ) ) {
+				if( lex_parts[n].column > column ) {
+					continue;
+				}
+				if( starts_declaration( lex_parts[n] ) ) {
+					break;
+				}
+				if( ( kind == LexTypes::Function and
+				      type_at( n ) == LexTypes::EndFunction ) or
+				    ( kind == LexTypes::Operator and
+				      type_at( n ) == LexTypes::EndOperator ) ) {
+					n = next_line( n );
+					break;
+				}
+			}
+			lex_parts.remove_prefix( n );
+		}
+	} // namespace
 	void parse_top_level( lexer_range &lex_parts, parser_state &state,
 	                      ast::ASTNodeBlock &result, bool is_prelude,
 	                      bool in_namespace ) {
@@ -652,9 +753,13 @@ namespace daw::basically::parser::detail {
 			result.append( std::move( op ) );
 		};
 		auto line = std::uint32_t{ 0 };
+		auto position = impl::source_location{ };
 		auto add = [&]( auto node ) {
 			if( node->line == 0 ) {
 				locate( node, line, state );
+			}
+			if( node->line == position.line ) {
+				mark( node, position );
 			}
 			add_prefix( *node, state );
 			result.append( std::move( node ) );
@@ -666,339 +771,387 @@ namespace daw::basically::parser::detail {
 			                          state.library ) );
 		};
 		while( lex_parts[0].type != LexTypes::EndOfFile ) {
-			line = lex_parts[0].line;
-			state.statement_line = line;
-			state.locals.clear( );
-			state.type_names.clear( );
-			daw_fail_if( is_when_start( lex_parts ),
-			             "when is only supported in a function or a class so far, "
-			             "not at the top level or in a "
-			             "namespace" );
-			auto annotations = parse_annotations( lex_parts, state );
-			bool is_private = false;
-			if( lex_parts[0].type == LexTypes::Private or
-			    lex_parts[0].type == LexTypes::Public ) {
-				// What it applies to was found by collect_names
-				is_private = lex_parts[0].type == LexTypes::Private;
-				lex_parts.remove_prefix( );
-				if( lex_parts[0].type == LexTypes::At ) {
-					for( auto &a : parse_annotations( lex_parts, state ) ) {
-						annotations.push_back( std::move( a ) );
+			// What an error leaves unfinished is put back as it was here
+			auto start = lex_parts;
+			auto const namespaces = state.namespace_stack.size( );
+			auto const blocks = state.open_blocks.size( );
+			auto const warnings = state.warnings.size( );
+			try {
+				line = lex_parts[0].line;
+				position = here( lex_parts, state );
+				state.statement_line = line;
+				state.locals.clear( );
+				state.type_names.clear( );
+				daw_fail_if( is_when_start( lex_parts ),
+				             "when is only supported in a function or a class so far, "
+				             "not at the top level or in a "
+				             "namespace" );
+				auto annotations = parse_annotations( lex_parts, state );
+				bool is_private = false;
+				if( lex_parts[0].type == LexTypes::Private or
+				    lex_parts[0].type == LexTypes::Public ) {
+					// What it applies to was found by collect_names
+					is_private = lex_parts[0].type == LexTypes::Private;
+					lex_parts.remove_prefix( );
+					if( lex_parts[0].type == LexTypes::At ) {
+						for( auto &a : parse_annotations( lex_parts, state ) ) {
+							annotations.push_back( std::move( a ) );
+						}
 					}
+					auto const next = lex_parts[0].type;
+					daw_fail_if(
+					  next != LexTypes::Class and next != LexTypes::Variant and
+					    next != LexTypes::Const and next != LexTypes::Declare and
+					    next != LexTypes::Function and next != LexTypes::Unsafe and
+					    next != LexTypes::Alias and next != LexTypes::Enum and
+					    not is_word( lex_parts[0], "noinline" ) and
+					    not is_word( lex_parts[0], "export" ) and
+					    not is_word( lex_parts[0], "customizable" ),
+					  "private and public only apply to a class, variant, enum, "
+					  "function, const, alias or declare here" );
 				}
-				auto const next = lex_parts[0].type;
-				daw_fail_if( next != LexTypes::Class and next != LexTypes::Variant and
-				               next != LexTypes::Const and next != LexTypes::Declare and
-				               next != LexTypes::Function and
-				               next != LexTypes::Unsafe and next != LexTypes::Alias and
-				               next != LexTypes::Enum and
-				               not is_word( lex_parts[0], "noinline" ) and
-				               not is_word( lex_parts[0], "export" ) and
-				               not is_word( lex_parts[0], "customizable" ),
-				             "private and public only apply to a class, variant, enum, "
-				             "function, const, alias or declare here" );
-			}
-			bool is_exported = false;
-			if( is_word( lex_parts[0], "export" ) ) {
-				daw_fail_if( is_private, "export and private cannot be used together" );
-				lex_parts.remove_prefix( );
-				is_exported = true;
-				auto const next = lex_parts[0].type;
-				daw_fail_if(
-				  next != LexTypes::Class and next != LexTypes::Enum and
-				    next != LexTypes::Function and next != LexTypes::Const and
-				    next != LexTypes::Unsafe and
-				    not is_word( lex_parts[0], "noinline" ),
-				  "export only applies to a function, class, enum or const" );
-			}
-			daw_fail_if( not annotations.empty( ) and
-			               lex_parts[0].type != LexTypes::Class and
-			               not is_word( lex_parts[0], "customizable" ) and
-			               not is_word( lex_parts[0], "customize" ) and
-			               lex_parts[0].type != LexTypes::Variant and
-			               lex_parts[0].type != LexTypes::Enum,
-			             "@annotations at top level are only supported on class, "
-			             "variant and enum declarations" );
-			if( is_word( lex_parts[0], "import" ) ) {
-				daw_fail_if( in_namespace or state.imports_ended,
-				             "An import has to be before everything else in its file" );
-				lex_parts.remove_prefix( );
-				(void)expect_identifier(
-				  lex_parts,
-				  "Expected a library's name after import, which cannot be a keyword" );
-				while( accept( lex_parts, LexTypes::Dot ) ) {
-					(void)expect_identifier(
-					  lex_parts,
-					  "Expected a library's name after ., which cannot be a keyword" );
+				bool is_exported = false;
+				if( is_word( lex_parts[0], "export" ) ) {
+					daw_fail_if( is_private,
+					             "export and private cannot be used together" );
+					lex_parts.remove_prefix( );
+					is_exported = true;
+					auto const next = lex_parts[0].type;
+					daw_fail_if(
+					  next != LexTypes::Class and next != LexTypes::Enum and
+					    next != LexTypes::Function and next != LexTypes::Const and
+					    next != LexTypes::Unsafe and
+					    not is_word( lex_parts[0], "noinline" ),
+					  "export only applies to a function, class, enum or const" );
 				}
-				expect_end_of_statement( lex_parts );
-				continue;
-			}
-			if( lex_parts[0].type != LexTypes::StartOfFile and
-			    lex_parts[0].type != LexTypes::EndOfLine ) {
-				state.imports_ended = true;
-			}
-			if( is_word( lex_parts[0], "noinline" ) ) {
-				lex_parts.remove_prefix( );
-				bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
-				if( accept( lex_parts, LexTypes::Operator ) ) {
-					daw_fail_if( is_exported, "An operator cannot be EXPORTed" );
-					add_operator( is_unsafe, true );
+				daw_fail_if( not annotations.empty( ) and
+				               lex_parts[0].type != LexTypes::Class and
+				               not is_word( lex_parts[0], "customizable" ) and
+				               not is_word( lex_parts[0], "customize" ) and
+				               lex_parts[0].type != LexTypes::Variant and
+				               lex_parts[0].type != LexTypes::Enum,
+				             "@annotations at top level are only supported on class, "
+				             "variant and enum declarations" );
+				if( is_word( lex_parts[0], "import" ) ) {
+					// What looks misplaced after an error may only follow from it
+					daw_fail_if(
+					  ( in_namespace or state.imports_ended ) and not state.has_errors,
+					  "An import has to be before everything else in its file" );
+					lex_parts.remove_prefix( );
+					(void)expect_identifier( lex_parts,
+					                         "Expected a library's name after import, "
+					                         "which cannot be a keyword" );
+					while( accept( lex_parts, LexTypes::Dot ) ) {
+						(void)expect_identifier(
+						  lex_parts,
+						  "Expected a library's name after ., which cannot be a keyword" );
+					}
+					expect_end_of_statement( lex_parts );
 					continue;
 				}
-				check_place( );
-				daw_fail_if(
-				  lex_parts[0].type != LexTypes::Function,
-				  "noinline is only for a function or an operator with a body" );
-				daw_fail_if( is_macro_keyword( lex_parts.pop_front( ) ),
-				             "A macro cannot be noinline, as it is always expanded" );
-				auto f = parse_statement_function( lex_parts,
-				                                   state,
-				                                   ast::Access::Default,
-				                                   is_unsafe,
-				                                   false,
-				                                   is_exported );
-				f->is_noinline = true;
-				add( std::move( f ) );
-				continue;
-			}
-			if( is_word( lex_parts[0], "customizable" ) ) {
-				lex_parts.remove_prefix( );
-				daw_fail_if( lex_parts[0].type != LexTypes::Class,
-				             "customizable is only for a class" );
-				daw_fail_if( is_exported, "A customizable class cannot be EXPORTed" );
-				lex_parts.remove_prefix( );
-				check_place( );
-				add_class_locals( lex_parts, state );
-				daw_fail_if(
-				  not annotations.empty( ),
-				  "@annotations are for customize blocks, not a customizable class" );
-				auto c = parse_statement_class( lex_parts, state, true );
-				add( std::move( c ) );
-				continue;
-			}
-			if( is_word( lex_parts[0], "customize" ) ) {
-				lex_parts.remove_prefix( );
-				check_place( );
-				add_class_locals( lex_parts, state );
-				auto c = parse_statement_customize(
-				  lex_parts,
-				  state,
-				  std::format( "customize#{}", result.body.size( ) ) );
-				c->annotations = std::move( annotations );
-				add( std::move( c ) );
-				continue;
-			}
-			auto const keyword = lex_parts.pop_front( );
-			switch( keyword.type ) {
-			case LexTypes::StartOfFile:
-			case LexTypes::EndOfLine:
-				break;
-			case LexTypes::Namespace: {
-				auto name = std::string(
-				  expect_identifier( lex_parts, "Expected a namespace name" ) );
-				while( accept( lex_parts, LexTypes::Dot ) ) {
-					name += "." + std::string( expect_identifier(
-					                lex_parts, "Expected a namespace name" ) );
+				if( lex_parts[0].type != LexTypes::StartOfFile and
+				    lex_parts[0].type != LexTypes::EndOfLine ) {
+					state.imports_ended = true;
 				}
-				if( not in_namespace and not is_prelude ) {
-					auto const root = name.substr( 0, name.find( '.' ) );
-					daw_fail_if( root == "std" and not state.allow_reserved,
-					             "namespace std is the standard library's, so nothing "
-					             "else can add names to it" );
-				}
-				expect( lex_parts,
-				        LexTypes::EndOfLine,
-				        "Expected end of line after namespace" );
-				state.namespace_stack.push_back( state.prefix( ) + name );
-				parse_top_level( lex_parts, state, result, is_prelude, true );
-				state.namespace_stack.pop_back( );
-				break;
-			}
-			case LexTypes::EndNamespace:
-				daw_fail_if( not in_namespace, "endnamespace without a namespace" );
-				expect_end_of_statement( lex_parts );
-				return;
-			case LexTypes::Alias:
-				if( not parse_namespace_alias( lex_parts, state ) ) {
+				if( is_word( lex_parts[0], "noinline" ) ) {
+					lex_parts.remove_prefix( );
+					bool const is_unsafe = accept( lex_parts, LexTypes::Unsafe );
+					if( accept( lex_parts, LexTypes::Operator ) ) {
+						daw_fail_if( is_exported, "An operator cannot be EXPORTed" );
+						add_operator( is_unsafe, true );
+						continue;
+					}
 					check_place( );
-					add( parse_statement_alias( lex_parts, state, true ) );
+					daw_fail_if(
+					  lex_parts[0].type != LexTypes::Function,
+					  "noinline is only for a function or an operator with a body" );
+					daw_fail_if( is_macro_keyword( lex_parts.pop_front( ) ),
+					             "A macro cannot be noinline, as it is always expanded" );
+					auto f = parse_statement_function( lex_parts,
+					                                   state,
+					                                   ast::Access::Default,
+					                                   is_unsafe,
+					                                   false,
+					                                   is_exported );
+					f->is_noinline = true;
+					add( std::move( f ) );
+					continue;
 				}
-				break;
-			case LexTypes::Class:
-			case LexTypes::Variant: {
-				check_place( );
-				add_class_locals( lex_parts, state );
-				auto c = keyword.type == LexTypes::Variant
-				           ? parse_statement_variant( lex_parts, state )
-				           : parse_statement_class( lex_parts, state );
-				c->is_exported = is_exported;
-				c->annotations = std::move( annotations );
-				auto constants = std::move( c->constants );
-				auto const class_name = c->name;
-				add( std::move( c ) );
-				// A class's CONSTs are at the top level, named Class.name
-				for( auto &k : constants ) {
-					k->owner = class_name;
-					k->name = class_name + "." + k->name;
+				if( is_word( lex_parts[0], "customizable" ) ) {
+					lex_parts.remove_prefix( );
+					daw_fail_if( lex_parts[0].type != LexTypes::Class,
+					             "customizable is only for a class" );
+					daw_fail_if( is_exported, "A customizable class cannot be EXPORTed" );
+					lex_parts.remove_prefix( );
+					check_place( );
+					add_class_locals( lex_parts, state );
+					daw_fail_if(
+					  not annotations.empty( ),
+					  "@annotations are for customize blocks, not a customizable class" );
+					auto c = parse_statement_class( lex_parts, state, true );
+					add( std::move( c ) );
+					continue;
+				}
+				if( is_word( lex_parts[0], "customize" ) ) {
+					lex_parts.remove_prefix( );
+					check_place( );
+					add_class_locals( lex_parts, state );
+					auto c = parse_statement_customize(
+					  lex_parts,
+					  state,
+					  std::format( "customize#{}", result.body.size( ) ) );
+					c->annotations = std::move( annotations );
+					add( std::move( c ) );
+					continue;
+				}
+				auto const keyword = lex_parts.pop_front( );
+				switch( keyword.type ) {
+				case LexTypes::StartOfFile:
+				case LexTypes::EndOfLine:
+					break;
+				case LexTypes::Namespace: {
+					auto name = std::string(
+					  expect_identifier( lex_parts, "Expected a namespace name" ) );
+					while( accept( lex_parts, LexTypes::Dot ) ) {
+						name += "." + std::string( expect_identifier(
+						                lex_parts, "Expected a namespace name" ) );
+					}
+					if( not in_namespace and not is_prelude ) {
+						auto const root = name.substr( 0, name.find( '.' ) );
+						daw_fail_if( root == "std" and not state.allow_reserved,
+						             "namespace std is the standard library's, so nothing "
+						             "else can add names to it" );
+					}
+					expect( lex_parts,
+					        LexTypes::EndOfLine,
+					        "Expected end of line after namespace" );
+					state.namespace_stack.push_back( state.prefix( ) + name );
+					parse_top_level( lex_parts, state, result, is_prelude, true );
+					state.namespace_stack.pop_back( );
+					break;
+				}
+				case LexTypes::EndNamespace:
+					// After an error, its namespace may be what was skipped
+					daw_fail_if( not in_namespace and not state.has_errors,
+					             "endnamespace without a namespace" );
+					expect_end_of_statement( lex_parts );
+					if( not in_namespace ) {
+						continue;
+					}
+					return;
+				case LexTypes::Alias:
+					if( not parse_namespace_alias( lex_parts, state ) ) {
+						check_place( );
+						add( parse_statement_alias( lex_parts, state, true ) );
+					}
+					break;
+				case LexTypes::Class:
+				case LexTypes::Variant: {
+					check_place( );
+					add_class_locals( lex_parts, state );
+					auto c = keyword.type == LexTypes::Variant
+					           ? parse_statement_variant( lex_parts, state )
+					           : parse_statement_class( lex_parts, state );
+					c->is_exported = is_exported;
+					c->annotations = std::move( annotations );
+					auto constants = std::move( c->constants );
+					auto const class_name = c->name;
+					add( std::move( c ) );
+					// A class's CONSTs are at the top level, named Class.name
+					for( auto &k : constants ) {
+						k->owner = class_name;
+						k->name = class_name + "." + k->name;
+						add( std::move( k ) );
+					}
+					break;
+				}
+				case LexTypes::Enum: {
+					check_place( );
+					auto e = parse_statement_enum( lex_parts, state );
+					e->is_exported = is_exported;
+					e->annotations = std::move( annotations );
+					auto names = std::vector<std::pair<std::string, std::uint32_t>>( );
+					for( auto const &v : e->values ) {
+						names.emplace_back( v.name, v.line );
+					}
+					auto const enum_name = e->name;
+					add( std::move( e ) );
+					// Its values are CONSTs at the top level, named Enum.name
+					for( std::size_t n = 0; n < names.size( ); ++n ) {
+						auto value = daw::make_unique<ast::ASTNodeExpressionValueEnum>(
+						  state.prefix( ) + enum_name, n );
+						locate( value, names[n].second, state );
+						auto k = daw::make_unique<ast::ASTNodeStatementConst>(
+						  enum_name + "." + names[n].first, std::move( value ) );
+						locate( k, names[n].second, state );
+						add( std::move( k ) );
+					}
+					break;
+				}
+				case LexTypes::Const: {
+					check_place( );
+					auto k = parse_statement_const( lex_parts, state );
+					k->is_exported = is_exported;
 					add( std::move( k ) );
+					break;
 				}
-				break;
-			}
-			case LexTypes::Enum: {
-				check_place( );
-				auto e = parse_statement_enum( lex_parts, state );
-				e->is_exported = is_exported;
-				e->annotations = std::move( annotations );
-				auto names = std::vector<std::pair<std::string, std::uint32_t>>( );
-				for( auto const &v : e->values ) {
-					names.emplace_back( v.name, v.line );
-				}
-				auto const enum_name = e->name;
-				add( std::move( e ) );
-				// Its values are CONSTs at the top level, named Enum.name
-				for( std::size_t n = 0; n < names.size( ); ++n ) {
-					auto value = daw::make_unique<ast::ASTNodeExpressionValueEnum>(
-					  state.prefix( ) + enum_name, n );
-					locate( value, names[n].second, state );
-					auto k = daw::make_unique<ast::ASTNodeStatementConst>(
-					  enum_name + "." + names[n].first, std::move( value ) );
-					locate( k, names[n].second, state );
-					add( std::move( k ) );
-				}
-				break;
-			}
-			case LexTypes::Const: {
-				check_place( );
-				auto k = parse_statement_const( lex_parts, state );
-				k->is_exported = is_exported;
-				add( std::move( k ) );
-				break;
-			}
-			case LexTypes::Declare:
-				check_place( );
-				add( parse_statement_declare( lex_parts, state ) );
-				break;
-			case LexTypes::Function: {
-				bool const is_macro = is_macro_keyword( keyword );
-				daw_fail_if( is_exported and is_macro, "A macro cannot be EXPORTed" );
-				check_place( );
-				add( parse_statement_function( lex_parts,
-				                               state,
-				                               ast::Access::Default,
-				                               false,
-				                               is_macro,
-				                               is_exported ) );
-				break;
-			}
-			case LexTypes::Operator:
-				add_operator( false );
-				break;
-			case LexTypes::Unsafe:
-				if( lex_parts[0].type == LexTypes::Function ) {
-					bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
+				case LexTypes::Declare:
+					check_place( );
+					add( parse_statement_declare( lex_parts, state ) );
+					break;
+				case LexTypes::Function: {
+					bool const is_macro = is_macro_keyword( keyword );
 					daw_fail_if( is_exported and is_macro, "A macro cannot be EXPORTed" );
 					check_place( );
 					add( parse_statement_function( lex_parts,
 					                               state,
 					                               ast::Access::Default,
-					                               true,
+					                               false,
 					                               is_macro,
 					                               is_exported ) );
-				} else {
-					daw_fail_if( is_exported, "An operator cannot be EXPORTed" );
-					expect( lex_parts,
-					        LexTypes::Operator,
-					        "unsafe must be followed by function or operator" );
-					add_operator( true );
+					break;
 				}
-				break;
-			case LexTypes::ReadOnly:
-				impl::do_error(
-				  "There are no global variables; readonly var is not allowed at the "
-				  "top "
-				  "level.  Use const for constants" );
-			case LexTypes::Var:
-				impl::do_error(
-				  "There are no global variables; var is not allowed at the top "
-				  "level.  Use const for constants" );
-			case LexTypes::Let:
-				impl::do_error( "let is reserved.  Use var to declare a variable" );
-			case LexTypes::Cache:
-				impl::do_error( "cache only applies to class members" );
-			case LexTypes::Unknown:
-			case LexTypes::As:
-			case LexTypes::At:
-			case LexTypes::Block:
-			case LexTypes::Break:
-			case LexTypes::Case:
-			case LexTypes::Catch:
-			case LexTypes::Comma:
-			case LexTypes::Continue:
-			case LexTypes::Default:
-			case LexTypes::Dot:
-			case LexTypes::Else:
-			case LexTypes::ElseIf:
-			case LexTypes::EndBlock:
-			case LexTypes::EndClass:
-			case LexTypes::EndVariant:
-			case LexTypes::EndEnum:
-			case LexTypes::EndFunction:
-			case LexTypes::EndIf:
-			case LexTypes::EndLoop:
-			case LexTypes::EndOfFile:
-			case LexTypes::EndOperator:
-			case LexTypes::EndScope:
-			case LexTypes::EndSwitch:
-			case LexTypes::EndTry:
-			case LexTypes::Equal:
-			case LexTypes::False:
-			case LexTypes::Finally:
-			case LexTypes::For:
-			case LexTypes::ForEach:
-			case LexTypes::Identifier:
-			case LexTypes::If:
-			case LexTypes::In:
-			case LexTypes::Inf:
-			case LexTypes::Integer:
-			case LexTypes::InterpolatedString:
-			case LexTypes::InterpolationEnd:
-			case LexTypes::InterpolationHole:
-			case LexTypes::Intrinsic:
-			case LexTypes::Is:
-			case LexTypes::LeftBracket:
-			case LexTypes::LeftCurlyBracket:
-			case LexTypes::LeftSquareBracket:
-			case LexTypes::Lib:
-			case LexTypes::Loop:
-			case LexTypes::Mutable:
-			case LexTypes::NaN:
-			case LexTypes::Next:
-			case LexTypes::Number:
-			case LexTypes::OperatorPrecedence:
-			case LexTypes::Private:
-			case LexTypes::Public:
-			case LexTypes::Repeat:
-			case LexTypes::Return:
-			case LexTypes::RightBracket:
-			case LexTypes::RightCurlyBracket:
-			case LexTypes::RightSquareBracket:
-			case LexTypes::Step:
-			case LexTypes::String:
-			case LexTypes::Switch:
-			case LexTypes::TailReturn:
-			case LexTypes::Then:
-			case LexTypes::Throw:
-			case LexTypes::To:
-			case LexTypes::True:
-			case LexTypes::Try:
-			case LexTypes::Until:
-			case LexTypes::WEnd:
-			case LexTypes::While:
-			default:
-				impl::do_error(
-				  "Only class, enum, function, operator, alias, const, declare and "
-				  "namespace are allowed at the top level" );
+				case LexTypes::Operator:
+					add_operator( false );
+					break;
+				case LexTypes::Unsafe:
+					if( lex_parts[0].type == LexTypes::Function ) {
+						bool const is_macro = is_macro_keyword( lex_parts.pop_front( ) );
+						daw_fail_if( is_exported and is_macro,
+						             "A macro cannot be EXPORTed" );
+						check_place( );
+						add( parse_statement_function( lex_parts,
+						                               state,
+						                               ast::Access::Default,
+						                               true,
+						                               is_macro,
+						                               is_exported ) );
+					} else {
+						daw_fail_if( is_exported, "An operator cannot be EXPORTed" );
+						expect( lex_parts,
+						        LexTypes::Operator,
+						        "unsafe must be followed by function or operator" );
+						add_operator( true );
+					}
+					break;
+				case LexTypes::ReadOnly:
+					impl::do_error(
+					  "There are no global variables; readonly var is not allowed at the "
+					  "top "
+					  "level.  Use const for constants" );
+				case LexTypes::Var:
+					impl::do_error(
+					  "There are no global variables; var is not allowed at the top "
+					  "level.  Use const for constants" );
+				case LexTypes::Let:
+					impl::do_error( "let is reserved.  Use var to declare a variable" );
+				case LexTypes::Cache:
+					impl::do_error( "cache only applies to class members" );
+				case LexTypes::Unknown:
+				case LexTypes::As:
+				case LexTypes::At:
+				case LexTypes::Block:
+				case LexTypes::Break:
+				case LexTypes::Case:
+				case LexTypes::Catch:
+				case LexTypes::Comma:
+				case LexTypes::Continue:
+				case LexTypes::Default:
+				case LexTypes::Dot:
+				case LexTypes::Else:
+				case LexTypes::ElseIf:
+				case LexTypes::EndBlock:
+				case LexTypes::EndClass:
+				case LexTypes::EndVariant:
+				case LexTypes::EndEnum:
+				case LexTypes::EndFunction:
+				case LexTypes::EndIf:
+				case LexTypes::EndLoop:
+				case LexTypes::EndOfFile:
+				case LexTypes::EndOperator:
+				case LexTypes::EndScope:
+				case LexTypes::EndSwitch:
+				case LexTypes::EndTry:
+				case LexTypes::Equal:
+				case LexTypes::False:
+				case LexTypes::Finally:
+				case LexTypes::For:
+				case LexTypes::ForEach:
+				case LexTypes::Identifier:
+				case LexTypes::If:
+				case LexTypes::In:
+				case LexTypes::Inf:
+				case LexTypes::Integer:
+				case LexTypes::InterpolatedString:
+				case LexTypes::InterpolationEnd:
+				case LexTypes::InterpolationHole:
+				case LexTypes::Intrinsic:
+				case LexTypes::Is:
+				case LexTypes::LeftBracket:
+				case LexTypes::LeftCurlyBracket:
+				case LexTypes::LeftSquareBracket:
+				case LexTypes::Lib:
+				case LexTypes::Loop:
+				case LexTypes::Mutable:
+				case LexTypes::NaN:
+				case LexTypes::Next:
+				case LexTypes::Number:
+				case LexTypes::OperatorPrecedence:
+				case LexTypes::Private:
+				case LexTypes::Public:
+				case LexTypes::Repeat:
+				case LexTypes::Return:
+				case LexTypes::RightBracket:
+				case LexTypes::RightCurlyBracket:
+				case LexTypes::RightSquareBracket:
+				case LexTypes::Step:
+				case LexTypes::String:
+				case LexTypes::Switch:
+				case LexTypes::TailReturn:
+				case LexTypes::Then:
+				case LexTypes::Throw:
+				case LexTypes::To:
+				case LexTypes::True:
+				case LexTypes::Try:
+				case LexTypes::Until:
+				case LexTypes::WEnd:
+				case LexTypes::While:
+				default:
+					impl::do_error(
+					  "Only class, enum, function, operator, alias, const, declare and "
+					  "namespace are allowed at the top level" );
+				}
+			} catch( impl::compile_error &e ) {
+				if( not state.on_error ) {
+					throw;
+				}
+				locate_at_token( e, lex_parts, state.file );
+				state.on_error( e );
+				state.has_errors = true;
+				state.namespace_stack.resize( namespaces );
+				state.open_blocks.resize( blocks );
+				// A variable of an unfinished block may be used after the error
+				state.warnings.erase( state.warnings.begin( ) +
+				                        static_cast<std::ptrdiff_t>( warnings ),
+				                      state.warnings.end( ) );
+				state.loop_depth = 0;
+				state.catch_depth = 0;
+				state.bracket_depth = 0;
+				state.in_point = false;
+				state.in_block = false;
+				state.current_class.clear( );
+				// A namespace that is not ended has had all that is in it parsed
+				auto first = start;
+				while( first[0].type == LexTypes::StartOfFile or
+				       first[0].type == LexTypes::EndOfLine ) {
+					first.remove_prefix( );
+				}
+				if( first[0].type == LexTypes::Namespace and
+				    lex_parts[0].type == LexTypes::EndOfFile ) {
+					continue;
+				}
+				lex_parts = start;
+				skip_declaration( lex_parts );
 			}
 		}
 		daw_fail_if( in_namespace, "Expected endnamespace" );
@@ -1199,7 +1352,9 @@ namespace daw::basically::parser::detail {
 } // namespace daw::basically::parser::detail
 
 namespace daw::basically::parser {
-	ast::ASTNodeBlockPtr parse( sources &all, bool allow_reserved ) {
+	ast::ASTNodeBlockPtr
+	parse( sources &all, bool allow_reserved,
+	       std::function<void( impl::compile_error const & )> on_error ) {
 		if( not allow_reserved ) {
 			// Names starting with __ are the prelude's, such as its utf8proc
 			// intrinsics
@@ -1208,13 +1363,21 @@ namespace daw::basically::parser {
 				if( ast::is_system( file ) ) {
 					continue;
 				}
+				auto given = std::set<std::string>( );
 				for( auto const &part : all.file( file ).tokens ) {
 					impl::error_location =
 					  impl::source_location{ part.line, part.column, file };
-					daw_fail_if( part.type == LexTypes::Identifier and
-					               part.part.starts_with( "__" ),
-					             "Names starting with __ are reserved for the prelude: " +
-					               part.part );
+					if( part.type != LexTypes::Identifier or
+					    not part.part.starts_with( "__" ) or
+					    not given.insert( std::string( part.part ) ).second ) {
+						continue;
+					}
+					auto const message =
+					  "Names starting with __ are reserved for the prelude: " + part.part;
+					if( not on_error ) {
+						impl::do_error( message );
+					}
+					on_error( impl::compile_error( message, impl::error_location ) );
 				}
 			}
 			impl::error_location = { };
@@ -1227,6 +1390,7 @@ namespace daw::basically::parser {
 			// Its own state, so that it only sees what it imports
 			auto state = parser::parser_state( );
 			state.allow_reserved = allow_reserved;
+			state.on_error = on_error;
 			state.sources = &all;
 			state.asm_count = asm_count;
 			detail::register_builtin_operators( state );

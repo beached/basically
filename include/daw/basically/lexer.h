@@ -21,4 +21,6 @@ namespace daw::basically::lexer {
 #if not defined( DAW_BASICALLY_CX_IMPL )
 	daw::vector<LexValue> lexer( daw::string_view source );
 #endif
+	/// Every word that is a keyword, in lower case
+	daw::vector<daw::string_view> keyword_names( );
 } // namespace daw::basically::lexer

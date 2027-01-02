@@ -66,7 +66,7 @@ function Main( ) as Int32
 	while true
 		var prime = primes.receive( )
 		if not prime.has_value( ) then
-			std.io.println( "{} primes below {}, which add up to {}", count, limit, sum )
+			std.io.println( $"{count} primes below {limit}, which add up to {sum}" )
 			return 0
 		endif
 		count = count + 1

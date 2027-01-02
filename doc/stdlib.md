@@ -827,17 +827,33 @@ More of them, each of which is one call of the system:
 
 These are many calls of the system, so one that fails can leave part of it done:
 
-| Function                                  | What it does                                                                                                                                                                                                                 |
-|-------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `std.fs.create_directories( path )`       | Makes the directory, and those above it that are not there                                                                                                                                                                   |
-| `std.fs.remove_tree( path )`              | Removes `path`, and everything in it when it is a directory.  Symbolic links are removed and never followed, even one put in place of a directory while it runs.  A path that ends in `.` or `..`, and the root, are refused |
-| `std.fs.copy_file( source, destination )` | Copies a file's bytes and permissions.  A link is followed                                                                                                                                                                   |
-| `std.fs.copy_tree( source, destination )` | Copies a directory and everything in it.  The links in it are copied as links, and other things than files and directories are refused.  The destination cannot be inside the source                                         |
-| `std.fs.move( source, destination )`      | `rename`, and between file systems a copy and then a removal of `source`                                                                                                                                                     |
+| Function                                  | What it does                                                                                                                                                                         |
+|-------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `std.fs.create_directories( path )`       | Makes the directory, and those above it that are not there                                                                                                                           |
+| `std.fs.copy_file( source, destination )` | Copies a file's bytes and permissions.  A link is followed                                                                                                                           |
+| `std.fs.copy_tree( source, destination )` | Copies a directory and everything in it.  The links in it are copied as links, and other things than files and directories are refused.  The destination cannot be inside the source |
+| `std.fs.move( source, destination )`      | `rename`.  A file or a link can also go to another file system, by a copy and then a removal of `source`; a directory throws with the kind `cross_device`                            |
 
 * None writes over what is there.  `copy_file` and `copy_tree` take a `std.fs.CopyOptions` as a third argument, whose `overwrite` makes them do so. A file is then written under another name and renamed, so it is the old one or the new one.  `copy_tree` does not write through a symbolic link that is inside the destination
 * A failed `copy_file` leaves nothing behind. A failed `copy_tree` leaves what it copied. A failed `move` between file systems can leave both
 * Times, owners and hard links are not kept by a copy, and a sparse file is filled in
+* There is no function that removes a directory with what is in it
+
+These say where things are. They are for Linux only for now, and none makes a directory
+
+| Function                                                        | What it gives                                                                                                                                                                            |
+|-----------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `std.fs.application_path( )`                                    | The file of the program that is running.  One that was removed since can have ` (deleted)` after its name                                                                                |
+| `std.fs.application_directory( )`, `std.fs.application_name( )` | Its directory, and its name as a `std.fs.PathName`                                                                                                                                       |
+| `std.fs.home_directory( )`                                      | `HOME`, or else the user's home as the system has it                                                                                                                                     |
+| `std.fs.temp_directory_path( )`                                 | `TMPDIR`, or else `/tmp`                                                                                                                                                                 |
+| `std.fs.user_config_directory( )`                               | `XDG_CONFIG_HOME`, or else `.config` in the home directory                                                                                                                               |
+| `std.fs.user_data_directory( )`                                 | `XDG_DATA_HOME`, or else `.local/share`                                                                                                                                                  |
+| `std.fs.user_cache_directory( )`                                | `XDG_CACHE_HOME`, or else `.cache`                                                                                                                                                       |
+| `std.fs.user_state_directory( )`                                | `XDG_STATE_HOME`, or else `.local/state`                                                                                                                                                 |
+| `std.fs.get_space_info( path )`                                 | A `std.fs.SpaceInfo` of the file system that `path` is on: `capacity`, `free` and `available`, in bytes.  `free` counts what is kept for the system's own user, and `available` does not |
+
+* A variable that is empty, or not a path with a root, is not used
 
 * A 0 byte, a root where there cannot be one, and the like throw a [`std.fs.FileSystemError`](errors.md#filesystemerror) with `operation` `parse`
 

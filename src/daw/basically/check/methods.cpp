@@ -568,27 +568,11 @@ namespace daw::basically::check::detail {
 	}
 	/// The member functions of integers: an operation, which can say what it
 	/// does when its result does not fit
-	std::optional<checker::integer_method_info>
-	checker::integer_method( std::string_view name ) {
-		enum : unsigned {
-			Plain = 1,
-			Checked = 2,
-			Wrapped = 4,
-			Saturated = 8,
-			Overflowing = 16,
-			Try = 32,
-			Modes = 62
-		};
-		struct entry {
-			std::string_view operation;
-			unsigned forms;
-			IntegerArgument argument;
-			IntegerSign sign;
-			bool only_numbers = false;
-		};
+
+	std::span<checker::integer_operation const> checker::integer_operations( ) {
 		using enum IntegerArgument;
 		using enum IntegerSign;
-		static constexpr entry operations[] = {
+		static constexpr integer_operation operations[] = {
 		  { "add", Modes, SameType, Either },
 		  { "sub", Modes, SameType, Either },
 		  { "mul", Modes, SameType, Either },
@@ -628,9 +612,33 @@ namespace daw::basically::check::detail {
 		  { "ilog2", Plain | Try, None, Either },
 		  { "is_power_of_two", Plain, None, Unsigned },
 		  { "next_power_of_two", Plain | Try, None, Unsigned } };
+		return operations;
+	}
+
+	std::vector<std::string> checker::integer_method_names( ) {
+		auto result = std::vector<std::string>( );
+		for( auto const &e : integer_operations( ) ) {
+			auto const name = std::string( e.operation );
+			if( ( e.forms & Plain ) != 0U ) {
+				result.push_back( name );
+			}
+			for( auto const &[ending, form] : integer_endings ) {
+				if( ( e.forms & form ) != 0U ) {
+					result.push_back( name + std::string( ending ) );
+				}
+			}
+			if( ( e.forms & Try ) != 0U ) {
+				result.push_back( "try_" + name );
+			}
+		}
+		return result;
+	}
+
+	std::optional<checker::integer_method_info>
+	checker::integer_method( std::string_view name ) {
 		auto known = [&]( std::string_view operation,
 		                  unsigned form ) -> std::optional<integer_method_info> {
-			for( auto const &e : operations ) {
+			for( auto const &e : integer_operations( ) ) {
 				if( e.operation == operation and ( e.forms & form ) != 0U ) {
 					return integer_method_info{ e.argument,
 					                            e.sign,
@@ -643,12 +651,7 @@ namespace daw::basically::check::detail {
 		if( name.starts_with( "try_" ) ) {
 			return known( name.substr( 4 ), Try );
 		}
-		constexpr std::pair<std::string_view, unsigned> endings[] = {
-		  { "_checked", Checked },
-		  { "_wrapped", Wrapped },
-		  { "_saturated", Saturated },
-		  { "_overflowing", Overflowing } };
-		for( auto const &[ending, form] : endings ) {
+		for( auto const &[ending, form] : integer_endings ) {
 			if( name.ends_with( ending ) ) {
 				return known( name.substr( 0, name.size( ) - ending.size( ) ), form );
 			}
@@ -1283,6 +1286,10 @@ namespace daw::basically::check::detail {
 		}
 		if( auto *p = ast::dyn_cast<ASTNodeIdentifier>( &e ); p ) {
 			auto const &name = p->identifier_name;
+			if( options->completion and
+			    std::string_view( name ).ends_with( options->completion->marker ) ) {
+				complete_name( name );
+			}
 			if( is_me( name ) ) {
 				if( auto const *decl = find_local( name ); decl ) {
 					// In a lambda made in a member function: the object it captures
@@ -1380,6 +1387,9 @@ namespace daw::basically::check::detail {
 			return t;
 		}
 		if( auto *p = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e ); p ) {
+			if( options->completion and p->member == options->completion->marker ) {
+				complete_member( *p );
+			}
 			if( p->is_variant_payload ) {
 				auto t = check_expr( *p->object, nullptr );
 				auto *ci = t ? class_of( t ) : nullptr;
@@ -2075,6 +2085,8 @@ namespace daw::basically::check::detail {
 		return result;
 	}
 	TypePtr checker::check_expr( ASTNodeExpression &e, TypePtr hint ) {
+		// An error in it is at it, not only somewhere in its statement
+		auto const here = impl::location_scope( e.at );
 		auto const *any_allowed_here = std::exchange( any_allowed, nullptr );
 		auto t = [&] {
 			auto const key =

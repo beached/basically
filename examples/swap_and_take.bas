@@ -33,12 +33,12 @@ endclass
 function Main( ) as Int32
 	var names = { "pear", "apple", "fig" }
 	bubble_sort( names )
-	std.io.println( "{} {} {}", names[0], names[1], names[2] )
+	std.io.println( $"{names[0]} {names[1]} {names[2]}" )
 
 	var batcher as Batcher
 	batcher.add( "first" )
 	batcher.add( "second" )
 	var batch = batcher.next_batch( )
-	std.io.println( "batch of {}, then {}", batch.size( ), batcher.next_batch( ).size( ) )
+	std.io.println( $"batch of {batch.size( )}, then {batcher.next_batch( ).size( )}" )
 	return 0
 endfunction

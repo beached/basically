@@ -197,6 +197,14 @@ namespace daw::basically::check::detail {
 	checker::run_evaluation( std::vector<ASTNode const *> const &expressions ) {
 		while( true ) {
 			prepare_evaluation( expressions );
+			// A function with an error has no code to run
+			if( not failed_functions.empty( ) ) {
+				for( auto const *f : reachable_functions( expressions ) ) {
+					if( failed_functions.contains( f ) ) {
+						throw skipped_check{ };
+					}
+				}
+			}
 			prog.analysed = &analysed;
 			prog.unanalysed = nullptr;
 			auto results = options->evaluate( prog, expressions );
@@ -231,7 +239,7 @@ namespace daw::basically::check::detail {
 		while( not pending.empty( ) ) {
 			auto const *f = pending.back( );
 			pending.pop_back( );
-			if( not result.insert( f ).second ) {
+			if( not result.insert( f ).second or failed_functions.contains( f ) ) {
 				continue;
 			}
 			if( auto const it = fn_reachable_callees.find( f );
@@ -304,6 +312,14 @@ namespace daw::basically::check::detail {
 			auto const counts = [&] {
 				return std::pair{ prog.classes.size( ), prog.functions.size( ) };
 			};
+			// Within the check of a function, the methods of classes are not all
+			// checked: one could need that function, which is not finished.  Those
+			// that a written call names have been checked for it, so only the
+			// ones that can run without one are left
+			bool const within_function =
+			  std::ranges::any_of( states, []( auto const &entry ) {
+				  return entry.second == CheckState::InProgress;
+			  } );
 			for( auto known = std::pair<std::size_t, std::size_t>{ };
 			     known != counts( ); ) {
 				known = counts( );
@@ -324,7 +340,9 @@ namespace daw::basically::check::detail {
 					}
 					if( not ci.decl->generic ) {
 						for( auto *f : class_functions( ci ) ) {
-							if( not f->is_generic( ) ) {
+							if( not f->is_generic( ) and
+							    ( not within_function or f->is_constructor or
+							      f->is_destructor ) ) {
 								ensure_checked( *f );
 							}
 						}
@@ -921,7 +939,9 @@ namespace daw::basically::check::detail {
 				  "class {} is layout union, which cannot be a constant",
 				  type_name( t ) );
 			}
-			if( ci.decl->generic ) {
+			// After an error, the function that would have checked the class's
+			// members may not have got that far
+			if( ci.decl->generic or has_errors( ) ) {
 				ensure_signed( ci );
 				ensure_members_for_construction( ci );
 			}

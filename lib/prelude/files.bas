@@ -60,6 +60,9 @@ namespace std.fs
 		resolve
 		copy
 		move
+		' Finding a standard place, this program, or how full a file system is
+		find
+		get_space
 	endenum
 
 	' What native_code is a number of
@@ -248,6 +251,10 @@ namespace std.fs
 			return "Cannot copy "
 		case std.fs.FileSystemOperation.move
 			return "Cannot move "
+		case std.fs.FileSystemOperation.find
+			return "Cannot find "
+		case std.fs.FileSystemOperation.get_space
+			return "Cannot get the space of "
 		case std.fs.FileSystemOperation.current_directory
 			' Names no path
 			return "Cannot get the current directory"

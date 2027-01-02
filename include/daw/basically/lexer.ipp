@@ -745,6 +745,14 @@ namespace daw::basically::lexer {
 		return result;
 	}
 
+	daw::vector<daw::string_view> keyword_names( ) {
+		auto result = daw::vector<daw::string_view>( );
+		for( auto const &keyword : keywords ) {
+			result.push_back( keyword.name );
+		}
+		return result;
+	}
+
 	bool is_reserved_word( daw::string_view word ) noexcept {
 		return find_keyword( word ) != LexTypes::Identifier;
 	}

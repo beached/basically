@@ -1,6 +1,6 @@
-' PROVIDES: std.fs.remove_tree std.fs.copy_file std.fs.copy_tree std.fs.move std.fs.CopyOptions
+' PROVIDES: std.fs.copy_file std.fs.copy_tree std.fs.move std.fs.CopyOptions
 ' ----------------------------------------------------------------------------
-' Whole trees, copies and moves
+' Copies and moves
 ' ----------------------------------------------------------------------------
 ' Unlike the rest of std.fs, each of these is many calls of the system, so it
 ' can fail with part of it done.  Linux only
@@ -14,133 +14,6 @@ namespace std.fs
 endnamespace
 
 namespace std.fs.private
-	declare function open_in lib "c" alias "openat" ( directory as Int32, name as std.CStringView, flags as Int32 ) as Int32
-	declare function unlink_in lib "c" alias "unlinkat" ( directory as Int32, name as std.CStringView, flags as Int32 ) as Int32
-	declare function directory_of lib "c" alias "fdopendir" ( fd as Int32 ) as Handle
-
-	' The flags to open a directory itself, not a link to one
-	function directory_flags( ) as Int32
-		var directory = 65536 as Int32
-		when std.target.arch = "arm" or std.target.arch = "armeb" or std.target.arch = "thumb" or std.target.arch = "thumbeb" or std.target.arch = "aarch64" or std.target.arch = "aarch64_be" or std.target.arch = "powerpc" or std.target.arch = "powerpcle" or std.target.arch = "powerpc64" or std.target.arch = "powerpc64le" then
-			directory = 16384 as Int32
-		endwhen
-		return __NativeOpenFlags( 0 as Int32, false, false, false, false, true ) | directory
-	endfunction
-
-	' A directory open by its descriptor, and closed when it ends
-	class Listing
-		private var stream as Handle
-
-		' Takes over an open descriptor.  Gives false, and does not, when it
-		' cannot
-		unsafe function attach( fd as Int32 ) as Boolean
-			stream = std.fs.private.directory_of( fd )
-			return not std.is_null( stream )
-		endfunction
-
-		unsafe function next_entry( name as Byte[] mutable, kind as Int32 mutable ) as Boolean
-			return std.platform.linux.next_entry( stream, name, kind )
-		endfunction
-
-		unsafe function ~Listing( )
-			if not std.is_null( stream ) then
-				_ = std.platform.posix.closedir( take( stream ) )
-			endif
-		endfunction
-	endclass
-
-	' Removes name, which is in the open directory parent, and everything in it.
-	' Every step is from an open directory, so one that is swapped for a link
-	' cannot lead out of the tree
-	unsafe function remove_entry( parent as Int32, readonly name as std.CString, readonly shown as String, top as Boolean )
-		when std.target.os = "linux" then
-			if std.fs.private.unlink_in( parent, name, 0 as Int32 ) = 0 as Int32 then
-				return
-			endif
-			var code = __Errno( )
-			' EISDIR
-			if code <> 21 as Int32 then
-				' ENOENT: something else removed it while this ran
-				if code = 2 as Int32 and not top then
-					return
-				endif
-				__FileFailedCode( std.fs.FileSystemOperation.remove, shown, code )
-			endif
-			var fd = std.fs.private.open_in( parent, name, std.fs.private.directory_flags( ) )
-			if fd < 0 as Int32 then
-				__FileFailed( std.fs.FileSystemOperation.remove, shown )
-			endif
-			var names as std.CString[]
-			scope
-				var listing as std.fs.private.Listing
-				if not listing.attach( fd ) then
-					var failed = __Errno( )
-					_ = __CloseFile( fd )
-					__FileFailedCode( std.fs.FileSystemOperation.remove, shown, failed )
-				endif
-				' All the names first, as removing can make a listing skip some
-				loop
-					var bytes as Byte[]
-					var kind = 0 as Int32
-					std.sys.store( std.platform.linux.errno_address( ), 0 as Int32 )
-					if not listing.next_entry( bytes, kind ) then
-						var failed = __Errno( )
-						if failed <> 0 as Int32 then
-							__FileFailedCode( std.fs.FileSystemOperation.remove, shown, failed )
-						endif
-						break
-					endif
-					var dot = 46 as UInt8
-					if bytes[0] as UInt8 = dot and ( bytes.size( ) = 1 or ( bytes.size( ) = 2 and bytes[1] as UInt8 = dot ) ) then
-						continue
-					endif
-					names.append( std.CString( bytes ) )
-				endloop
-				foreach child in names
-					std.fs.private.remove_entry( fd, child, shown + "/" + std.fs.Path( child ).to_display_string( ), false )
-				next
-			endscope
-			' AT_REMOVEDIR
-			if std.fs.private.unlink_in( parent, name, 512 as Int32 ) <> 0 as Int32 then
-				__FileFailed( std.fs.FileSystemOperation.remove, shown )
-			endif
-		endwhen
-	endfunction
-
-	unsafe function remove_all( readonly path as std.fs.Path )
-		when std.target.os = "linux" then
-			var bytes = path.__Native( )
-			var length = bytes.size( )
-			' A / at the end would follow a link
-			while length > 1 and bytes[length - 1] as UInt8 = 47 as UInt8
-				length = length - 1
-			wend
-			var start = length
-			while start > 0 and bytes[start - 1] as UInt8 <> 47 as UInt8
-				start = start - 1
-			wend
-			var units as Byte[]
-			for n = 0 to length
-				units.append( bytes[n] )
-			next
-			var dots = 0
-			for n = start to length
-				if bytes[n] as UInt8 = 46 as UInt8 then
-					dots = dots + 1
-				endif
-			next
-			var last = length - start
-			' Emptying . or .. or the root and then failing would be too late
-			if length > 0 and ( last = 0 or ( dots = last and last <= 2 ) ) then
-				throw std.fs.FileSystemError( std.fs.FileSystemErrorKind.invalid_path, std.fs.FileSystemOperation.remove, path.to_display_string( ), 0 as UInt64, std.fs.ErrorDomain.errno, "Cannot remove " + path.to_display_string( ) + ": ., .. and the root are not removed with what is in them" )
-			endif
-			' AT_FDCWD
-			std.fs.private.remove_entry( -100 as Int32, std.CString( units ), path.to_display_string( ), true )
-		else
-			std.fs.private.unsupported( std.fs.FileSystemOperation.remove, path.to_display_string( ) )
-		endwhen
-	endfunction
-
 	unsafe function fail_copy( kind as std.fs.FileSystemErrorKind, readonly source as std.fs.Path, readonly why as String )
 		throw std.fs.FileSystemError( kind, std.fs.FileSystemOperation.copy, source.to_display_string( ), 0 as UInt64, std.fs.ErrorDomain.errno, "Cannot copy " + source.to_display_string( ) + ": " + why )
 	endfunction
@@ -310,7 +183,8 @@ namespace std.fs.private
 		std.fs.private.copy_contents( source, destination, overwrite )
 	endfunction
 
-	' A rename, and between file systems a copy and then a removal
+	' A rename, and between file systems a copy and then a removal, which a
+	' directory is not given
 	unsafe function move_all( readonly source as std.fs.Path, readonly destination as std.fs.Path )
 		try
 			std.fs.rename( source, destination )
@@ -319,36 +193,22 @@ namespace std.fs.private
 			if e.kind <> std.fs.FileSystemErrorKind.cross_device then
 				throw e
 			endif
+			var type = std.fs.get_info( source, std.fs.LinkPolicy.no_follow ).type
+			if type <> std.fs.FileType.symbolic_link and type <> std.fs.FileType.regular_file then
+				throw e
+			endif
 		endtry
 
-		var info = std.fs.get_info( source, std.fs.LinkPolicy.no_follow )
-		if info.type = std.fs.FileType.symbolic_link then
+		if std.fs.is_symbolic_link( source ) then
 			std.fs.create_symbolic_link( std.fs.read_link( source ), destination )
-		elseif info.type = std.fs.FileType.regular_file then
-			std.fs.private.copy_one( source, destination, false )
-		elseif info.type = std.fs.FileType.directory then
-			' It is this move's to remove only once it has made it
-			std.fs.private.make_for_copy( destination, info, false, std.fs.LinkPolicy.no_follow )
-			try
-				std.fs.private.copy_contents( source, destination, false )
-			catch( e as std.fs.FileSystemError )
-				std.fs.private.remove_all( destination )
-				throw e
-			endtry
 		else
-			std.fs.private.fail_copy( std.fs.FileSystemErrorKind.unsupported_operation, source, "it is not a file, a directory or a link" )
+			std.fs.private.copy_one( source, destination, false )
 		endif
-		std.fs.private.remove_all( source )
+		std.fs.remove_file( source )
 	endfunction
 endnamespace
 
 namespace std.fs
-	' Removes path, and when it is a directory everything in it.  A symbolic link
-	' is removed and not followed.  When it fails, some of it can be gone
-	function remove_tree( readonly path ) where std.fs.private.is_path_like( std.refl.typeof( path ) )
-		std.fs.private.remove_all( std.fs.Path( path ) )
-	endfunction
-
 	' Copies a file's bytes and permissions.  A symbolic link is followed
 	function copy_file( readonly source, readonly destination ) where std.fs.private.is_path_like( std.refl.typeof( source ) ) and std.fs.private.is_path_like( std.refl.typeof( destination ) )
 		std.fs.private.copy_one( std.fs.Path( source ), std.fs.Path( destination ), false )
@@ -368,9 +228,10 @@ namespace std.fs
 		std.fs.private.copy_all( std.fs.Path( source ), std.fs.Path( destination ), options.overwrite )
 	endfunction
 
-	' Gives a file, a link or a directory another name, which must not be taken,
-	' on this or another file system.  To another, it is copied and then removed,
-	' which others can see part of, and which can fail with both there
+	' Gives a file, a link or a directory another name, which must not be taken.
+	' A file or a link can go to another file system: it is copied and then
+	' removed, which others can see part of, and which can fail with both there.
+	' A directory cannot, and throws with the kind cross_device
 	function move( readonly source, readonly destination ) where std.fs.private.is_path_like( std.refl.typeof( source ) ) and std.fs.private.is_path_like( std.refl.typeof( destination ) )
 		std.fs.private.move_all( std.fs.Path( source ), std.fs.Path( destination ) )
 	endfunction

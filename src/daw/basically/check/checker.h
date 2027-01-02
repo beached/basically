@@ -26,6 +26,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -1005,97 +1006,107 @@ namespace daw::basically::check::detail {
 		/// that did not finish are put aside, and the states of the functions
 		/// and classes it was in are restored
 		[[nodiscard]] bool checks( ASTNodeExpression &e );
-		/// Runs check, and gives whether it found no error, undoing what it
-		/// changed when it did
-		template<typename Check>
-		[[nodiscard]] bool attempt( Check check ) {
-			struct counted {
-				unsigned &count;
-				explicit counted( unsigned &c )
-				  : count( c ) {
-					++count;
-				}
-				counted( counted const & ) = delete;
-				counted &operator=( counted const & ) = delete;
-				~counted( ) {
-					--count;
-				}
-			} const counting( attempts );
-			auto const *const saved_bindings = outer_bindings;
-			auto const *const saved_class = outer_class;
-			auto const saved_signature_states = signature_states;
-			auto const saved_checking_members = checking_members;
-			auto const saved_functions = pending_functions;
-			auto const saved_asked = asked_instances.size( );
-			auto const saved_states = states;
-			auto const saved_member_states = member_states;
-			auto const saved_copyable_states = copyable_states;
-			auto const saved_copyable_depth = copyable_depth;
-			auto const saved_copyable_assumed = copyable_assumed;
-			auto const saved_instances = prog.instances.size( );
-			auto const saved_warnings = prog.warnings.size( );
-			auto *const saved_ctx = ctx;
-			auto const saved_scopes = ctx ? ctx->scopes.size( ) : 0U;
-			auto const saved_catches = ctx ? ctx->catches.size( ) : 0U;
-			auto const saved_allow_any = allow_any;
-			auto const *const saved_any_allowed = any_allowed;
-			auto const saved_owner = const_owner;
-			auto *const saved_expansion = ast::current_expansion;
-			auto const saved_serial = next_constant_serial;
-			// They are in the order added, so those of this attempt are the last
-			auto const added = [&] {
-				return std::find_if( pending_constants.begin( ),
-				                     pending_constants.end( ),
-				                     [&]( pending_constant const &p ) {
-					                     return p.serial >= saved_serial;
-				                     } );
-			};
-			try {
-				check( );
-				// The CONSTs of what was checked are part of whether it is valid
-				auto const first = added( );
-				auto made =
-				  std::vector<pending_constant>( first, pending_constants.end( ) );
-				pending_constants.erase( first, pending_constants.end( ) );
-				evaluate_pending( made );
-				if( attempts == 1 ) {
-					for( auto const n : std::exchange( asked_instances, { } ) ) {
-						class_instances[n].used = true;
-					}
-				}
-				return true;
-			} catch( impl::compile_error const &error ) {
-				if( constraint_cycle ) {
-					throw;
-				}
-				invalid_because = error.message;
-			}
-			pending_constants.erase( added( ), pending_constants.end( ) );
+		/// What a check that finds an error has to put back
+		struct check_snapshot {
+			std::vector<std::pair<std::string, TypePtr>> const *bindings;
+			ASTNodeStatementClass const *owner_class;
+			std::map<class_info const *, CheckState> signature_states;
+			unsigned checking_members;
+			std::vector<ASTNodeStatementFunctionUser *> functions;
+			std::size_t asked;
+			std::map<ASTNodeStatementFunctionUser const *, CheckState> states;
+			std::map<class_info const *, CheckState> member_states;
+			std::map<class_info const *, CheckState> copyable_states;
+			std::size_t copyable_depth;
+			bool copyable_assumed;
+			std::size_t instances;
+			std::size_t warnings;
+			function_context *context;
+			std::size_t scopes;
+			std::size_t catches;
+			bool allow_any;
+			ASTNodeExpression const *any_allowed;
+			std::string owner;
+			ast::pack_expansion *expansion;
+			std::size_t serial;
+			std::size_t early_limit;
+			ASTNodeStatementConst const *early_constant;
+			bool defer_evaluation;
+			bool in_contract_clause;
+			bool in_contract_post;
+			bool in_contract_old;
+			std::set<void const *> evaluating_annotations;
+		};
+		[[nodiscard]] check_snapshot take_snapshot( ) const {
+			return check_snapshot{ outer_bindings,
+			                       outer_class,
+			                       signature_states,
+			                       checking_members,
+			                       pending_functions,
+			                       asked_instances.size( ),
+			                       states,
+			                       member_states,
+			                       copyable_states,
+			                       copyable_depth,
+			                       copyable_assumed,
+			                       prog.instances.size( ),
+			                       prog.warnings.size( ),
+			                       ctx,
+			                       ctx ? ctx->scopes.size( ) : 0U,
+			                       ctx ? ctx->catches.size( ) : 0U,
+			                       allow_any,
+			                       any_allowed,
+			                       const_owner,
+			                       ast::current_expansion,
+			                       next_constant_serial,
+			                       early_limit,
+			                       early_constant,
+			                       defer_evaluation,
+			                       in_contract_clause,
+			                       in_contract_post,
+			                       in_contract_old,
+			                       evaluating_annotations };
+		}
+		/// The CONSTs made since serial.  They are in the order added, so they are
+		/// the last
+		[[nodiscard]] auto added_since( std::size_t serial ) {
+			return std::find_if( pending_constants.begin( ),
+			                     pending_constants.end( ),
+			                     [&]( pending_constant const &p ) {
+				                     return p.serial >= serial;
+			                     } );
+		}
+		/// Undoes what a check that found an error changed since before was
+		/// taken: copies that did not finish are put aside, and the states of the
+		/// functions and classes it was in are restored
+		void roll_back( check_snapshot const &before ) {
+			pending_constants.erase( added_since( before.serial ),
+			                         pending_constants.end( ) );
 			// What was checked during the attempt may refer to what it set aside
 			checked_expressions.clear( );
-			ctx = saved_ctx;
-			outer_bindings = saved_bindings;
-			outer_class = saved_class;
+			ctx = before.context;
+			outer_bindings = before.bindings;
+			outer_class = before.owner_class;
 			asked_instances.resize(
-			  std::min( asked_instances.size( ), saved_asked ) );
-			checking_members = saved_checking_members;
-			pending_functions = saved_functions;
+			  std::min( asked_instances.size( ), before.asked ) );
+			checking_members = before.checking_members;
+			pending_functions = before.functions;
 			if( ctx ) {
-				ctx->scopes.resize( saved_scopes );
-				ctx->catches.resize( saved_catches );
+				ctx->scopes.resize( before.scopes );
+				ctx->catches.resize( before.catches );
 			}
-			allow_any = saved_allow_any;
-			any_allowed = saved_any_allowed;
-			const_owner = saved_owner;
-			ast::current_expansion = saved_expansion;
-			prog.warnings.resize( saved_warnings );
+			allow_any = before.allow_any;
+			any_allowed = before.any_allowed;
+			const_owner = before.owner;
+			ast::current_expansion = before.expansion;
+			prog.warnings.resize( before.warnings );
 			// What was being checked when the error came is checked again when
 			// needed, and then reports it
-			auto restore = []( auto &now, auto const &before ) {
+			auto restore = []( auto &now, auto const &earlier ) {
 				for( auto it = now.begin( ); it != now.end( ); ) {
 					if( it->second == CheckState::Done ) {
 						++it;
-					} else if( auto b = before.find( it->first ); b != before.end( ) ) {
+					} else if( auto b = earlier.find( it->first ); b != earlier.end( ) ) {
 						it->second = b->second;
 						++it;
 					} else {
@@ -1104,19 +1115,19 @@ namespace daw::basically::check::detail {
 				}
 			};
 			auto unfinished = std::set<ASTNodeStatementFunctionUser const *>( );
-			for( std::size_t n = saved_instances; n < prog.instances.size( ); ++n ) {
+			for( std::size_t n = before.instances; n < prog.instances.size( ); ++n ) {
 				auto const *f = prog.instances[n].get( );
 				if( auto it = states.find( f );
 				    it == states.end( ) or it->second != CheckState::Done ) {
 					unfinished.insert( f );
 				}
 			}
-			restore( states, saved_states );
-			restore( member_states, saved_member_states );
-			restore( copyable_states, saved_copyable_states );
-			copyable_depth = saved_copyable_depth;
-			copyable_assumed = saved_copyable_assumed;
-			restore( signature_states, saved_signature_states );
+			restore( states, before.states );
+			restore( member_states, before.member_states );
+			restore( copyable_states, before.copyable_states );
+			copyable_depth = before.copyable_depth;
+			copyable_assumed = before.copyable_assumed;
+			restore( signature_states, before.signature_states );
 			for( auto const *f : unfinished ) {
 				states.erase( f );
 			}
@@ -1144,17 +1155,119 @@ namespace daw::basically::check::detail {
 				return unfinished.contains( c.function );
 			} );
 			auto kept = daw::vector<ast::ASTNodeStatementFunctionUserPtr>( );
-			for( std::size_t n = saved_instances; n < prog.instances.size( ); ++n ) {
+			for( std::size_t n = before.instances; n < prog.instances.size( ); ++n ) {
 				if( unfinished.contains( prog.instances[n].get( ) ) ) {
 					discarded.push_back( std::move( prog.instances[n] ) );
 				} else {
 					kept.push_back( std::move( prog.instances[n] ) );
 				}
 			}
-			prog.instances.resize( saved_instances );
+			prog.instances.resize( before.instances );
 			for( auto &f : kept ) {
 				prog.instances.push_back( std::move( f ) );
 			}
+			early_limit = before.early_limit;
+			early_constant = before.early_constant;
+			defer_evaluation = before.defer_evaluation;
+			in_contract_clause = before.in_contract_clause;
+			in_contract_post = before.in_contract_post;
+			in_contract_old = before.in_contract_old;
+			evaluating_annotations = before.evaluating_annotations;
+		}
+		/// Runs check, and gives whether it found no error, undoing what it
+		/// changed when it did
+		template<typename Check>
+		[[nodiscard]] bool attempt( Check check ) {
+			struct counted {
+				unsigned &count;
+				explicit counted( unsigned &c )
+				  : count( c ) {
+					++count;
+				}
+				counted( counted const & ) = delete;
+				counted &operator=( counted const & ) = delete;
+				~counted( ) {
+					--count;
+				}
+			} const counting( attempts );
+			auto const before = take_snapshot( );
+			try {
+				check( );
+				// The CONSTs of what was checked are part of whether it is valid
+				auto const first = added_since( before.serial );
+				auto made =
+				  std::vector<pending_constant>( first, pending_constants.end( ) );
+				pending_constants.erase( first, pending_constants.end( ) );
+				evaluate_pending( made );
+				if( attempts == 1 ) {
+					for( auto const n : std::exchange( asked_instances, { } ) ) {
+						class_instances[n].used = true;
+					}
+				}
+				return true;
+			} catch( impl::compile_error const &error ) {
+				if( constraint_cycle ) {
+					throw;
+				}
+				invalid_because = error.message;
+			}
+			roll_back( before );
+			return false;
+		}
+		// ************************************************************
+		// Carrying on after an error, for check_options::on_error
+		// ************************************************************
+		/// Thrown when something cannot be checked because of an error that was
+		/// already given.  It is not a compile_error, so that nothing takes it to
+		/// be a new one
+		struct skipped_check {};
+		/// The functions that were found to have an error, or to use one that
+		/// does
+		std::set<ASTNodeStatementFunctionUser const *> failed_functions{ };
+		/// The errors given, as a copy of a generic function can find one again
+		std::set<
+		  std::tuple<ast::SourceFile, std::uint32_t, std::uint32_t, std::string>>
+		  given_errors{ };
+		[[nodiscard]] bool has_errors( ) const {
+			return not given_errors.empty( );
+		}
+		/// Whether an error is given to on_error, and checking carries on.  Not
+		/// while only asking whether something checks
+		[[nodiscard]] bool recovers( ) const {
+			return attempts == 0 and static_cast<bool>( options->on_error );
+		}
+		/// Gives error to on_error, unless it was already.  The same one can be
+		/// found again outside of the function, without what names it
+		void give( impl::compile_error const &error ) {
+			for( auto const &[file, line, column, message] : given_errors ) {
+				if( file == error.where.file and line == error.where.line and
+				    column == error.where.column and
+				    message.ends_with( error.message ) ) {
+					return;
+				}
+			}
+			given_errors.emplace(
+			  error.where.file, error.where.line, error.where.column, error.message );
+			options->on_error( error );
+		}
+		/// Runs step, and gives whether it finished.  When an error stops it, and
+		/// errors are recovered from, the error is given and what step changed is
+		/// undone
+		template<typename Step>
+		bool recover( Step step ) {
+			if( not recovers( ) ) {
+				step( );
+				return true;
+			}
+			auto const before = take_snapshot( );
+			try {
+				step( );
+				return true;
+			} catch( impl::compile_error const &error ) {
+				constraint_cycle = false;
+				give( error );
+			} catch( skipped_check const & ) {}
+			roll_back( before );
 			return false;
 		}
 		/// A reflection query that gives a value: its answer is a literal,
@@ -1951,6 +2064,19 @@ namespace daw::basically::check::detail {
 		/// nothing else converts
 		TypePtr check_conversion( ASTNodeExpressionConvert &c, TypePtr from,
 		                          TypePtr to );
+		// In completion.cpp
+		void offer( std::string_view name, std::string_view kind,
+		            std::string detail );
+		[[nodiscard]] static std::string
+		signature_of( ASTNodeStatementFunctionUser const &f );
+		void offer_global( std::string_view name, std::string_view prefix,
+		                   std::string_view kind,
+		                   ASTNodeStatementFunctionUser const *f );
+		void offer_globals( std::string_view prefix );
+		void offer_members( class_info &ci );
+		void offer_std( std::string_view prefix );
+		[[noreturn]] void complete_name( std::string_view name );
+		[[noreturn]] void complete_member( ASTNodeExpressionMemberAccess &access );
 		struct array_method_info {
 			std::string_view name;
 			ArrayMethod method;
@@ -2011,6 +2137,33 @@ namespace daw::basically::check::detail {
 		/// does when its result does not fit
 		[[nodiscard]] static std::optional<integer_method_info>
 		integer_method( std::string_view name );
+		/// The forms an operation on integers has: its plain name, and the ones
+		/// that say what happens when the result does not fit
+		enum : unsigned {
+			Plain = 1,
+			Checked = 2,
+			Wrapped = 4,
+			Saturated = 8,
+			Overflowing = 16,
+			Try = 32,
+			Modes = 62
+		};
+		struct integer_operation {
+			std::string_view operation;
+			unsigned forms;
+			IntegerArgument argument;
+			IntegerSign sign;
+			bool only_numbers = false;
+		};
+		static constexpr std::pair<std::string_view, unsigned> integer_endings[] = {
+		  { "_checked", Checked },
+		  { "_wrapped", Wrapped },
+		  { "_saturated", Saturated },
+		  { "_overflowing", Overflowing } };
+		[[nodiscard]] static std::span<integer_operation const>
+		integer_operations( );
+		/// Every name that integer_method knows
+		[[nodiscard]] static std::vector<std::string> integer_method_names( );
 		[[nodiscard]] static bool has_sign( TypePtr t, IntegerSign sign );
 		/// Whether a type has the member function of integers called name
 		[[nodiscard]] static bool has_integer_method( TypePtr t,

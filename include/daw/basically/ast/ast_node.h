@@ -160,6 +160,9 @@ namespace daw::basically::ast {
 		bool is_noinline_call = false;
 		bool is_always_inline_call = false;
 		bool is_musttail_call = false;
+		/// Where an error about it is, when the parser said.  Only for messages:
+		/// an expression has no line or file of its own
+		impl::source_location at{ };
 
 		explicit constexpr ASTNode( NodeKind k ) noexcept
 		  : kind( k ) {}
@@ -223,6 +226,16 @@ namespace daw::basically::ast {
 		return static_cast<T const &>( n );
 	}
 
+	/// Where an error about a node is: its line has no column when that is all
+	/// that is known
+	[[nodiscard]] constexpr impl::source_location
+	position_of( ASTNode const &node ) {
+		if( node.at.line != 0 ) {
+			return node.at;
+		}
+		return impl::source_location{ node.line, 0, node.file };
+	}
+
 	/// The node's kind, the "type" of its JSON, for error messages
 	[[nodiscard]] inline std::string node_kind( ASTNode const &node ) {
 		auto const json = node.to_json( );
@@ -253,6 +266,7 @@ namespace daw::basically::ast {
 		copy->is_noinline_call = p->is_noinline_call;
 		copy->is_always_inline_call = p->is_always_inline_call;
 		copy->is_musttail_call = p->is_musttail_call;
+		copy->at = p->at;
 		auto *typed = dyn_cast<T>( copy.get( ) );
 		daw_fail_if( not typed, "Clone produced a different kind of node" );
 		(void)copy.release( );
