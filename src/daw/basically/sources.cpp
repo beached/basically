@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <utility>
 #include <string_view>
 #include <system_error>
 
@@ -58,6 +59,8 @@ namespace daw::basically {
 			fs::path prelude_dir;
 			/// The units being loaded, each imported by the one before
 			std::vector<std::size_t> loading{ };
+			/// As load_sources was given it
+			bool every_import = false;
 
 			/// An error for what no part of a file can have, even a comment
 			static void check_unicode( source_text const &file, ast::SourceFile id ) {
@@ -139,17 +142,26 @@ namespace daw::basically {
 						                              : a ) == b;
 					                   } );
 				};
+				auto at_line_start = true;
 				for( std::size_t n = 0; n + 1 < file.tokens.size( ); ++n ) {
 					auto const &token = file.tokens[n];
 					if( token.type == LexTypes::StartOfFile or
 					    token.type == LexTypes::EndOfLine ) {
+						at_line_start = true;
 						continue;
 					}
+					bool const starts_line = std::exchange( at_line_start, false );
 					// They are before everything else, which the parser checks
 					if( token.type != LexTypes::Identifier or
 					    not is_import( token.part ) or
 					    file.tokens[n + 1].type != LexTypes::Identifier ) {
+						if( every_import ) {
+							continue;
+						}
 						break;
+					}
+					if( not starts_line ) {
+						continue;
 					}
 					++n;
 					auto name = file.tokens[n].part;
@@ -615,13 +627,15 @@ namespace daw::basically {
 	void load_sources( std::string const &path,
 	                   std::vector<std::string> const &import_dirs,
 	                   std::string const &prelude_path,
-	                   std::string const &std_dir, sources &result ) {
+	                   std::string const &std_dir, sources &result,
+	                   bool every_import ) {
 		auto const prelude_dir = std_dir.empty( ) ? fs::path( prelude_path )
 		                                          : fs::path( std_dir ) / "prelude";
 		auto const std_library_dir =
 		  std_dir.empty( ) ? fs::path( prelude_path ).parent_path( ) / "std"
 		                   : fs::path( std_dir ) / "std";
 		auto load = loader{ result, import_dirs, prelude_dir };
+		load.every_import = every_import;
 		auto program = path;
 		while( program.size( ) > 1 and program.ends_with( '/' ) ) {
 			// Or its parent would be itself

@@ -133,7 +133,9 @@ namespace daw::basically::check::detail {
 		for( auto const &c : callables ) {
 			// A generic function's typed parameters are resolved too, so calls
 			// can check their arguments against them
-			prepare_signature( *c.function );
+			(void)recover( [&] {
+				prepare_signature( *c.function );
+			} );
 		}
 		for( auto &[t, ci] : prog.classes ) {
 			if( ci.decl->generic ) {
@@ -144,12 +146,20 @@ namespace daw::basically::check::detail {
 				unsigned_classes.insert( &ci );
 				continue;
 			}
-			sign_class( ci );
+			(void)recover( [&] {
+				sign_class( ci );
+			} );
 		}
 		for( auto const &c : callables ) {
 			if( c.is_operator ) {
-				check_library_operator( *c.function );
+				(void)recover( [&] {
+					check_library_operator( *c.function );
+				} );
 			}
+		}
+		// Nothing can be checked against a declaration with an error
+		if( has_errors( ) ) {
+			return;
 		}
 		signatures_ready = true;
 		// The CONSTs worked out while compiling wait until the classes are
@@ -197,29 +207,47 @@ namespace daw::basically::check::detail {
 		}
 		find_string_functions( );
 		instantiate_customizations( );
-		check_main( );
+		(void)recover( [&] {
+			check_main( );
+		} );
 		// callables grows as instances are made, so index rather than iterate
 		for( std::size_t n = 0; n < callables.size( ); ++n ) {
 			auto *f = callables[n].function;
 			// A library's functions are checked when they are used
 			if( not f->is_generic( ) and not is_excluded( *f ) and
 			    not options->files->is_library( f->file ) ) {
-				ensure_checked( *f );
+				(void)recover( [&] {
+					ensure_checked( *f );
+				} );
 			}
 		}
 		for( auto &[t, ci] : prog.classes ) {
-			if( ci.decl->generic ) {
+			// A lambda is checked where it is made.  After an error one can be
+			// left that never was, and it cannot be checked from here
+			if( ci.decl->generic or ( ci.is_lambda and has_errors( ) ) ) {
 				continue;
 			}
 			for( auto *f : class_functions( ci ) ) {
 				if( not f->is_generic( ) and not is_excluded( *f ) ) {
-					ensure_checked( *f );
+					(void)recover( [&] {
+						ensure_checked( *f );
+					} );
 				}
 			}
 		}
-		check_customization_functions( );
-		finish_class_instances( );
-		fill_function_values( );
+		(void)recover( [&] {
+			check_customization_functions( );
+		} );
+		(void)recover( [&] {
+			finish_class_instances( );
+		} );
+		(void)recover( [&] {
+			fill_function_values( );
+		} );
+		// What follows needs the whole program
+		if( has_errors( ) ) {
+			return;
+		}
 		for( auto &[t, ci] : prog.classes ) {
 			(void)compute_needs_destroy( ci );
 		}
@@ -384,7 +412,15 @@ namespace daw::basically::check {
 		auto result = daw::make_unique<program>( );
 		auto c = detail::checker{ *result };
 		c.options = &options;
-		c.run( root );
+		try {
+			try {
+				c.run( root );
+			} catch( detail::checker::skipped_check const & ) {
+				// The error that it follows from has been given to on_error
+			}
+		} catch( detail::checker::skipped_check const & ) {
+			// The error that caused it has been given
+		}
 		return result;
 	}
 } // namespace daw::basically::check

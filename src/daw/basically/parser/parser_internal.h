@@ -754,6 +754,21 @@ namespace daw::basically::parser::detail {
 	/// constructors are named after it, so they are too
 	/// ALIAS name = a namespace, which is not a statement: name then stands
 	/// for the namespace in the rest of the source.  Gives whether it was one
+	/// Places an error that has no better place at the token parsing stopped
+	/// at
+	constexpr void locate_at_token( impl::compile_error &e,
+	                                lexer_range const &lex_parts,
+	                                ast::SourceFile file ) {
+		if( e.located ) {
+			return;
+		}
+		if( not lex_parts.empty( ) ) {
+			e.where =
+			  impl::source_location{ lex_parts[0].line, lex_parts[0].column, file };
+		}
+		e.where.file = file;
+		e.located = true;
+	}
 	/// An error while parsing is at the token parsing stopped at
 	template<typename F>
 	constexpr void at_token( lexer_range const &lex_parts, ast::SourceFile file,
@@ -763,14 +778,7 @@ namespace daw::basically::parser::detail {
 			// Later passes set their own locations
 			impl::error_location = { };
 		} catch( impl::compile_error &e ) {
-			if( not e.located ) {
-				if( not lex_parts.empty( ) ) {
-					e.where = impl::source_location{
-					  lex_parts[0].line, lex_parts[0].column, file };
-				}
-				e.where.file = file;
-				e.located = true;
-			}
+			locate_at_token( e, lex_parts, file );
 			throw;
 		}
 	}

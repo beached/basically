@@ -1282,3 +1282,37 @@ expect_match( atomics.ll "store atomic i64 10, ptr %value release" )
 expect_match( atomics.ll "atomicrmw add ptr %value, i64 2 monotonic" )
 expect_match( atomics.ll "cmpxchg ptr %value, i64 %[0-9]+, i64 20 acq_rel acquire" )
 expect_match( atomics.ll "cmpxchg weak ptr %[^,]+, i64 %[0-9]+, i64 300 monotonic monotonic" )
+
+# --check finds the errors of every function, each once, and writes nothing
+execute_process( COMMAND "${COMPILER}" --check -o checked
+								 "${CMAKE_CURRENT_LIST_DIR}/driver/check_errors.bas"
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 ERROR_VARIABLE errors
+								 RESULT_VARIABLE result )
+if( NOT result EQUAL 1 )
+	message( FATAL_ERROR "--check of check_errors.bas gave ${result}:\n${errors}" )
+endif()
+string( REGEX MATCHALL ": error: In function [A-Za-z]+" found "${errors}" )
+list( TRANSFORM found REPLACE ".* " "" )
+if( NOT found STREQUAL "Typed;UsesTyped;Broken;IsOk;Second" )
+	message( FATAL_ERROR "--check found errors in '${found}':\n${errors}" )
+endif()
+if( EXISTS "${WORK_DIR}/checked" )
+	message( FATAL_ERROR "--check wrote a file" )
+endif()
+
+# --check finds the first syntax error of each declaration, and then checks
+# nothing
+execute_process( COMMAND "${COMPILER}" --check
+								 "${CMAKE_CURRENT_LIST_DIR}/driver/check_syntax.bas"
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 ERROR_VARIABLE errors
+								 RESULT_VARIABLE result )
+if( NOT result EQUAL 1 )
+	message( FATAL_ERROR "--check of check_syntax.bas gave ${result}:\n${errors}" )
+endif()
+string( REGEX MATCHALL "check_syntax.bas:[0-9]+:[0-9]+: error:" found "${errors}" )
+list( TRANSFORM found REPLACE "^[^:]*:([0-9]+):.*$" "\\1" )
+if( NOT found STREQUAL "5;14;24;28;32;37;41;46;47" )
+	message( FATAL_ERROR "--check found syntax errors on lines '${found}':\n${errors}" )
+endif()

@@ -125,9 +125,13 @@ namespace daw::basically {
 	/// the directories in it, and the libraries that come with the compiler are
 	/// the directories in std beside it.  When std_dir is not empty,
 	/// both are read from its prelude and std directories instead.  An error is
-	/// an impl::compile_error, whose place is in result
+	/// an impl::compile_error, whose place is in result.
+	///
+	/// An IMPORT is only looked for before the first other line, unless
+	/// every_import is set, so that a mistake above one does not hide it
 	void load_sources( std::string const &path,
 	                   std::vector<std::string> const &import_dirs,
 	                   std::string const &prelude_path,
-	                   std::string const &std_dir, sources &result );
+	                   std::string const &std_dir, sources &result,
+	                   bool every_import = false );
 } // namespace daw::basically

@@ -314,7 +314,7 @@ namespace daw::basically::check::detail {
 		}
 		switch( states[&f] ) {
 		case CheckState::Done:
-			return;
+			break;
 		case CheckState::InProgress:
 			// One that never returns a value has no result
 			fail_if( not f.result_type and not f.checked_result_type and
@@ -325,8 +325,28 @@ namespace daw::basically::check::detail {
 			                      f.name ) );
 			return;
 		case CheckState::NotStarted:
-			check_function( f );
-			return;
+			// An adapter's error is reworded by what made it, and that of an
+			// intrinsic or C function belongs to its caller
+			if( not recovers( ) or function_adapters.contains( &f ) or
+			    not f.intrinsic.empty( ) or not f.foreign_name.empty( ) ) {
+				check_function( f );
+				return;
+			}
+			if( recover( [&] {
+				    check_function( f );
+			    } ) ) {
+				return;
+			}
+			failed_functions.insert( &f );
+			states[&f] = CheckState::Done;
+			break;
+		}
+		// What calls one with an error can be checked when the type of its result
+		// is known.  Otherwise it is left out
+		if( failed_functions.contains( &f ) and not f.is_constructor and
+		    not f.is_destructor and not f.result_type and
+		    not f.checked_result_type and leaves( f.body.get( ), true, true ) ) {
+			throw skipped_check{ };
 		}
 	}
 	/// The math and vector intrinsics.  Their parameters are generic, so each

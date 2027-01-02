@@ -61,6 +61,11 @@ namespace {
 		     "                      is -fno-verbose-asm\n"
 		     "  --emit-llvm         writes LLVM IR, source.ll\n"
 		     "  --ast               prints the syntax tree as JSON\n"
+		     "  --check             writes nothing, and only reports what is "
+		     "wrong,\n"
+		     "                      carrying on after an error to find those of "
+		     "the\n"
+		     "                      other functions\n"
 		     "  -MD                 also writes the files the output is made from, "
 		     "as\n"
 		     "                      a makefile rule, for make and ninja.  It is "
@@ -386,6 +391,7 @@ int main( int argc, char **argv ) {
 	using daw::basically::compile::OutputKind;
 	using daw::basically::compile::WarnSpills;
 	bool show_ast = false;
+	bool check_only = false;
 	bool allow_reserved = false;
 	bool shared = false;
 	bool static_lib = false;
@@ -415,6 +421,8 @@ int main( int argc, char **argv ) {
 		auto const arg = std::string_view( argv[n] );
 		if( arg == "--ast" ) {
 			show_ast = true;
+		} else if( arg == "--check" ) {
+			check_only = true;
 		} else if( arg == "--allow-reserved" ) {
 			allow_reserved = true;
 		} else if( arg == "-g" ) {
@@ -660,8 +668,22 @@ int main( int argc, char **argv ) {
 	try {
 		auto const &installation = daw::basically::compile::installed_files( );
 		daw::basically::load_sources(
-		  path, import_dirs, installation.prelude, std_dir, files );
-		auto ast = daw::basically::parser::parse( files, allow_reserved );
+		  path, import_dirs, installation.prelude, std_dir, files, check_only );
+		auto error_count = std::size_t{ 0 };
+		auto on_error =
+		  std::function<void( daw::basically::impl::compile_error const & )>( );
+		if( check_only ) {
+			on_error = [&]( daw::basically::impl::compile_error const &e ) {
+				++error_count;
+				report( "error", e.message, e.where, files );
+				print_notes( e.notes, files );
+			};
+		}
+		auto ast = daw::basically::parser::parse( files, allow_reserved, on_error );
+		// With a syntax error, what was skipped would be reported as missing
+		if( error_count != 0 ) {
+			return 1;
+		}
 		if( show_ast ) {
 			std::cout << daw::basically::ast::to_json( ast ) << '\n';
 			return 0;
@@ -714,12 +736,26 @@ int main( int argc, char **argv ) {
 			    daw::basically::compile::installed_files( ).shared_dirs,
 			    const_eval_limit );
 		  };
+		check_options.on_error = on_error;
 		auto program = daw::basically::check::check_program( *ast, check_options );
 		for( auto const &warning : files.warnings ) {
 			report( "warning", warning.message, warning.where, files );
 		}
 		for( auto const &warning : program->warnings ) {
 			report( "warning", warning.message, warning.where, files );
+		}
+		if( check_only ) {
+			if( error_count != 0 ) {
+				return 1;
+			}
+			// Some errors are only found while generating code, which stops at
+			// the first
+			for( auto const &file : files.files ) {
+				compile_options.source_paths.push_back( file.path );
+			}
+			(void)daw::basically::compile::compile_module( *program,
+			                                               compile_options );
+			return 0;
 		}
 		if( write_depfile and
 		    not write_dependencies(

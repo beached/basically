@@ -339,6 +339,11 @@ namespace daw::basically::check {
 		std::function<std::vector<evaluation>(
 		  program const &, std::vector<ast::ASTNode const *> const & )>
 		  evaluate{ };
+		/// Given an error, when checking is to carry on after one and find those
+		/// of the other functions.  Each is given once.  When any was, the
+		/// program is incomplete, and no code can be made from it.  Without it,
+		/// check_program throws the first error
+		std::function<void( impl::compile_error const & )> on_error{ };
 	};
 
 	[[nodiscard]] daw::unique_ptr<program>

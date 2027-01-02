@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -151,6 +152,11 @@ namespace daw::basically::parser {
 		std::size_t asm_count = 0;
 		/// Whether something other than an IMPORT has been parsed in this file
 		bool imports_ended = false;
+
+		/// Given each syntax error, when parsing is to carry on after one
+		std::function<void( impl::compile_error const & )> on_error{ };
+		/// Whether any was
+		bool has_errors = false;
 
 		parser_state( ) = default;
 

@@ -769,7 +769,7 @@ namespace daw::basically::check::detail {
 				ensure_lifetime( ci, false );
 			};
 			if( instance.used ) {
-				finish( );
+				(void)recover( finish );
 			} else if( not attempt( finish ) ) {
 				drop_class( instance.type );
 			}
