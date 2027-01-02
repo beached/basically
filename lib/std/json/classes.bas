@@ -379,11 +379,12 @@ namespace std.json
 	' The same, with an enum as its text
 	const __enum_text = std.json.maps.__Auto( of std.json.__NoAlternative, std.json.__EnumString, std.json.__NoMapping, std.json.__NoAlternative )( )
 
-	' Whether the write of the mapping A takes only where to write and the value
-	function __writes_alone( A as Type const ) as Boolean
+	' Whether the function of that name in the mapping A takes only two things,
+	' and not the mapping for what is inside
+	function __takes_two( A as Type const, readonly name as String ) as Boolean
 		var alone = false
 		foreach f in std.refl.member_functions( A )
-			if f.name = "write" then
+			if f.name = name then
 				foreach o in std.refl.overloads( f )
 					when std.refl.parameter_count( o ) = 2 then
 						alone = true
@@ -392,6 +393,16 @@ namespace std.json
 			endif
 		next
 		return alone
+	endfunction
+
+	' Whether the write of the mapping A takes only where to write and the value
+	function __writes_alone( A as Type const ) as Boolean
+		return std.json.__takes_two( A, "write" )
+	endfunction
+
+	' Whether the parse of the mapping A takes only the type and the reader
+	function __reads_alone( A as Type const ) as Boolean
+		return std.json.__takes_two( A, "parse" )
 	endfunction
 
 	' Whether every mapping of the list L is for something in a T
@@ -1773,7 +1784,11 @@ namespace std.json.maps
 				values.chosen = rest
 				alias Picked = std.refl.typeof( mapping )
 				when std.refl.has_member( Picked, "parse" ) then
-					return mapping.parse( T, reader, values )
+					when std.json.__reads_alone( Picked ) then
+						return mapping.parse( T, reader )
+					else
+						return mapping.parse( T, reader, values )
+					endwhen
 				else
 					const no_parse = std.json.__refuse( "std.json cannot read " + std.refl.typename( T ) + ", as " + std.refl.typename( Picked ) + " has no parse" )
 				endwhen
@@ -2214,9 +2229,13 @@ namespace std.json.maps
 				when std.json.__is_value_mapping( A ) then
 					when std.refl.has_member( A, "parse" ) then
 						var mapping = a
-						var values = std.json.maps.__Auto( of Alt, Text, Chosen, Call )( )
-						values.chosen = chosen
-						return mapping.parse( T, reader, values )
+						when std.json.__reads_alone( A ) then
+							return mapping.parse( T, reader )
+						else
+							var values = std.json.maps.__Auto( of Alt, Text, Chosen, Call )( )
+							values.chosen = chosen
+							return mapping.parse( T, reader, values )
+						endwhen
 					else
 						const no_parse = std.json.__refuse( "std.json cannot read " + std.refl.typename( T ) + ", as " + std.refl.typename( A ) + " has no parse" )
 					endwhen
@@ -3061,9 +3080,13 @@ namespace std.json.maps
 				when std.json.__is_value_mapping( A ) then
 					when std.refl.has_member( A, "write" ) then
 						var mapping = a
-						var values = std.json.maps.__Auto( of Alt, Text, Chosen, Call )( )
-						values.chosen = chosen
-						mapping.write( out, value, values )
+						when std.json.__writes_alone( A ) then
+							mapping.write( out, value )
+						else
+							var values = std.json.maps.__Auto( of Alt, Text, Chosen, Call )( )
+							values.chosen = chosen
+							mapping.write( out, value, values )
+						endwhen
 					else
 						const no_write = std.json.__refuse( "std.json cannot write " + std.refl.typename( T ) + ", as " + std.refl.typename( A ) + " has no write" )
 					endwhen
