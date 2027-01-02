@@ -356,8 +356,7 @@ namespace daw::basically::compile {
 		};
 		auto options = compile_options( );
 		for( auto const *expression : expressions ) {
-			auto const *e =
-			  dynamic_cast<ast::ASTNodeExpression const *>( expression );
+			auto const *e = ast::dyn_cast<ast::ASTNodeExpression>( expression );
 			daw_fail_if( not e, "Only an expression can be worked out" );
 			options.evaluate.push_back( e );
 		}

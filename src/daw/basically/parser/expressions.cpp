@@ -771,7 +771,7 @@ namespace daw::basically::parser::detail {
 				auto expr = parse_expression<LexTypes::Comma, LexTypes::RightBracket>(
 				  lex_parts, state );
 				if( auto const *id =
-				      dynamic_cast<ast::ASTNodeIdentifier const *>( expr.get( ) );
+				      ast::dyn_cast<ast::ASTNodeIdentifier>( expr.get( ) );
 				    id ) {
 					args.push_back( daw::make_unique<ast::ASTNodeExpressionPackForward>(
 					  id->identifier_name ) );
@@ -1317,14 +1317,13 @@ namespace daw::basically::parser::detail {
 	}
 	/// The places that can be assigned to
 	[[nodiscard]] bool is_assignable( ast::ASTNodeExpression const *expr ) {
-		return dynamic_cast<ast::ASTNodeIdentifier const *>( expr ) or
-		       dynamic_cast<ast::ASTNodeExpressionIndex const *>( expr ) or
-		       dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( expr ) or
+		return ast::isa<ast::ASTNodeIdentifier>( expr ) or
+		       ast::isa<ast::ASTNodeExpressionIndex>( expr ) or
+		       ast::isa<ast::ASTNodeExpressionMemberAccess>( expr ) or
 		       // std.refl.member( value, m ), which a FOREACH over std.refl.members
 		       // makes a member
 		       [&] {
-			auto const *r =
-			  dynamic_cast<ast::ASTNodeExpressionReflection const *>( expr );
+			auto const *r = ast::dyn_cast<ast::ASTNodeExpressionReflection>( expr );
 			return r and ( r->query == "member" or r->query == "payload" );
 		}
 		( );

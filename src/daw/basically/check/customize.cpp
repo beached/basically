@@ -75,7 +75,7 @@ namespace daw::basically::check::detail {
 
 		ASTNodeStatementFunctionUser const &
 		user_function( ASTNodeStatementFunction const &f ) {
-			return dynamic_cast<ASTNodeStatementFunctionUser const &>( f );
+			return ast::cast<ASTNodeStatementFunctionUser>( f );
 		}
 
 		/// A type as written, with some of its names replaced
@@ -613,7 +613,7 @@ namespace daw::basically::check::detail {
 				}
 				copy.append_function( point_clone( f ) );
 				prepare( *copy.functions.back( ) );
-				dynamic_cast<ASTNodeStatementFunctionUser &>( *copy.functions.back( ) )
+				ast::cast<ASTNodeStatementFunctionUser>( *copy.functions.back( ) )
 				  .from_point = true;
 				continue;
 			}
@@ -805,8 +805,7 @@ namespace daw::basically::check::detail {
 	void checker::check_replaced_functions( class_info &ci ) {
 		auto const &c = *ci.decl;
 		for( auto const &[function, shadow_ptr] : c.replaced_functions ) {
-			auto &shadow =
-			  dynamic_cast<ASTNodeStatementFunctionUser &>( *shadow_ptr );
+			auto &shadow = ast::cast<ASTNodeStatementFunctionUser>( *shadow_ptr );
 			auto const &f = user_function( *function );
 			auto const here = impl::location_scope( f.line, f.file );
 			auto const differs = [&]( std::string const &what ) {

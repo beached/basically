@@ -77,8 +77,8 @@ namespace daw::basically::compile {
 			}
 			saved.emplace_back( &param, std::exchange( storage[&param], val ) );
 		}
-		auto const &ret = dynamic_cast<ast::ASTNodeStatementReturn const &>(
-		  *getter.body->body[0] );
+		auto const &ret =
+		  ast::cast<ast::ASTNodeStatementReturn>( *getter.body->body[0] );
 		auto const result_t = getter.checked_result_type;
 		llvm::Value *result = nullptr;
 		if( check::is_object( result_t ) ) {

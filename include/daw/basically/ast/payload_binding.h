@@ -23,12 +23,11 @@ namespace daw::basically::ast {
 	/// The binding a declaration is, with a null source when it is not one
 	[[nodiscard]] inline payload_binding
 	as_payload_binding( ASTNode const *decl ) {
-		if( auto const *c = dynamic_cast<ASTNodeSwitchCase const *>( decl );
+		if( auto const *c = dyn_cast<ASTNodeSwitchCase>( decl );
 		    c and c->binding_source ) {
 			return { c->binding_source, c->binding_mutable, &c->binding_name };
 		}
-		if( auto const *i =
-		      dynamic_cast<ASTNodeStatementIfElseEndIf const *>( decl );
+		if( auto const *i = dyn_cast<ASTNodeStatementIfElseEndIf>( decl );
 		    i and i->variant_binding_expr ) {
 			return { i->variant_binding_expr,
 			         i->variant_binding_mutable,

@@ -795,7 +795,7 @@ namespace daw::basically::parser::detail {
 				op->m_func->access = access;
 				op->m_func->is_noinline = is_noinline;
 				op->m_func->is_implicit = is_implicit;
-				if( auto *user_fn = dynamic_cast<ast::ASTNodeStatementFunctionUser *>(
+				if( auto *user_fn = ast::dyn_cast<ast::ASTNodeStatementFunctionUser>(
 				      op->m_func.get( ) );
 				    user_fn ) {
 					user_fn->annotations = std::move( annotations );
@@ -1013,7 +1013,7 @@ namespace daw::basically::parser::detail {
 			op->m_func->access = access;
 			op->m_func->is_noinline = is_noinline;
 			op->m_func->is_implicit = is_implicit;
-			if( auto *user_fn = dynamic_cast<ast::ASTNodeStatementFunctionUser *>(
+			if( auto *user_fn = ast::dyn_cast<ast::ASTNodeStatementFunctionUser>(
 			      op->m_func.get( ) );
 			    user_fn ) {
 				user_fn->annotations = std::move( annotations );

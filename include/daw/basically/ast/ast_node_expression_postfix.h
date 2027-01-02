@@ -328,7 +328,7 @@ namespace daw::basically::ast {
 		                 std::size_t dimensions ) const {
 			for( auto const &e : elements ) {
 				if( dimensions > 1 ) {
-					dynamic_cast<ASTNodeExpressionArrayLiteral const &>( *e ).add_leaves(
+					cast<ASTNodeExpressionArrayLiteral>( *e ).add_leaves(
 					  result, dimensions - 1 );
 				} else {
 					result.push_back( e.get( ) );

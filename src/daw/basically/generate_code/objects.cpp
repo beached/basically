@@ -954,9 +954,7 @@ namespace daw::basically::compile {
 		}
 		if( auto const *c = ast::dyn_cast<ast::ASTNodeExpressionCall>( &e ); c ) {
 			build_array(
-			  dynamic_cast<ast::ASTNodeExpressionIndex const &>( *c->callee ),
-			  c,
-			  dest );
+			  ast::cast<ast::ASTNodeExpressionIndex>( *c->callee ), c, dest );
 			return;
 		}
 		if( auto const *s = ast::dyn_cast<ast::ASTNodeExpressionValueString>( &e );

@@ -802,15 +802,58 @@ namespace daw::basically::check::detail {
 			return;
 		}
 		auto walk = throw_walk( );
+		auto const &fns = analysed_functions( );
+		auto prev_changed =
+		  std::unordered_set<ASTNodeStatementFunctionUser const *>( );
+		auto next_changed =
+		  std::unordered_set<ASTNodeStatementFunctionUser const *>( );
+		auto fn_problems =
+		  std::unordered_map<ASTNodeStatementFunctionUser const *, std::string>( );
+		bool first_pass = true;
 		bool changed = true;
 		while( changed ) {
 			changed = false;
-			walk.problems.clear( );
-			for( auto const *f : analysed_functions( ) ) {
+			next_changed.clear( );
+			for( auto const *f : fns ) {
+				auto cached = fn_body_callees.find( f );
+				bool const is_special =
+				  f->intrinsic == "task_take" or f->intrinsic == "isolated_throw";
+				if( not first_pass and not is_special and
+				    cached != fn_body_callees.end( ) ) {
+					bool dep_changed = false;
+					for( auto const *callee : cached->second ) {
+						if( prev_changed.contains( callee ) ) {
+							dep_changed = true;
+							break;
+						}
+					}
+					if( not dep_changed ) {
+						continue;
+					}
+				}
 				auto thrown = type_set( );
 				auto slot = type_set( );
 				walk.slot = &slot;
+				walk.problems.clear( );
+				auto direct = std::vector<ASTNodeStatementFunctionUser const *>( );
+				bool const collect = cached == fn_body_callees.end( );
+				walk.callees = collect ? &direct : nullptr;
 				throws_of( f->body.get( ), thrown, walk );
+				walk.callees = nullptr;
+				if( collect ) {
+					if( auto const st = states.find( f );
+					    st != states.end( ) and st->second == CheckState::Done ) {
+						std::sort( direct.begin( ), direct.end( ) );
+						direct.erase( std::unique( direct.begin( ), direct.end( ) ),
+						              direct.end( ) );
+						fn_body_callees.emplace( f, std::move( direct ) );
+					}
+				}
+				if( walk.problems.empty( ) ) {
+					fn_problems.erase( f );
+				} else {
+					fn_problems[f] = walk.problems.front( );
+				}
 				if( f->intrinsic == "task_take" ) {
 					// What any task with this type of result can throw
 					for( auto const &[t, adapter] : task_adapters ) {
@@ -843,12 +886,19 @@ namespace daw::basically::check::detail {
 				    known_slot.size( ) != slot.size( ) ) {
 					known = std::move( thrown );
 					known_slot = std::move( slot );
+					next_changed.insert( f );
 					changed = true;
 				}
 			}
+			first_pass = false;
+			prev_changed.swap( next_changed );
 		}
-		if( not walk.problems.empty( ) ) {
-			fail( walk.problems.front( ) );
+		if( not fn_problems.empty( ) ) {
+			for( auto const *f : fns ) {
+				if( auto const it = fn_problems.find( f ); it != fn_problems.end( ) ) {
+					fail( it->second );
+				}
+			}
 		}
 		for( auto const &[t, adapter] : task_adapters ) {
 			auto const it = prog.throws.find( adapter );

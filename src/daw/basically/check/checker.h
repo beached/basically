@@ -27,10 +27,18 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
+
+#define fail_if( Condition, ... )                       \
+	do {                                                  \
+		if( static_cast<bool>( Condition ) ) [[unlikely]] { \
+			fail( __VA_ARGS__ );                              \
+		}                                                   \
+	} while( false )
 
 namespace daw::basically::check::detail {
 	using namespace daw::basically::ast;
@@ -223,6 +231,35 @@ namespace daw::basically::check::detail {
 		program &prog;
 		check_options const *options = nullptr;
 		std::vector<callable> callables{ };
+		struct string_hash {
+			using is_transparent = void;
+			std::size_t operator( )( std::string_view sv ) const noexcept {
+				return std::hash<std::string_view>{ }( sv );
+			}
+			std::size_t operator( )( std::string const &s ) const noexcept {
+				return std::hash<std::string_view>{ }( s );
+			}
+		};
+		std::unordered_map<std::string, std::vector<callable>, string_hash,
+		                   std::equal_to<>>
+		  callables_by_name{ };
+		std::unordered_map<TypePtr, class_info *> class_by_type{ };
+		std::unordered_map<std::string, TypePtr, string_hash, std::equal_to<>>
+		  class_by_name{ };
+		std::unordered_map<ASTNodeStatementFunctionUser const *,
+		                   std::vector<ASTNodeStatementFunctionUser const *>>
+		  fn_reachable_callees{ };
+		std::unordered_map<ASTNodeStatementFunctionUser const *,
+		                   std::vector<ASTNodeStatementFunctionUser const *>>
+		  fn_body_callees{ };
+		std::unordered_map<ASTNodeStatementClass const *, class_info *>
+		  class_by_decl{ };
+		std::unordered_map<std::string, TypePtr, string_hash, std::equal_to<>>
+		  enum_by_name{ };
+		void add_callable( callable c ) {
+			callables_by_name[c.name].push_back( c );
+			callables.push_back( std::move( c ) );
+		}
 		/// Top level ALIAS and CONST
 		scope globals{ };
 		std::map<ASTNodeStatementFunctionUser const *, CheckState> states{ };
@@ -307,7 +344,6 @@ namespace daw::basically::check::detail {
 		// Errors
 		// ************************************************************
 		[[noreturn]] void fail( std::string const &message ) const;
-		void fail_if( bool condition, std::string const &message ) const;
 		[[nodiscard]] bool
 		is_operator( ASTNodeStatementFunctionUser const &f ) const;
 		static std::string type_name( TypePtr t );
@@ -333,6 +369,7 @@ namespace daw::basically::check::detail {
 		std::set<ASTNodeExpression const *> assigned_places{ };
 		/// For each variable a lambda captures, the variable outside it
 		std::map<ASTNode const *, ASTNodeExpression const *> capture_sources{ };
+		bool capture_sources_dirty = false;
 		/// What a LIB function's declaration says beyond its parameters and
 		/// result, by name: its result's LENGTH parameter and FREE function, the
 		/// parameters that are another's LENGTH, which callers do not pass, and
@@ -1092,6 +1129,16 @@ namespace daw::basically::check::detail {
 			drop_cached( expansions );
 			drop_cached( specializations );
 			drop_cached( bound_types );
+			for( auto const &c : callables ) {
+				if( unfinished.contains( c.function ) ) {
+					if( auto it = callables_by_name.find( c.name );
+					    it != callables_by_name.end( ) ) {
+						std::erase_if( it->second, [&]( callable const &e ) {
+							return unfinished.contains( e.function );
+						} );
+					}
+				}
+			}
 			std::erase_if( callables, [&]( callable const &c ) {
 				return unfinished.contains( c.function );
 			} );
@@ -2047,7 +2094,7 @@ namespace daw::basically::check::detail {
 		/// and FALSE, values known from types, comparisons of constants, and
 		/// NOT, AND, OR and XOR of them
 		[[nodiscard]] static std::optional<bool>
-		constant_condition( ASTNodeExpression const &e );
+		constant_condition( ASTNodeExpression const &e, unsigned depth = 0 );
 		/// Whether a BREAK in n can leave the loop n is in.  BREAKs in nested
 		/// loops leave those loops, and a branch whose condition is a constant
 		/// is only counted when it can run

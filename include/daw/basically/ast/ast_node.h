@@ -211,6 +211,18 @@ namespace daw::basically::ast {
 		                                            : nullptr;
 	}
 
+	template<typename T>
+	[[nodiscard]] constexpr T &cast( ASTNode &n ) {
+		daw_fail_if( not T::classof( &n ), "Unexpected AST node kind" );
+		return static_cast<T &>( n );
+	}
+
+	template<typename T>
+	[[nodiscard]] constexpr T const &cast( ASTNode const &n ) {
+		daw_fail_if( not T::classof( &n ), "Unexpected AST node kind" );
+		return static_cast<T const &>( n );
+	}
+
 	/// The node's kind, the "type" of its JSON, for error messages
 	[[nodiscard]] inline std::string node_kind( ASTNode const &node ) {
 		auto const json = node.to_json( );
@@ -241,7 +253,7 @@ namespace daw::basically::ast {
 		copy->is_noinline_call = p->is_noinline_call;
 		copy->is_always_inline_call = p->is_always_inline_call;
 		copy->is_musttail_call = p->is_musttail_call;
-		auto *typed = dynamic_cast<T *>( copy.get( ) );
+		auto *typed = dyn_cast<T>( copy.get( ) );
 		daw_fail_if( not typed, "Clone produced a different kind of node" );
 		(void)copy.release( );
 		return daw::unique_ptr<T>( typed );

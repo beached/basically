@@ -684,8 +684,7 @@ namespace daw::basically::check::detail {
 			                           : &generic;
 			foreign_call[result] = impl::error_location;
 		}
-		callables.push_back(
-		  callable{ generic.name, is_operator( generic ), result } );
+		add_callable( callable{ generic.name, is_operator( generic ), result } );
 		prog.instances.push_back( std::move( copy ) );
 		instance_cache[key] = result;
 		prepare_signature( *result );
@@ -748,17 +747,21 @@ namespace daw::basically::check::detail {
 		auto named = std::vector<ASTNodeStatementFunctionUser *>( );
 		auto not_deduced = std::string( );
 		// Making a copy for types can add to callables, so they are found first
-		for( auto const &c : callables ) {
-			// The prelude's std.Function calls the program's callables
-			if( not want_operator and is_hidden( *c.function ) and
-			    not function_adapters.contains( c.function ) ) {
-				continue;
-			}
-			if( c.name == name and c.is_operator == want_operator and
-			    ( c.function->takes_types( ) or not type_args.empty( ) or
-			      accepts_count( *c.function, args.size( ) ) ) and
-			    not is_instance( *c.function ) ) {
-				named.push_back( c.function );
+		if( auto const it = callables_by_name.find( name );
+		    it != callables_by_name.end( ) ) {
+			for( auto const &c : it->second ) {
+				if( c.is_operator != want_operator or is_instance( *c.function ) ) {
+					continue;
+				}
+				// The prelude's std.Function calls the program's callables
+				if( not want_operator and is_hidden( *c.function ) and
+				    not function_adapters.contains( c.function ) ) {
+					continue;
+				}
+				if( c.function->takes_types( ) or not type_args.empty( ) or
+				    accepts_count( *c.function, args.size( ) ) ) {
+					named.push_back( c.function );
+				}
 			}
 		}
 		for( auto *f : named ) {

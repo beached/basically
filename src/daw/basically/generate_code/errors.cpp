@@ -660,13 +660,13 @@ namespace daw::basically::compile {
 
 	void
 	generate_code_state::ensure_object_functions_declared( check::TypePtr t ) {
-		if( not evaluating ) {
+		if( not lazy_codegen ) {
 			return;
 		}
 		if( not declared_object_types.insert( t ).second ) {
 			return;
 		}
-		if( t->number ) {
+		if( not t or t->number ) {
 			return;
 		}
 		auto inner = t;
@@ -678,13 +678,41 @@ namespace daw::basically::compile {
 		}
 		auto *ptr = llvm::PointerType::getUnqual( ctx );
 		auto *void_t = llvm::Type::getVoidTy( ctx );
-		auto declare = [&]( std::string const &name, unsigned params ) {
+		auto const &layout = module->getDataLayout( );
+		auto mark_ptr = [&]( llvm::Function *fn,
+		                     unsigned index,
+		                     llvm::Type *pointee,
+		                     bool writable ) {
+			fn->addParamAttr( index, llvm::Attribute::NonNull );
+			fn->addParamAttr( index, llvm::Attribute::NoUndef );
+			fn->addParamAttr( index,
+			                  llvm::Attribute::getWithAlignment(
+			                    ctx, layout.getABITypeAlign( pointee ) ) );
+			if( auto const bytes =
+			      layout.getTypeAllocSize( pointee ).getFixedValue( );
+			    bytes > 0 ) {
+				fn->addParamAttr(
+				  index, llvm::Attribute::getWithDereferenceableBytes( ctx, bytes ) );
+			}
+			if( writable ) {
+				fn->addParamAttr( index, llvm::Attribute::Writable );
+			}
+		};
+		auto declare = [&]( std::string const &name,
+		                    unsigned params,
+		                    llvm::Type *pointee = nullptr ) {
 			auto *fn = llvm::Function::Create(
 			  llvm::FunctionType::get(
 			    void_t, std::vector<llvm::Type *>( params, ptr ), false ),
 			  llvm::Function::InternalLinkage,
 			  name,
 			  module.get( ) );
+			if( pointee and not evaluating ) {
+				mark_ptr( fn, 0, pointee, true );
+				if( params > 1 ) {
+					mark_ptr( fn, 1, pointee, false );
+				}
+			}
 			pending_object_fn_types.emplace( fn, t );
 			return fn;
 		};
@@ -726,13 +754,14 @@ namespace daw::basically::compile {
 		           it != prog->classes.end( ) ) {
 			auto const &ci = it->second;
 			auto const &name = ci.decl->name;
-			init_functions[t] = declare( name + ".$init", 1 );
-			copy_functions[t] = declare( name + ".$copy", 2 );
+			auto *pointee = class_type( t );
+			init_functions[t] = declare( name + ".$init", 1, pointee );
+			copy_functions[t] = declare( name + ".$copy", 2, pointee );
 			if( ci.is_lambda and not ci.captures.empty( ) ) {
-				leave_functions[t] = declare( name + ".$leave", 2 );
+				leave_functions[t] = declare( name + ".$leave", 2, pointee );
 			}
 			if( ci.needs_destroy ) {
-				destroy_functions[t] = declare( name + ".$destroy", 1 );
+				destroy_functions[t] = declare( name + ".$destroy", 1, pointee );
 			}
 		}
 	}

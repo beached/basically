@@ -21,12 +21,30 @@ namespace daw::basically::check::detail {
 	/// CONST of one
 	bool checker::constant_element( ASTNodeExpression const &e ) {
 		if( is_untyped_literal( e ) or
+		    ast::dyn_cast<ASTNodeExpressionValueInteger>( &e ) or
+		    ast::dyn_cast<ASTNodeExpressionValueFloat>( &e ) or
 		    ast::dyn_cast<ASTNodeExpressionValueBoolean>( &e ) or
 		    ast::dyn_cast<ASTNodeExpressionValueEnum>( &e ) ) {
 			return true;
 		}
 		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return constant_element( *b->expression );
+		}
+		if( auto const *cv = ast::dyn_cast<ASTNodeExpressionConvert>( &e );
+		    cv and not cv->target and cv->checked_type and
+		    not is_object( cv->checked_type ) and
+		    not is_enum( cv->checked_type ) and
+		    get_type_info( cv->checked_type ).kind != TypeKind::CodePoint and
+		    cv->expression->checked_type ) {
+			if( is_integer( cv->checked_type ) and
+			    is_numeric( cv->expression->checked_type ) ) {
+				auto const value = literal_value( *cv->expression );
+				return value and integer_fits( *value, cv->checked_type );
+			}
+			if( implicitly_convertible( cv->expression->checked_type,
+			                            cv->checked_type ) ) {
+				return constant_element( *cv->expression );
+			}
 		}
 		if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( &e ); i ) {
 			auto const *c = ast::dyn_cast<ASTNodeStatementConst>( i->declaration );
@@ -1874,9 +1892,9 @@ namespace daw::basically::check::detail {
 			any_allowed = p->expression.get( );
 			auto t =
 			  is_value
-			    ? resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>(
-			        *dynamic_cast<ASTNodeExpressionReflection &>( *p->expression )
-			           .params[0] ) )
+			           ? resolve_type( ast::cast<ASTNodeExpressionTypeName>(
+			               *ast::cast<ASTNodeExpressionReflection>( *p->expression )
+			                  .params[0] ) )
 			    : check_expr( *p->expression, nullptr );
 			p->expression->checked_type = t;
 			fail_if( not t, "is needs an expression with a value" );

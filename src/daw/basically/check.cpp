@@ -82,13 +82,13 @@ namespace daw::basically::check::detail {
 		for( auto &item : root.body ) {
 			ASTNode *node = item.get( );
 			if( auto *f = ast::dyn_cast<ASTNodeStatementFunctionUser>( node ); f ) {
-				callables.push_back( callable{ f->name, false, f } );
+				add_callable( callable{ f->name, false, f } );
 			} else if( auto *o = ast::dyn_cast<ASTNodeStatementOperator>( node );
 			           o ) {
 				auto *op_fn =
 				  ast::dyn_cast<ASTNodeStatementFunctionUser>( o->m_func.get( ) );
 				fail_if( not op_fn, "Unexpected operator definition" );
-				callables.push_back( callable{ op_fn->name, true, op_fn } );
+				add_callable( callable{ op_fn->name, true, op_fn } );
 			} else if( auto *d = ast::dyn_cast<ASTNodeStatementDeclare>( node );
 			           d and d->is_variable ) {
 				// Named as a CONST is, and not something that can be called
@@ -102,7 +102,7 @@ namespace daw::basically::check::detail {
 					             type_name( d->checked_type ) ) );
 				declare( d->name, d );
 			} else if( d ) {
-				callables.push_back( callable{ d->name, false, make_declared( *d ) } );
+				add_callable( callable{ d->name, false, make_declared( *d ) } );
 			} else if( ast::dyn_cast<ASTNodeStatementAlias>( node ) or
 			           ast::dyn_cast<ASTNodeStatementConst>( node ) or
 			           ast::dyn_cast<ASTNodeStatementEnum>( node ) or

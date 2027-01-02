@@ -1871,13 +1871,12 @@ namespace daw::basically::ast {
 			return;
 		}
 		if( name == "isolated_throw" ) {
-			generate_isolated_throw(
-			  state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
+			generate_isolated_throw( state,
+			                         ast::cast<ASTNodeStatementFunctionUser>( f ) );
 			return;
 		}
 		if( name == "task_take" ) {
-			generate_task_take(
-			  state, dynamic_cast<ASTNodeStatementFunctionUser const &>( f ) );
+			generate_task_take( state, ast::cast<ASTNodeStatementFunctionUser>( f ) );
 			return;
 		}
 		if( name.starts_with( "channel_" ) ) {
