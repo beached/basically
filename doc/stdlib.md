@@ -422,6 +422,9 @@ var copy = std.binary.decode( Document, bytes )
 * So is a class that has no destructor, has only public members, and holds nothing that belongs to this program, such as a `Handle`, view, open file or `std.Function`, when it either declares no constructor, or has an `invariant` and a constructor that takes no arguments. Anything else is a compile error that names the member
 * An `invariant` is about `private` members, so such a class also needs `allow_private`, below. `decode` makes the object with the constructor that takes no arguments, puts the members in it and checks the invariant, so a rule that the other constructors check has to be in the invariant
 * `import std.binary_bigint`, `std.binary_bitset` or `std.binary_time` for `std.BigInt`, the bitsets, or durations and time points
+* Arrays of more than one dimension and calendar values cannot be encoded yet
+* Views, open files, pipe ends, child processes, channel ends, tasks, tokens, `std.Function`, `std.Any` and `layout union` classes are refused
+* Values have no identity, so there are no shared references or cycles: each part is written in order and read back the same way. A member is written without padding or addresses
 
 `customize std.Binary( of T )` changes how a class is handled:
 

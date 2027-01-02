@@ -35,7 +35,7 @@ As of 2026-12-31. How to use it is in the [user guide](json.md); this section is
 | Annotations               | `name`, `ignored`, `default_value` (reading), `write_null` (writing), `reflect`, `reflect_all`, `use( of Name )( )`, `enum_string`, `enum_string_or_number`, `strict` (reading, on a class or block)                                                                                                                                                                                                                                                                                                        |
 | Blocks                    | member lines with their own keys, `construct`, computed output functions, in the order written; `as Name` alternatives                                                                                                                                                                                                                                                                                                                                                                                      |
 | By hand                   | `Writer` and `PrettyWriter` for values, enums as text, arrays and objects, which close what is open when they end; `Reader` for every JSON value, with `skip`, `position` and `seek`                                                                                                                                                                                                                                                                                                                        |
-| Elements of an array      | `std.json.Elements( of T )` parses one at a time, at the top or at a path of member names. See the [iteration plan](iteration-plan.md)                                                                                                                                                                                                                                                                                                                                                                      |
+| Elements of an array      | `std.json.Elements( of T )` parses one at a time, at the top or at a path of member names. See the [user guide](json.md#one-element-at-a-time)                                                                                                                                                                                                                                                                                                                                                              |
 | Sources and sinks         | read from `String`, `Byte[]` and `std.io.MappedFile`; write to `String`, `Byte[]`, `std.io.File` and `std.io.out`                                                                                                                                                                                                                                                                                                                                                                                           |
 | Mapping checks            | compile errors for two members with one key, a `std.json` member annotation on a whole class or block, `reflect` on a block, a public field in a block (usually a member line written with a type), two annotations of a member for one type or the same one twice, and an alternative for a type that the value cannot hold                                                                                                                                                                                |
 | Reading checks            | structure everywhere, and everything about a value that is parsed. What is skipped follows [what reading checks](#what-reading-checks). Missing members; the first of a duplicated key of a class is used, and the last of a map's; number ranges; at most 512 deep; a `ParseError` with a reason and byte offset                                                                                                                                                                                           |
@@ -126,6 +126,24 @@ In the order suggested.
 6. Class building: profile it before changing anything, starting with how the 38 members of `User` are moved
    * Profiled 2027-01-01, see [work by section](#work-by-section-reading-twitter). Moving `User` is not the cost. Next is counting instructions by area inside class building, on both sides
 
+#### Reading one element at a time
+
+2027-01-01, i7-1185G7, one core, median of 15 runs, two rounds on a machine with some other load. Basically with `-O3 -march=native`, JSON Link with clang 22 and the same flags. kostya is 524,288 objects of three doubles and members that are skipped (112 MB). The flat array is 1,572,864 doubles, indented (35 MB).
+
+| Reading                           | kostya   | flat doubles |
+|-----------------------------------|----------|--------------|
+| `std.json.Elements`               | 49-50 ms | 32 ms        |
+| `std.json.from_json` of the array | 50 ms    | 33 ms        |
+| by hand, `SimdReader`             | 49 ms    |              |
+| JSON Link `from_json_simd`        | 49 ms    | 38 ms        |
+| JSON Link `json_simd_array_range` | 44-48 ms | 37 ms        |
+| JSON Link `json_array_range_once` | 71-80 ms | fails        |
+
+* `Elements` costs nothing over reading the whole array, and arrays of numbers do not need a scanner of their own
+* Since the table, `SimdReader`'s short way for a float takes up to 19 digits (it took 16 after the dot), and `__TokenIndex` prefetches the input. Together they took kostya from 55 ms to 48-49 ms, level with JSON Link's `json_simd_array_range` in the same runs
+* `json_array_range_once` refuses `[1.5 ,2.5]` and `[1.5,2.5\n]`, as after a number it does not pass over space. Found at JSON Link fccc8b2a
+* Not measured: time to the first value, ending early, and memory
+
 #### Dates
 
 * A pattern that is a constant is turned into a table of steps while compiling, and the compiler unrolls the loop over it. A function for each element of each pattern was a little quicker, 299 cycles a date against 338, but `calendar_parse.bas` took 21 s to compile instead of 6 s (4.7 s before)
@@ -154,6 +172,8 @@ To change with it: the `unknown_member` comment in `reader.bas`, the intrusive v
 **5. Later**
 
 * A range over the members of an object, as a key and a value
+* Mappings and options for the elements of `std.json.Elements`
+* A way to write a path to a member with a `.` in its name
 * The document view and `ValueLocation`
 * An optional `json.Value`
 
@@ -1180,32 +1200,7 @@ endfunction )
 
 ### Ranges over arrays
 
-The [iteration plan](iteration-plan.md) replaces this section and step 6b below: `foreach` uses a `std.Iterable` customization point, and `std.json.Elements` follows from it.
-
-On top of `each`, a lazy, forward only range that `foreach` can loop over, parsing each element as the loop asks for it:
-
-```basic
-foreach order in std.json.Elements( of Order )( bytes.view( ) )
-	total = total + order.price
-next
-```
-
-* It holds a view of the input, and the input cannot change while it is alive. It is made where it is used, or kept in a local variable. Returning it from a function, such as `std.json.elements`, needs [objects that hold views](returned-views-plan.md#objects-that-hold-views)
-* `break` stops parsing
-* `std.as_bytes` makes one from a `String` without copying. A range that keeps a view of its input has to take it as a view, as a parameter's own storage cannot be kept
-
-It needs `foreach` to take a class of your own:
-
-```basic
-function has_more( ) as Boolean     ' is there another?  It may move forward to find out
-function pull( ) as T               ' the next one.  Only after has_more( ) is true
-```
-
-* `foreach` calls `has_more( )`, then `pull( )`, then the body, strictly in turn, until `has_more( )` is false
-* The value is returned as it is, not wrapped in an `Optional`
-* A source that cannot look ahead, such as a channel, receives in `has_more( )`, keeps the value and hands it over in `pull( )`, so no other consumer can take it in between
-* The same protocol then serves a `foreach` over a `Receiver`, which the channels design proposes, and JSON lines
-* `next` is a keyword, so it is not the name
+Built as `std.json.Elements`, which `foreach` loops over through [`std.Iterable`](language.md#foreach-through-stditerable). See the [user guide](json.md#one-element-at-a-time). `std.json.each` is not planned, as `foreach` covers its use.
 
 ### JSON document view
 
@@ -1416,12 +1411,7 @@ Done when stand-in ranges, including one that holds a view and one of values tha
 
 ### 6b. `std.json.Elements`
 
-Depends on 6 and 6a.
-
-* A range over the elements of an array, built on the parser that `each` uses
-* A range over the members of an object, as a key and a value
-
-Done when it gives what `each` gives, stops on `break` without reading further, and makes no array.
+Done for arrays, 2027-01-01. A range over the members of an object, as a key and a value, is not built.
 
 ### 7. Other types and value mappings
 

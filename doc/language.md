@@ -194,6 +194,16 @@ foreach x in Countdown( )               ' 3, 2, 1
 next
 ```
 
+`std.Iterable` is in the prelude, so it needs no import. A group can be looped over in more than one way, and the first of these that fits is used:
+
+1. An array or view is built in
+2. A class with a `std.Iterable` block uses the block
+3. A class with `size( )` and `operator []` is indexed, so its elements can be changed in place
+4. A class with `has_more( )` and `pull( )` uses the point's default
+5. Anything else is a compile error
+
+`std.HashMap` and `std.HashSet` have a way of their own.
+
 A type that you cannot change takes a block. Each loop makes one object of it, so the block can keep where it is in a `var`:
 
 ```basic

@@ -599,6 +599,8 @@ next
 * It takes a `View( of Byte[] )` and reads from those bytes without copying them, so they cannot change while it is alive. A function cannot return it
 * It can also be used with `has_more( )` and `pull( )`. `pull` does not need `has_more` first, and with no element left it is a precondition violation
 * Only one pass can be made over it
+* It costs no more than reading the whole array with `from_json`. No value is scanned twice, and there is no first pass to count or find the elements
+* A path cannot name a member that has a `.` in its name
 * A bad element throws `std.json.ParseError` when it is reached, after the ones before it were given. The range is not to be used after that
 * The `,` or `]` after an element is read with it, so text after the array's `]` is reported before the last element is given
 * With a path, or after `break`, the rest of the text is not checked

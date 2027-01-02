@@ -105,6 +105,12 @@ namespace daw::basically::compile {
 	}
 
 	namespace {
+		// A tag tells LLVM that the access cannot alias one with another tag, so
+		// a tag for a field has to be on every access of it.  A view's __count
+		// and __target are class members that are also stored as such, so they
+		// have no tag of their own: the count is a "number", and the pointer is
+		// not tagged.  Untagged accesses, and unsafe code that reads or writes an
+		// array header as numbers, are the limits of this
 		void mark( llvm::Instruction *access, char const *kind ) {
 			auto &ctx = access->getContext( );
 			auto metadata = llvm::MDBuilder( ctx );

@@ -209,12 +209,18 @@ endfunction
 * A value is copied into the channel, or moved when the variable is not used after, and moved out, so tasks still share nothing.  `T` must be [sendable](#sendable-classes), and can be a type that can only be moved
 * `capacity` is how many values the channel holds, at least 1.  `send( value )` waits while it is full, and `receive( )` waits while it is empty
 * `receive( )` gives an `Optional( of T )`, which is nothing when the channel is closed and empty
-* Both ends can be copied, which gives several producers and several consumers.  Each value is received once, in the order they were added
-* A wait for a channel in a task ends with a `std.task.CancelledError` when the task is cancelled, as when its `Task` is destroyed.  It needs no token for that.  `send( value, token )` and `receive( token )` also stop when `token` is cancelled, which is how `Main` can be
+* Both ends can be copied, which gives several producers and several consumers. Each value is received once, in the order they were added. No fairness between those that wait is promised
+* The two ends given to `open` must not already be open. The capacity bounds the number of values, not the memory that they or waiting sends use
+* Views, and values that hold one, are not sendable, so they cannot be put in a channel
+* A constant cannot use a channel
+* A wait for a channel in a task ends with a `std.task.CancelledError` when the task is cancelled, as when its `Task` is destroyed. It needs no token for that.  `send( value, token )` and `receive( token )` also stop when `token` is cancelled, which is how `Main` can be. This is unlike other waits on a token, and without it an error could leave a program waiting for a task that waits for a `Sender` that is not yet destroyed
+* Cancelling does not close the channel. A call that is already cancelled throws even if it could have succeeded, and one that has sent or received a value is not undone
+* A `send` that fails, as it is cancelled or no `Receiver` is left, destroys the value. Use `try_send_for` to get it back
 
 ### Closing
 An end is given up with `close( )`, or when it is destroyed.  After `close( )` it cannot be used.
 
+* Using an end that was never opened, was moved from or was closed is a precondition violation. Closing one copy does not close the others
 * A channel closes when its last `Sender` goes.  Receivers get what is left, then nothing.  A `Sender` that is kept, also one whose copy a task has, keeps the channel open
 * When the last `Receiver` goes, what is left is destroyed, and `send` throws a `std.channel.ClosedError`
 * A channel that holds one of its own ends is never freed
@@ -243,8 +249,22 @@ No runnable tasks or independent wake sources remain.
 Here `Main` waits for a task that receives until the channel closes, while `Main` still has the `Sender`.  No thread had started the task, so `std.task.wait` ran it in the thread of `Main`.
 
 * It does not find tasks that are stuck while others still run.  A time limit is the way out of that
+* A thread that sleeps, waits for a signal or a process or is in a C call is not stuck, nor is a wait with a time limit or a token that a signal can cancel
 * A library built with `--shared` or `--static` does not check, as C can call it from threads it does not know of
 * A waiting task holds a thread, so many tasks that wait at once take many threads
+
+### How Channels Work
+
+* A value of at most 256 bytes, aligned to at most 16, that holds no lambda captures, is kept in the queue. Others are kept in a box on the heap. So sending a `String` or array moves its few words, however much it owns
+* The queue is a lock-free ring. A mutex is taken only to sleep or to wake a thread that sleeps, each channel has its own, and no code of the program runs while one is held
+* On an 8 core x86-64, one producer and one consumer pass about 51 million `Int64`s a second, and a value kept in the queue is 2 to 14 times as fast as a boxed one up to 256 bytes.
+
+### Not Yet
+
+* Waiting for several channels, tasks and timers at once
+* `foreach` over a `Receiver`
+* `try_send` and `try_receive` that do not wait and say why they failed
+* Channels with no capacity or no limit, and weak ends
 
 See [`examples/channels.bas`](../examples/channels.bas) for a pipeline of tasks.
 
