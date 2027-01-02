@@ -31,7 +31,7 @@ endclass
 
 function Main( args as String[] ) as Int32
 	if args.size( ) <> 2 then
-		std.io.println( "usage: {} canada.json", args[0] )
+		std.io.println( $"usage: {args[0]} canada.json" )
 		return 1
 	endif
 	var file = std.io.MappedFile( args[1] )

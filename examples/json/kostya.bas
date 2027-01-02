@@ -44,7 +44,7 @@ function check( text as String )
 		bytes.append( byte )
 	next
 	var got = calc( bytes )
-	std.ensure( got.x = 2.0 and got.y = 0.5 and got.z = 0.25, "Wrong means for " + text )
+	std.ensure( got.x = 2.0 and got.y = 0.5 and got.z = 0.25, $"Wrong means for {text}" )
 endfunction
 
 unsafe function run( readonly text as Byte[] ) as Coordinate
@@ -55,10 +55,10 @@ unsafe function run( readonly text as Byte[] ) as Coordinate
 endfunction
 
 function Main( )
-	check( "{\"coordinates\":[{\"x\":2.0,\"y\":0.5,\"z\":0.25}]}" )
-	check( "{\"coordinates\":[{\"y\":0.5,\"x\":2.0,\"z\":0.25}]}" )
+	check( R"json({"coordinates":[{"x":2.0,"y":0.5,"z":0.25}]})json" )
+	check( R"json({"coordinates":[{"y":0.5,"x":2.0,"z":0.25}]})json" )
 
 	var text = std.io.read_bytes( "/tmp/1.json" )
 	var result = run( text )
-	std.io.println( "coordinate_t {{x: {}, y: {}, z: {}}}", result.x, result.y, result.z )
+	std.io.println( $"coordinate_t {{x: {result.x}, y: {result.y}, z: {result.z}}}" )
 endfunction
