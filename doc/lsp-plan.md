@@ -2,7 +2,7 @@
 
 [← Back to README](../readme.md)
 
-Status: proposed 2026-12-30. Stages 1 and 2 of [error recovery](#error-recovery) are built (2027-01-02).
+Status: proposed 2026-12-30. Stages 1 and 2 of [error recovery](#error-recovery), diagnostics and [completion](#completion) are built (2027-01-02).
 
 ## The Server
 
@@ -80,6 +80,19 @@ basically --check=json --stdin-file=lib/part.bas main.bas < buffer
 * The file need not exist: it can be a new program, or a new file in a directory that is compiled. A new file that starts a new library's directory is not found
 * Only one file can be given. The others are read from disk
 * A path that is not one of the program's files gives a warning
+
+## Completion
+
+Built (2027-01-02): `basically --complete=line:column source.bas`, with `--stdin-file` for unsaved text, writes
+
+```json
+{"completions":[{"label":"length","kind":"method","detail":"() as Int64"}]}
+```
+
+* What is being typed, and what it is a member of, become an expression of a marker name, and the rest of its line goes. `var y = f( a.le` is checked as `_ = a.basically_completion`. So an unfinished line parses, and the parser needs no recovery of its own for it
+* When checking reaches the marker, what is known there is listed and checking ends. A statement with an error before it does not keep it from being reached
+* A line that starts with `if`, `while` and the like keeps its keyword, unless a plain statement parses better, as when its end has not been typed
+* Nothing is written for diagnostics, and the exit status is 0 when there is a document
 
 ## Error Recovery
 

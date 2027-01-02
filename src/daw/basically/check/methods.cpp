@@ -1283,6 +1283,10 @@ namespace daw::basically::check::detail {
 		}
 		if( auto *p = ast::dyn_cast<ASTNodeIdentifier>( &e ); p ) {
 			auto const &name = p->identifier_name;
+			if( options->completion and
+			    std::string_view( name ).ends_with( options->completion->marker ) ) {
+				complete_name( name );
+			}
 			if( is_me( name ) ) {
 				if( auto const *decl = find_local( name ); decl ) {
 					// In a lambda made in a member function: the object it captures
@@ -1380,6 +1384,9 @@ namespace daw::basically::check::detail {
 			return t;
 		}
 		if( auto *p = ast::dyn_cast<ASTNodeExpressionMemberAccess>( &e ); p ) {
+			if( options->completion and p->member == options->completion->marker ) {
+				complete_member( *p );
+			}
 			if( p->is_variant_payload ) {
 				auto t = check_expr( *p->object, nullptr );
 				auto *ci = t ? class_of( t ) : nullptr;

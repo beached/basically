@@ -2064,6 +2064,18 @@ namespace daw::basically::check::detail {
 		/// nothing else converts
 		TypePtr check_conversion( ASTNodeExpressionConvert &c, TypePtr from,
 		                          TypePtr to );
+		// In completion.cpp
+		void offer( std::string_view name, std::string_view kind,
+		            std::string detail );
+		[[nodiscard]] static std::string
+		signature_of( ASTNodeStatementFunctionUser const &f );
+		void offer_global( std::string_view name, std::string_view prefix,
+		                   std::string_view kind,
+		                   ASTNodeStatementFunctionUser const *f );
+		void offer_globals( std::string_view prefix );
+		void offer_members( class_info &ci );
+		[[noreturn]] void complete_name( std::string_view name );
+		[[noreturn]] void complete_member( ASTNodeExpressionMemberAccess &access );
 		struct array_method_info {
 			std::string_view name;
 			ArrayMethod method;

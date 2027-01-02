@@ -311,6 +311,24 @@ namespace daw::basically::check {
 		bool cannot = false;
 	};
 
+	/// A name that could stand where something is being typed
+	struct completion {
+		std::string name;
+		/// What it is, such as "variable" or "method"
+		std::string_view kind;
+		/// Its type or signature, when known
+		std::string detail;
+	};
+	struct completion_request {
+		/// The name that the text being typed was replaced with
+		std::string marker;
+		/// Whether checking came to it, and so items is what can be there
+		bool reached = false;
+		std::vector<completion> items{ };
+	};
+	/// Ends checking, once the names for a completion_request are listed
+	struct completion_done {};
+
 	struct check_options {
 		/// Everything that is compiled, for which file is whose.  Not null
 		sources const *files = nullptr;
@@ -344,6 +362,9 @@ namespace daw::basically::check {
 		/// program is incomplete, and no code can be made from it.  Without it,
 		/// check_program throws the first error
 		std::function<void( impl::compile_error const & )> on_error{ };
+		/// When set, names are listed where its marker is, and completion_done is
+		/// thrown.  Needs on_error
+		completion_request *completion = nullptr;
 	};
 
 	[[nodiscard]] daw::unique_ptr<program>

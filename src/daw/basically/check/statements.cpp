@@ -1564,7 +1564,15 @@ namespace daw::basically::check::detail {
 					               node_kind( *item ) ) );
 				}
 				order_assignment( item );
-				check_stmt( *item, previous );
+				if( options->completion ) {
+					// An error before what is being typed does not keep it from being
+					// reached
+					(void)recover( [&] {
+						check_stmt( *item, previous );
+					} );
+				} else {
+					check_stmt( *item, previous );
+				}
 				previous = item.get( );
 			}
 			if( dead_from ) {

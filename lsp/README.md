@@ -49,6 +49,15 @@ autocmd User LspSetup call LspAddServer([#{
 * It reports [what `--check` does](../doc/compiling.md): one error per function, or per declaration for syntax errors
 * A file of a module is checked on its own. Errors found in the files that it imports are shown in those files
 
+## Completion
+
+It completes members after `.`, and elsewhere the variables, members, top-level
+names, types and keywords. It is worked out by checking the program, so:
+
+* Nothing is listed in a generic function or class that nothing uses, and in a generic one that is used, the names are those for one of the types it is used with
+* A line that continues another, and the lines that begin a function or class, are not completed
+* Only the libraries that the file imports are listed
+
 ## Not Yet
 
-Completion, hover and go to definition. The plan is [doc/lsp-plan.md](../doc/lsp-plan.md)
+Hover and go to definition. The plan is [doc/lsp-plan.md](../doc/lsp-plan.md)

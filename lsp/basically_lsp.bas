@@ -1,5 +1,6 @@
 ' A language server for Basically.  It reports errors and warnings as a file is
-' edited, by running `basically --check=json` on the text the editor has.
+' edited, and completes names, by running `basically` on the text the editor
+' has.
 '
 '   basically_lsp [--compiler=path] [--std-dir=directory]
 '
@@ -39,10 +40,16 @@ class Capabilities
 	var general as Optional( of General )
 endclass
 
+class CursorPosition
+	var line = 0
+	var character = 0
+endclass
+
 class Params
 	var textDocument as Optional( of TextDocument )
 	var contentChanges as Optional( of ContentChange[] )
 	var capabilities as Optional( of Capabilities )
+	var position as Optional( of CursorPosition )
 endclass
 
 ' A message, with its id as the JSON it was sent as, to send back unchanged
@@ -66,7 +73,29 @@ class Report
 	var diagnostics as Problem[]
 endclass
 
+' What the compiler offers where something is being typed
+class Offer
+	var label = ""
+	var kind = ""
+	var detail = ""
+endclass
+
+class Offers
+	var completions as Offer[]
+endclass
+
 ' -------------------------------------------------------------- What is sent
+
+class CompletionItem
+	var label as String
+	var kind as Int64
+	var detail as String
+endclass
+
+class CompletionList
+	var isIncomplete as Boolean
+	var items as CompletionItem[]
+endclass
 
 class Position
 	var line as Int64
@@ -359,6 +388,53 @@ function RangeOf( readonly lines as Byte[][], readonly problem as Problem, utf8 
 	              Position( number, CharacterAt( line, last, utf8 ) ) )
 endfunction
 
+' The number the protocol has for a kind of completion
+function ItemKind( readonly kind as String ) as Int64
+	if kind = "method" then
+		return 2
+	elseif kind = "function" then
+		return 3
+	elseif kind = "field" then
+		return 5
+	elseif kind = "variable" then
+		return 6
+	elseif kind = "class" then
+		return 7
+	elseif kind = "module" then
+		return 9
+	elseif kind = "enum" then
+		return 13
+	elseif kind = "keyword" then
+		return 14
+	elseif kind = "constant" then
+		return 21
+	endif
+	return 1
+endfunction
+
+' The compiler's column, which counts bytes from 1, of a position of the editor
+function ColumnAt( readonly line as Byte[], character as Int64, utf8 as Boolean ) as Int64
+	var offset = 0
+	var units = 0
+	while offset < line.size( ) and units < character
+		if utf8 then
+			units = units + 1
+			offset = offset + 1
+		else
+			if Code( line[offset] ) >= 240 then
+				units = units + 2
+			else
+				units = units + 1
+			endif
+			offset = offset + 1
+			while offset < line.size( ) and Code( line[offset] ) >= 128 and Code( line[offset] ) < 192
+				offset = offset + 1
+			wend
+		endif
+	wend
+	return offset + 1
+endfunction
+
 ' -------------------------------------------------------------------- Server
 
 class Document
@@ -395,16 +471,21 @@ class Server
 		publish( uri, lines, problems )
 	endfunction
 
-	' Runs the compiler on the text the editor has of a document
-	unsafe function problems_of( readonly document as Document ) as Optional( of Problem[] )
+	' The compiler, to be run on the text the editor has of a document
+	function command_for( readonly document as Document, readonly what as String ) as std.process.Command
 		var command = std.process.Command( compiler )
-		command.arguments.append( "--check=json" )
+		command.arguments.append( what )
 		command.arguments.append( "--stdin-file=" + document.path )
 		if std_directory <> "" then
 			command.arguments.append( "--std-dir" )
 			command.arguments.append( std_directory )
 		endif
 		command.arguments.append( document.path )
+		return command
+	endfunction
+
+	unsafe function problems_of( readonly document as Document ) as Optional( of Problem[] )
+		var command = command_for( document, "--check=json" )
 		try
 			var result = std.process.run( command, document.text )
 			try
@@ -417,6 +498,38 @@ class Server
 			ShowError( "cannot run " + compiler + ": " + e.message( ) )
 		endtry
 		return Optional( of Problem[] )( )
+	endfunction
+
+	unsafe function complete( readonly message as Message )
+		var params = std.json.from_json( Params, message.params )
+		var items as CompletionItem[]
+		if params.textDocument.has_value( ) and params.position.has_value( ) then
+			var uri = params.textDocument.value( ).uri
+			var position = params.position.value( )
+			if documents.contains( uri ) then
+				var document = documents[uri]
+				var lines = LinesOf( document.text )
+				if position.line >= 0 and position.line < lines.size( ) then
+					var column = ColumnAt( lines[position.line], position.character, utf8 )
+					var place = "--complete=" + String( position.line + 1 ) + ":" + String( column )
+					try
+						var result = std.process.run( command_for( document, place ), document.text )
+						try
+							var offers = std.json.from_json( Offers, result.output )
+							foreach offer in offers.completions
+								items.append( CompletionItem( offer.label, ItemKind( offer.kind ), offer.detail ) )
+							next
+						catch( e as std.json.ParseError )
+							_ = e
+							ShowError( "basically did not complete in " + document.path + ": " + result.errors_text( ) )
+						endtry
+					catch( e as std.process.ProcessError )
+						ShowError( "cannot run " + compiler + ": " + e.message( ) )
+					endtry
+				endif
+			endif
+		endif
+		Respond( message.id, std.json.to_json( CompletionList( false, items ) ) )
 	endfunction
 
 	unsafe function check( readonly uri as String )
@@ -491,7 +604,8 @@ class Server
 		endif
 		' textDocumentSync 1 is the whole text with each change
 		Respond( message.id, "{\"capabilities\":{\"positionEncoding\":\"" + encoding +
-		         "\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true}}," +
+		         "\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true}," +
+		         "\"completionProvider\":{\"triggerCharacters\":[\".\"]}}," +
 		         "\"serverInfo\":{\"name\":\"basically_lsp\"}}" )
 	endfunction
 
@@ -538,6 +652,8 @@ class Server
 			return false
 		elseif message.method = "initialize" then
 			initialize( message )
+		elseif message.method = "textDocument/completion" then
+			complete( message )
 		elseif message.method = "shutdown" then
 			stopping = true
 			Respond( message.id, "null" )

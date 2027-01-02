@@ -19,6 +19,7 @@ endfunction()
 set( uri "file://${WORK_DIR}/with%20space.bas" )
 message_to( start [[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}]] )
 message_to( start "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"${uri}\",\"text\":\"function Main()\\n\\t_ = missing\\nendfunction\\n\"}}}" )
+message_to( start "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"${uri}\"},\"position\":{\"line\":1,\"character\":12}}}" )
 message_to( fix "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"${uri}\"},\"contentChanges\":[{\"text\":\"function Main()\\nendfunction\\n\"}]}}" )
 message_to( end [[{"jsonrpc":"2.0","id":"last","method":"shutdown"}]] )
 message_to( end [[{"jsonrpc":"2.0","method":"exit"}]] )
@@ -40,6 +41,7 @@ foreach( expected IN ITEMS
 				 "\"uri\":\"${uri}\""
 				 [["range":{"start":{"line":1,"character":5},"end":{"line":1,"character":12}}]]
 				 "missing is not declared"
+				 [["label":"Main","kind":3]]
 				 [["diagnostics":[]}]]
 				 [["id":"last","result":null]] )
 	string( FIND "${out}" "${expected}" found )

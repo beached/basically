@@ -1388,3 +1388,19 @@ foreach( name IN ITEMS prelude/files.bas std/json/reader.bas )
 		message( FATAL_ERROR "--check of ${name} named '${found}':\n${out}" )
 	endif()
 endforeach()
+
+# --complete lists what can be typed at a position, in a program that is not
+# finished: here, members before the if has its endif
+file( WRITE "${WORK_DIR}/complete.bas" "class Point\n\tvar across = 0\nendclass\n\nfunction Main( )\n\tvar point = Point( )\n\tif point.\nendfunction\n" )
+execute_process( COMMAND "${COMPILER}" --complete=7:11 complete.bas
+								 WORKING_DIRECTORY "${WORK_DIR}"
+								 OUTPUT_VARIABLE compile_output
+								 RESULT_VARIABLE result )
+if( NOT result EQUAL 0 )
+	message( FATAL_ERROR "--complete gave ${result}:\n${compile_output}" )
+endif()
+string( JSON label GET "${compile_output}" completions 0 label )
+string( JSON detail GET "${compile_output}" completions 0 detail )
+if( NOT label STREQUAL "across" OR NOT detail STREQUAL "Int64" )
+	message( FATAL_ERROR "--complete gave:\n${compile_output}" )
+endif()

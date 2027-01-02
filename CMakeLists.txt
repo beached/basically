@@ -81,6 +81,7 @@ set( SOURCE_FILES
 		 src/daw/basically/check/names_and_types.cpp
 		 src/daw/basically/check/statements.cpp
 		 src/daw/basically/check/when.cpp
+		 src/daw/basically/check/completion.cpp
 		 src/daw/basically/generate_code.cpp
 		 src/daw/basically/generate_code/arrays.cpp
 		 src/daw/basically/generate_code/arrays_functions.cpp

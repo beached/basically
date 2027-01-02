@@ -72,6 +72,11 @@ namespace {
 		     "  --check=json        --check, writing what is wrong to standard "
 		     "output\n"
 		     "                      as JSON\n"
+		     "  --complete=line:column\n"
+		     "                      writes, as JSON, the names that can be typed "
+		     "at\n"
+		     "                      the line and column of the source, or of\n"
+		     "                      --stdin-file\n"
 		     "  --stdin-file=path   with --check, reads the text of path, one of "
 		     "the\n"
 		     "                      program's files, from standard input, such as\n"
@@ -377,12 +382,147 @@ namespace {
 		                    where.column );
 	}
 
+	/// For --complete, whose document is written in place of the diagnostics
+	std::optional<daw::basically::check::completion_request> completions{ };
+
+	/// The text with what is being typed at line and column replaced by an
+	/// expression of the marker, after what it is a member of.  There is none
+	/// where there is nothing to list, such as in a string or a comment.  A line
+	/// that begins a block has two, for when its end is there and is not.  The
+	/// column counts bytes from 1
+	std::vector<std::string> mark_completion( std::string_view text,
+	                                          std::size_t line,
+	                                          std::size_t column,
+	                                          std::string_view marker ) {
+		auto start = std::size_t{ 0 };
+		for( std::size_t n = 1; n < line; ++n ) {
+			start = text.find( '\n', start );
+			if( start == std::string_view::npos ) {
+				return { };
+			}
+			++start;
+		}
+		auto const end = std::min( text.find( '\n', start ), text.size( ) );
+		auto const whole = text.substr( start, end - start );
+		if( column == 0 or column - 1 > whole.size( ) ) {
+			return { };
+		}
+		auto const before = whole.substr( 0, column - 1 );
+		// Whether the cursor is in a string or a comment.  The braces of a $"..."
+		// hold code
+		auto in_string = false;
+		auto interpolated = false;
+		auto depth = 0;
+		for( std::size_t n = 0; n < before.size( ); ++n ) {
+			auto const c = before[n];
+			if( in_string and depth == 0 ) {
+				if( c == '\\' ) {
+					++n;
+				} else if( c == '"' ) {
+					in_string = false;
+				} else if( interpolated and c == '{' ) {
+					depth = 1;
+				}
+			} else if( depth > 0 and ( c == '{' or c == '}' ) ) {
+				depth += c == '{' ? 1 : -1;
+			} else if( c == '"' ) {
+				in_string = true;
+				interpolated = n > 0 and before[n - 1] == '$';
+			} else if( c == '\'' ) {
+				return { };
+			}
+		}
+		if( in_string and depth == 0 ) {
+			return { };
+		}
+		auto const is_word = []( char c ) {
+			auto const u = static_cast<unsigned char>( c );
+			return std::isalnum( u ) != 0 or c == '_' or u >= 0x80U;
+		};
+		auto word = before.size( );
+		while( word > 0 and is_word( before[word - 1] ) ) {
+			--word;
+		}
+		// Back over what it is a member of: names, calls, indexes and strings
+		auto first = word;
+		while( first > 0 and before[first - 1] == '.' ) {
+			--first;
+			while( first > 0 ) {
+				auto const c = before[first - 1];
+				if( is_word( c ) ) {
+					--first;
+				} else if( c == ')' or c == ']' ) {
+					auto open = 0;
+					while( first > 0 ) {
+						auto const b = before[--first];
+						open += ( b == ')' or b == ']' ) ? 1 : 0;
+						open -= ( b == '(' or b == '[' ) ? 1 : 0;
+						if( open == 0 ) {
+							break;
+						}
+					}
+				} else if( c == '"' ) {
+					--first;
+					while( first > 0 and before[--first] != '"' ) {}
+				} else {
+					break;
+				}
+			}
+		}
+		auto const expression =
+		  std::format( "{}{}", before.substr( first, word - first ), marker );
+		auto const indent =
+		  whole.substr( 0, std::min( whole.find_first_not_of( " \t" ), first ) );
+		auto keyword = before.substr( indent.size( ) );
+		keyword = keyword.substr(
+		  0, std::min( keyword.find_first_of( " \t" ), keyword.size( ) ) );
+		auto lower = std::string( keyword );
+		for( auto &c : lower ) {
+			c = static_cast<char>( std::tolower( static_cast<unsigned char>( c ) ) );
+		}
+		auto const with = [&]( std::string const &replacement ) {
+			return std::format(
+			  "{}{}{}", text.substr( 0, start ), replacement, text.substr( end ) );
+		};
+		auto const statement = std::format( "{}_ = {}", indent, expression );
+		// A line that begins a block still has to, so that its end has one
+		auto replacement = std::string( );
+		if( lower == "if" or lower == "elseif" ) {
+			replacement = std::format( "{}{} {} then", indent, lower, expression );
+		} else if( lower == "while" or lower == "switch" ) {
+			replacement = std::format( "{}{} {}", indent, lower, expression );
+		} else if( lower == "foreach" and first > 0 ) {
+			replacement =
+			  std::format( "{}{}", before.substr( 0, first ), expression );
+		} else if( lower == "function" or lower == "class" or lower == "import" ) {
+			return { };
+		} else {
+			return { with( statement ) };
+		}
+		return { with( replacement ), with( statement ) };
+	}
+
 	/// Writes the document when it goes out of scope, however checking ends
 	struct json_document {
 		json_document( ) {}
 		json_document( json_document const & ) = delete;
 		json_document &operator=( json_document const & ) = delete;
 		~json_document( ) {
+			if( completions ) {
+				std::cout << "{\"completions\":[";
+				auto separator = std::string_view( );
+				for( auto const &item : completions->items ) {
+					std::cout << separator
+					          << std::format(
+					               "{{\"label\":{},\"kind\":{},\"detail\":{}}}",
+					               json_string( item.name ),
+					               json_string( item.kind ),
+					               json_string( item.detail ) );
+					separator = ",";
+				}
+				std::cout << "]}\n";
+				return;
+			}
 			if( not json_diagnostics ) {
 				return;
 			}
@@ -495,6 +635,8 @@ int main( int argc, char **argv ) {
 	using daw::basically::compile::WarnSpills;
 	bool show_ast = false;
 	bool check_only = false;
+	std::size_t complete_line = 0;
+	std::size_t complete_column = 0;
 	auto unsaved = std::optional<daw::basically::unsaved_file>( );
 	bool allow_reserved = false;
 	bool shared = false;
@@ -529,6 +671,27 @@ int main( int argc, char **argv ) {
 			check_only = true;
 		} else if( arg.starts_with( "--stdin-file=" ) ) {
 			unsaved.emplace( ).path = value( arg, "--stdin-file=" );
+		} else if( arg.starts_with( "--complete=" ) ) {
+			auto const place = std::string( value( arg, "--complete=" ) );
+			auto const colon = place.find( ':' );
+			auto const number = []( std::string_view digits ) {
+				auto result = std::size_t{ 0 };
+				auto const [end, error] = std::from_chars(
+				  digits.data( ), digits.data( ) + digits.size( ), result );
+				return error == std::errc{ } and end == digits.data( ) + digits.size( )
+				         ? result
+								 : 0U;
+			};
+			auto const view = std::string_view( place );
+			if( colon != std::string::npos ) {
+				complete_line = number( view.substr( 0, colon ) );
+				complete_column = number( view.substr( colon + 1 ) );
+			}
+			if( complete_line == 0 or complete_column == 0 ) {
+				std::cerr << "basically: error: --complete needs line:column\n";
+				return 2;
+			}
+			check_only = true;
 		} else if( arg == "--check=json" ) {
 			check_only = true;
 			json_diagnostics.emplace( );
@@ -785,6 +948,57 @@ int main( int argc, char **argv ) {
 		text << std::cin.rdbuf( );
 		unsaved->text = std::move( text ).str( );
 	}
+	if( complete_line != 0 ) {
+		auto const marker = std::string_view( "basically_completion" );
+		completions.emplace( ).marker = marker;
+		// What is wrong is kept and not shown
+		json_diagnostics.emplace( );
+		if( not unsaved ) {
+			auto stream = std::ifstream( path, std::ios::binary );
+			auto text = std::stringstream( );
+			text << stream.rdbuf( );
+			unsaved.emplace( ).path = path;
+			unsaved->text = std::move( text ).str( );
+		}
+		auto marked =
+		  mark_completion( unsaved->text, complete_line, complete_column, marker );
+		if( marked.empty( ) ) {
+			auto const empty = json_document( );
+			return 0;
+		}
+		// The one that parses best.  An error in it can leave out the function
+		// that is being typed in
+		auto const syntax_errors = [&]( std::string const &candidate ) {
+			auto count = std::size_t{ 0 };
+			auto trial = daw::basically::sources( );
+			auto trial_unsaved =
+			  daw::basically::unsaved_file{ unsaved->path, candidate };
+			try {
+				daw::basically::load_sources(
+				  path,
+				  import_dirs,
+				  daw::basically::compile::installed_files( ).prelude,
+				  std_dir,
+				  trial,
+				  true,
+				  &trial_unsaved,
+				  true );
+				(void)daw::basically::parser::parse(
+				  trial,
+				  allow_reserved,
+				  [&]( daw::basically::impl::compile_error const & ) {
+					  ++count;
+				  } );
+			} catch( daw::basically::impl::compile_error const & ) { ++count; }
+			return count;
+		};
+		auto best = std::size_t{ 0 };
+		if( marked.size( ) > 1 and
+		    syntax_errors( marked[1] ) < syntax_errors( marked[0] ) ) {
+			best = 1;
+		}
+		unsaved->text = std::move( marked[best] );
+	}
 	auto files = daw::basically::sources( );
 	auto const document = json_document( );
 
@@ -816,7 +1030,7 @@ int main( int argc, char **argv ) {
 		}
 		auto ast = daw::basically::parser::parse( files, allow_reserved, on_error );
 		// With a syntax error, what was skipped would be reported as missing
-		if( error_count != 0 ) {
+		if( error_count != 0 and not completions ) {
 			return 1;
 		}
 		if( show_ast ) {
@@ -872,12 +1086,18 @@ int main( int argc, char **argv ) {
 			    const_eval_limit );
 		  };
 		check_options.on_error = on_error;
+		if( completions ) {
+			check_options.completion = &*completions;
+		}
 		auto program = daw::basically::check::check_program( *ast, check_options );
 		for( auto const &warning : files.warnings ) {
 			report( "warning", warning.message, warning.where, files );
 		}
 		for( auto const &warning : program->warnings ) {
 			report( "warning", warning.message, warning.where, files );
+		}
+		if( completions ) {
+			return 0;
 		}
 		if( check_only ) {
 			if( error_count != 0 ) {
@@ -1038,6 +1258,8 @@ int main( int argc, char **argv ) {
 		      options ) ) {
 			return 1;
 		}
+	} catch( daw::basically::check::completion_done const & ) {
+		return 0;
 	} catch( daw::basically::impl::compile_error const &e ) {
 		report( "error", e.message, e.where, files, e.notes );
 		return 1;
