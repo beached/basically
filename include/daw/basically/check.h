@@ -150,7 +150,25 @@ namespace daw::basically::check {
 		std::set<TypePtr> types{ };
 	};
 
+	/// A function that std.process.isolate runs in this program started again.
+	/// Its number is where it is in program::isolated
+	struct isolated_entry {
+		/// Calls the function that reads the arguments, calls and replies
+		ast::ASTNodeStatementFunctionUser const *adapter = nullptr;
+		/// For each type that the adapter can throw: the function that replies
+		/// with an error of it, and the one that throws it again
+		struct error_functions {
+			TypePtr type{ };
+			ast::ASTNodeStatementFunctionUser const *send = nullptr;
+			ast::ASTNodeStatementFunctionUser const *rethrow = nullptr;
+		};
+		std::vector<error_functions> errors{ };
+	};
+
 	struct program {
+		std::vector<isolated_entry> isolated{ };
+		/// What main calls first, when there are isolated entries
+		ast::ASTNodeStatementFunctionUser const *isolated_start = nullptr;
 		/// While working out a CONST during checking: the classes whose members
 		/// are still being checked, which code generation leaves out
 		std::set<TypePtr> incomplete{ };

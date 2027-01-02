@@ -191,8 +191,8 @@ namespace daw::basically::compile {
 
 		[[nodiscard]] bool
 		has_function( ast::ASTNodeStatementFunctionUser const *f ) const {
-			return evaluating ? known_prog_functions.contains( f )
-			                  : functions.contains( f );
+			return lazy_codegen ? known_prog_functions.contains( f )
+			                    : functions.contains( f );
 		}
 		/// Declares f (and its method_body if needed) if not already declared
 		llvm::Function *
@@ -249,6 +249,9 @@ namespace daw::basically::compile {
 		std::map<std::string, llvm::Constant *> texts{ };
 		/// Whether the IR is for compile-time evaluation; see compile_options
 		bool evaluating = false;
+		/// Whether functions and object helpers are declared and generated on
+		/// demand from entry roots instead of eagerly for the whole program
+		bool lazy_codegen = false;
 		/// For compile-time evaluation: calls the handler that ends it, saying
 		/// that what is reached cannot run while compiling
 		/// cannot is false for what fails, such as a precondition violation,
@@ -776,6 +779,10 @@ namespace daw::basically::compile {
 		/// own object go to, and a function around that, which every other call
 		/// goes to.  On entry that assumes the Invariant, or checks it when
 		/// check_std_post, and on exit checks it if f changes the object
+		/// The body of one of the intrinsics that std.refl.check_class_invariants
+		/// is made of
+		void generate_invariant_query( ast::ASTNodeStatementFunction const &f,
+		                               std::string_view name );
 		[[nodiscard]] static bool
 		has_invariant_boundary( ast::ASTNodeStatementFunctionUser const &f );
 		/// Makes the function around the body of such a method

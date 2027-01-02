@@ -229,6 +229,7 @@ The directory says what is loaded, and the code says what it is called. So a lib
 | Import                  | What it has                                                                                               |
 |-------------------------|-----------------------------------------------------------------------------------------------------------|
 | `import std.json`       | [`std.json`](json.md), and `std.json_date`, `std.json_time_zone`, `std.json_bigint` and `std.json_bitset` |
+| `import std.fs`         | [Paths, and the files and directories they name](stdlib.md#paths)                                         |
 | `import std.hash_map`   | [`std.HashMap`, `std.HashSet`](stdlib.md#hash-maps) and `std.Entry`                                       |
 | `import std.tuple`      | [`std.Tuple( of ...Ts )`](#packs-of-types), a value of each of any number of types                        |
 | `import std.task`       | [`std.task`](tasks.md#tasks) and global `std.Task( of T )`                                                |

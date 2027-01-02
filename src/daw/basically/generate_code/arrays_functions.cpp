@@ -294,8 +294,7 @@ namespace daw::basically::compile {
 		                               check::TypePtr t ) -> llvm::Constant * {
 			expr = unwrap_const_expr( expr );
 			if( check::is_fixed_array( t ) ) {
-				auto const &a =
-				  dynamic_cast<ast::ASTNodeExpressionArrayLiteral const &>( *expr );
+				auto const &a = ast::cast<ast::ASTNodeExpressionArrayLiteral>( *expr );
 				auto const elem = element_of( t );
 				auto values = std::vector<llvm::Constant *>( );
 				auto const leaves = a.leaves( );
@@ -312,7 +311,7 @@ namespace daw::basically::compile {
 			}
 			if( check::is_class( t ) ) {
 				auto const &o =
-				  dynamic_cast<ast::ASTNodeExpressionConstantObject const &>( *expr );
+				  ast::cast<ast::ASTNodeExpressionConstantObject>( *expr );
 				auto const &ci = class_info( t );
 				auto *struct_t = llvm::cast<llvm::StructType>( llvm_type( t ) );
 				auto fields =

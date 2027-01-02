@@ -234,22 +234,47 @@ namespace daw::basically::check::detail {
 			if( not result.insert( f ).second ) {
 				continue;
 			}
-			look( f->body.get( ) );
-			for( auto const &contract : f->contracts ) {
-				look( contract.condition.get( ) );
-			}
-			for( auto const &p : f->params ) {
-				look( p->default_value.get( ) );
-				add_calls( static_cast<ASTNodeStatementFunctionUser const *>(
-				             p->callback_adapter ),
-				           unused,
-				           walk );
-			}
-			add_calls( ast::dyn_cast<ASTNodeStatementFunctionUser>( f->foreign_free ),
-			           unused,
-			  walk );
-			if( f->owner and f->owner->invariant_fn ) {
-				add_calls( f->owner->invariant_fn.get( ), unused, walk );
+			if( auto const it = fn_reachable_callees.find( f );
+			    it != fn_reachable_callees.end( ) ) {
+				for( auto const *callee : it->second ) {
+					pending.push_back( callee );
+				}
+			} else {
+				auto direct = std::vector<ASTNodeStatementFunctionUser const *>( );
+				auto fn_walk = throw_walk( );
+				fn_walk.slot = &unused;
+				fn_walk.callees = &direct;
+				auto fn_look = [&]( ASTNode const *n ) {
+					throws_of( n, unused, fn_walk );
+				};
+				fn_look( f->body.get( ) );
+				for( auto const &contract : f->contracts ) {
+					fn_look( contract.condition.get( ) );
+				}
+				for( auto const &p : f->params ) {
+					fn_look( p->default_value.get( ) );
+					add_calls( static_cast<ASTNodeStatementFunctionUser const *>(
+					             p->callback_adapter ),
+					           unused,
+					           fn_walk );
+				}
+				add_calls(
+				  ast::dyn_cast<ASTNodeStatementFunctionUser>( f->foreign_free ),
+				  unused,
+				  fn_walk );
+				if( f->owner and f->owner->invariant_fn ) {
+					add_calls( f->owner->invariant_fn.get( ), unused, fn_walk );
+				}
+				std::sort( direct.begin( ), direct.end( ) );
+				direct.erase( std::unique( direct.begin( ), direct.end( ) ),
+				              direct.end( ) );
+				for( auto const *callee : direct ) {
+					pending.push_back( callee );
+				}
+				if( auto const st = states.find( f );
+				    st != states.end( ) and st->second == CheckState::Done ) {
+					fn_reachable_callees.emplace( f, std::move( direct ) );
+				}
 			}
 			if( f->intrinsic == "task_take" ) {
 				for( auto const &[t, adapter] : task_adapters ) {
@@ -840,7 +865,7 @@ namespace daw::basically::check::detail {
 		                           ctx ? ctx->function : nullptr };
 		// A member function is only found through its class
 		if( not f.owner ) {
-			callables.push_back( callable{ f.name, is_operator( f ), result } );
+			add_callable( callable{ f.name, is_operator( f ), result } );
 		}
 		prog.instances.push_back( std::move( copy ) );
 		specializations[key] = result;

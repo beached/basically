@@ -21,12 +21,30 @@ namespace daw::basically::check::detail {
 	/// CONST of one
 	bool checker::constant_element( ASTNodeExpression const &e ) {
 		if( is_untyped_literal( e ) or
+		    ast::dyn_cast<ASTNodeExpressionValueInteger>( &e ) or
+		    ast::dyn_cast<ASTNodeExpressionValueFloat>( &e ) or
 		    ast::dyn_cast<ASTNodeExpressionValueBoolean>( &e ) or
 		    ast::dyn_cast<ASTNodeExpressionValueEnum>( &e ) ) {
 			return true;
 		}
 		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
 			return constant_element( *b->expression );
+		}
+		if( auto const *cv = ast::dyn_cast<ASTNodeExpressionConvert>( &e );
+		    cv and not cv->target and cv->checked_type and
+		    not is_object( cv->checked_type ) and
+		    not is_enum( cv->checked_type ) and
+		    get_type_info( cv->checked_type ).kind != TypeKind::CodePoint and
+		    cv->expression->checked_type ) {
+			if( is_integer( cv->checked_type ) and
+			    is_numeric( cv->expression->checked_type ) ) {
+				auto const value = literal_value( *cv->expression );
+				return value and integer_fits( *value, cv->checked_type );
+			}
+			if( implicitly_convertible( cv->expression->checked_type,
+			                            cv->checked_type ) ) {
+				return constant_element( *cv->expression );
+			}
 		}
 		if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( &e ); i ) {
 			auto const *c = ast::dyn_cast<ASTNodeStatementConst>( i->declaration );
@@ -1302,6 +1320,16 @@ namespace daw::basically::check::detail {
 				p->declaration = found.decl;
 				return decl_type( found.decl );
 			case Kind::Constant:
+				if( auto const *d =
+				      ast::dyn_cast<ASTNodeStatementDeclare>( found.decl );
+				    d ) {
+					fail_if(
+					  not( ctx and ctx->function->is_unsafe ),
+					  std::format( "{} is a lib variable.  Reading it is an unsafe "
+						             "operation, so it can only be done in an unsafe "
+						             "function",
+						             name ) );
+				}
 				if( auto const *c = ast::dyn_cast<ASTNodeStatementConst>( found.decl );
 				    c and c->access == Access::Private ) {
 					fail_if( c->owner != found.owner,
@@ -1864,9 +1892,9 @@ namespace daw::basically::check::detail {
 			any_allowed = p->expression.get( );
 			auto t =
 			  is_value
-			    ? resolve_type( dynamic_cast<ASTNodeExpressionTypeName &>(
-			        *dynamic_cast<ASTNodeExpressionReflection &>( *p->expression )
-			           .params[0] ) )
+			           ? resolve_type( ast::cast<ASTNodeExpressionTypeName>(
+			               *ast::cast<ASTNodeExpressionReflection>( *p->expression )
+			                  .params[0] ) )
 			    : check_expr( *p->expression, nullptr );
 			p->expression->checked_type = t;
 			fail_if( not t, "is needs an expression with a value" );
@@ -2011,10 +2039,40 @@ namespace daw::basically::check::detail {
 			}
 			return check_conversion( *p, from, to );
 		}
-		if( auto const *p = ast::dyn_cast<ASTNodeExpressionTypeName>( &e ); p ) {
+		if( auto *p = ast::dyn_cast<ASTNodeExpressionTypeName>( &e ); p ) {
+			if( auto found = class_const( *p ); found ) {
+				return found;
+			}
 			fail( std::format( "{} is a type, not a value", p->display_name( ) ) );
 		}
 		fail( std::format( "A {} is not supported yet", node_kind( e ) ) );
+	}
+	TypePtr checker::class_const( ASTNodeExpressionTypeName &name ) {
+		if( not name.outer or name.rank != 0 or not name.type_args.empty( ) ) {
+			return nullptr;
+		}
+		auto *ci = class_of( resolve_type( *name.outer ) );
+		if( not ci or not ci->decl ) {
+			return nullptr;
+		}
+		auto const owner = constants_of( *ci->decl );
+		auto const *c = ast::dyn_cast<ASTNodeStatementConst>(
+		  find_const_of( owner, name.identifier ) );
+		if( not c ) {
+			return nullptr;
+		}
+		fail_if(
+		  c->access == Access::Private and c->owner != const_owner and
+		    ( not current_class( ) or constants_of( *class_around( ) ) != owner ),
+		  std::format( "const {} is private to class {}", c->name, c->owner ) );
+		auto constant = daw::make_unique<ASTNodeIdentifier>( c->name );
+		constant->line = name.line;
+		constant->file = name.file;
+		constant->declaration = c;
+		constant->checked_type = decl_type( c );
+		auto const result = constant->checked_type;
+		name.constant = std::move( constant );
+		return result;
 	}
 	TypePtr checker::check_expr( ASTNodeExpression &e, TypePtr hint ) {
 		auto const *any_allowed_here = std::exchange( any_allowed, nullptr );

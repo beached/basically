@@ -92,12 +92,12 @@ unsafe function __LoadLeaps( ) as __LeapTable
 			var file = std.io.File( directory + "/leap-seconds.list", "r" )
 			try
 				result.__Read( file )
-			catch( e as std.ErrorType )
+			catch( e as std.fs.FileSystemError )
 				' What was read before stays
 				_ = e
 			endtry
 			break
-		catch( e as std.ErrorType )
+		catch( e as std.fs.FileSystemError )
 			_ = e
 		endtry
 	next

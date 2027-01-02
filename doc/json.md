@@ -54,6 +54,9 @@ endfunction
 * The source of `from_json` is a `String`, a `Byte[]`, a `View( of Byte[] )` or
   `MutableView( of Byte[] )`, a `Char8[]` or a `std.io.MappedFile`. It has to hold one value and nothing else.
   A view reads part of a larger buffer without copying it
+* A type of your own is a source with a `read( work )` function, and a sink with
+  `write( bytes )`. A type you cannot change takes a `customize` block for
+  `std.Source` or `std.Sink`
 * `std.json.write( sink, value )` writes to a sink, such as a `String`, a
   `Byte[]`, a file or `std.io.out`, without building the text first
 * Members can be in any order. A key that the class has no member for is passed
@@ -129,6 +132,10 @@ object that ends with a member still not found, and on a class marked
 A member that is an empty `Optional` is left out, and one that the object does
 not have is read as empty
 
+Integers can be up to 128-bit. A `Char8` above 127 cannot be written. The rows
+of an array with several sizes have to be the same length, and a `std.Tuple`
+has to have as many elements as it has places
+
 ```basic
 import std.hash_map
 import std.json
@@ -161,6 +168,11 @@ A class with private members is refused until it says that it can be written:
 them, and any `std.json` annotation on a member opts it in too.
 
 `@std.json.strict` on a class makes a key that it has no member for an error.
+
+A member has to be in the object unless it is nullable or has a
+`default_value`. An initializer, such as `var port = 8080`, does not make it
+optional. An `ignored` member that the constructor needs takes its value from
+`default_value` too
 
 ## Member Annotations
 
@@ -265,6 +277,11 @@ their libraries
 `@std.json.date( pattern )` writes and reads a date with a
 [pattern](time.md#patterns-for-dates-and-times)
 
+Without one, a date is `"2024-02-29"`, a `std.time.SystemClock` time
+`"2024-02-29T13:14:15Z"`, a `YearMonth` `"2024-02"`, a `MonthDay` `"02-29"` and
+a `Weekday` `"Thu"`. Times of other clocks have no `Z`. A `bit_array` has bit 0
+first
+
 ```basic
 import std.bigint
 import std.calendar
@@ -290,7 +307,7 @@ endfunction
 
 A `std.HashMap` is an object, and the last of a repeated key is used. Its keys
 can be strings, numbers, Booleans, characters or enums, which are written by
-name. An array of pairs is an array of two element arrays. A pair is a
+name, or a class that converts to and from `String`. An array of pairs is an array of two element arrays. A pair is a
 `std.Tuple` of two, a `std.Entry` or a class with two public members
 
 | Annotation          | JSON                      | For                                                 |
@@ -534,6 +551,18 @@ function Main( ) as Int32
 endfunction
 ```
 
+A mapping for a number that the library cannot convert can read it with
+`reader.read_integer_text( work )`, which gives `work` the text of an integer of
+any size.
+
+`std.json.signed`, `std.json.string`, `std.json.boolean`, `std.json.array( m )`
+and `std.json.nullable( m )` are mappings that say exactly how a value is
+written and read, and can be nested, as in
+`std.json.array( std.json.nullable( std.json.signed ) )`. They go on a member or
+are given to a call. `array` takes arrays, fixed or not, of one size. Reading
+with a mapping of your own can also leave out `values`, with
+`parse( T, reader )`.
+
 For a container of your own, give the type a block with the mapping, and say
 what it holds with `alias Values`
 
@@ -599,6 +628,8 @@ next
 * It takes a `View( of Byte[] )` and reads from those bytes without copying them, so they cannot change while it is alive. A function cannot return it
 * It can also be used with `has_more( )` and `pull( )`. `pull` does not need `has_more` first, and with no element left it is a precondition violation
 * Only one pass can be made over it
+* It costs no more than reading the whole array with `from_json`. No value is scanned twice, and there is no first pass to count or find the elements
+* A path cannot name a member that has a `.` in its name
 * A bad element throws `std.json.ParseError` when it is reached, after the ones before it were given. The range is not to be used after that
 * The `,` or `]` after an element is read with it, so text after the array's `]` is reported before the last element is given
 * With a path, or after `break`, the rest of the text is not checked
@@ -622,6 +653,13 @@ owns. `std.json.PrettyWriter` indents it
 
 A writer closes what is open when it goes out of scope. Calls that would not make
 one JSON value throw a `std.json.Error`
+
+* A destructor cannot throw, so a sink that fails while a writer closes stops the
+  program. Call `finalize( )` first to catch it
+* `finalize( )` gives a key that has no value a `null`
+* After a value that could not be written, nothing more is written or closed, so
+  that the text is not taken to be whole
+* A writer can be moved but not copied
 
 ```basic
 import std.json

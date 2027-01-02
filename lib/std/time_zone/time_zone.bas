@@ -547,7 +547,7 @@ unsafe function __ReadZoneFile( readonly path as String, bytes as Byte[] mutable
 	try
 		bytes = std.io.read_bytes( path )
 		return true
-	catch( e as std.ErrorType )
+	catch( e as std.fs.FileSystemError )
 		_ = e
 		return false
 	endtry

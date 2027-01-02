@@ -35,20 +35,19 @@ namespace daw::basically::check::detail {
 		return result->value;
 	}
 
-	std::vector<ASTNode const *> checker::expand_when( ASTNodeBlock &block,
-	                                                   std::size_t n ) {
+	std::size_t checker::expand_when( ASTNodeBlock &block, std::size_t n ) {
 		auto &when = static_cast<ASTNodeStatementWhen &>( *block.body[n] );
 		auto const here = impl::location_scope( when.line, when.file );
 		auto &taken =
 		  when_condition( *when.condition ) ? when.true_block : when.false_block;
-		auto added = std::vector<ASTNode const *>( );
+		auto added = std::size_t{ 0 };
 		auto body = daw::vector<ASTNodePtr>( );
 		for( std::size_t i = 0; i < n; ++i ) {
 			body.push_back( std::move( block.body[i] ) );
 		}
 		if( taken ) {
 			for( auto &item : taken->body ) {
-				added.push_back( item.get( ) );
+				++added;
 				body.push_back( std::move( item ) );
 			}
 		}

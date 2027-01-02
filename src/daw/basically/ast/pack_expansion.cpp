@@ -65,7 +65,7 @@ namespace daw::basically::ast {
 			auto *x = current_expansion;
 			for( auto const &p : params ) {
 				auto const *expand =
-				  dynamic_cast<ASTNodeExpressionPackExpand const *>( p.get( ) );
+				  ast::dyn_cast<ASTNodeExpressionPackExpand>( p.get( ) );
 				if( expand and x and not x->pack.empty( ) ) {
 					// The arguments are values in the function, as in a FOREACH
 					x->has_foreach = true;
@@ -85,13 +85,13 @@ namespace daw::basically::ast {
 					continue;
 				}
 				auto const *forward =
-				  dynamic_cast<ASTNodeExpressionPackForward const *>( p.get( ) );
+				  ast::dyn_cast<ASTNodeExpressionPackForward>( p.get( ) );
 				if( forward and x and forward->pack == x->pack ) {
 					for( std::size_t n = 0; n < x->count; ++n ) {
 						if( n < x->literals.size( ) and x->literals[n] ) {
 							// A literal stays one
 							auto copy = x->literals[n]->clone( );
-							auto *e = dynamic_cast<ASTNodeExpression *>( copy.get( ) );
+							auto *e = ast::dyn_cast<ASTNodeExpression>( copy.get( ) );
 							(void)copy.release( );
 							result.push_back( ASTNodeExpressionPtr( e ) );
 						} else {
@@ -143,7 +143,7 @@ namespace daw::basically::ast {
 			for( std::size_t n = 0; n < count; ++n ) {
 				set_copy( n );
 				auto copy = body.clone( );
-				auto *block = dynamic_cast<ASTNodeBlock *>( copy.get( ) );
+				auto *block = ast::dyn_cast<ASTNodeBlock>( copy.get( ) );
 				if( not block ) {
 					impl::do_error( "Unexpected loop body" );
 				}
@@ -194,7 +194,7 @@ namespace daw::basically::ast {
 		[[nodiscard]] reflected_member const *
 		member_of( ASTNodeExpression const *e ) {
 			auto const *x = current_expansion;
-			auto const *id = dynamic_cast<ASTNodeIdentifier const *>( e );
+			auto const *id = ast::dyn_cast<ASTNodeIdentifier>( e );
 			if( not x or not x->members or not x->member or not id or
 			    id->identifier_name != x->variable ) {
 				return nullptr;
@@ -333,7 +333,7 @@ namespace daw::basically::ast {
 		// std.refl.member( value, f )( args ), for a function f from
 		// std.refl.member_functions, calls that function of value
 		if( auto const *r =
-		      dynamic_cast<ASTNodeExpressionReflection const *>( callee.get( ) );
+		      ast::dyn_cast<ASTNodeExpressionReflection>( callee.get( ) );
 		    r and r->query == "member" and r->params.size( ) == 2 ) {
 			if( auto const *f = member_of( r->params[1].get( ) );
 			    f and current_expansion->kind == member_loop_kind::functions ) {
@@ -352,8 +352,7 @@ namespace daw::basically::ast {
 		if( auto const *x = current_expansion;
 		    x and method == "size" and params.empty( ) ) {
 			// The pack's size( ) is the number of its arguments
-			if( auto const *id =
-			      dynamic_cast<ASTNodeIdentifier const *>( object.get( ) );
+			if( auto const *id = ast::dyn_cast<ASTNodeIdentifier>( object.get( ) );
 			    id and id->identifier_name == x->pack ) {
 				return daw::make_unique<ASTNodeExpressionValueInt64>(
 				  static_cast<std::int64_t>( x->count ) );
@@ -377,7 +376,7 @@ namespace daw::basically::ast {
 			collecting_names->declared.insert( element );
 		}
 		auto *x = current_expansion;
-		auto const *id = dynamic_cast<ASTNodeIdentifier const *>( group.get( ) );
+		auto const *id = ast::dyn_cast<ASTNodeIdentifier>( group.get( ) );
 		if( not x or not id or id->identifier_name != x->pack ) {
 			return as_loop( [&] {
 				auto result = daw::make_unique<ASTNodeStatementLoopForEach>(
@@ -546,17 +545,15 @@ namespace daw::basically::ast {
 		/// or NOT of it, in the copy being made for item
 		[[nodiscard]] std::optional<bool>
 		member_line_condition( ASTNodeExpression const *e ) {
-			if( auto const *b =
-			      dynamic_cast<ASTNodeExpressionBracketed const *>( e ) ) {
+			if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( e ) ) {
 				return member_line_condition( b->expression.get( ) );
 			}
-			if( auto const *op =
-			      dynamic_cast<ASTNodeExpressionOperatorCall const *>( e );
+			if( auto const *op = ast::dyn_cast<ASTNodeExpressionOperatorCall>( e );
 			    op and not op->left and op->identifier == "not" ) {
 				auto const value = member_line_condition( op->right.get( ) );
 				return value ? std::optional<bool>( not *value ) : std::nullopt;
 			}
-			auto const *r = dynamic_cast<ASTNodeExpressionReflection const *>( e );
+			auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( e );
 			if( not r or r->query != "is_member_line" or r->params.size( ) != 1 ) {
 				return std::nullopt;
 			}
@@ -730,7 +727,7 @@ namespace daw::basically::ast {
 
 	daw::unique_ptr<ASTNode> ASTNodeExpressionTypeName::clone( ) const {
 		auto const *r =
-		  dynamic_cast<ASTNodeExpressionReflection const *>( computed.get( ) );
+		  ast::dyn_cast<ASTNodeExpressionReflection>( computed.get( ) );
 		if( auto const *m = r and r->query == "typeof"
 		                      ? member_of( r->params[0].get( ) )
 		                      : nullptr;
@@ -806,7 +803,7 @@ namespace daw::basically::ast {
 			  x.member = &list[n];
 			  x.kind = list[n].item_kind.value_or( kind );
 		  } );
-		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
+		auto *block = ast::dyn_cast<ASTNodeBlock>( result.get( ) );
 		(void)result.release( );
 		return daw::unique_ptr<ASTNodeBlock>( block );
 	}
@@ -827,7 +824,7 @@ namespace daw::basically::ast {
 		  x, loop.element, *loop.loop_body, values.size( ), [&]( std::size_t n ) {
 			  x.annotation = values[n];
 		  } );
-		auto *block = dynamic_cast<ASTNodeBlock *>( result.get( ) );
+		auto *block = ast::dyn_cast<ASTNodeBlock>( result.get( ) );
 		(void)result.release( );
 		return daw::unique_ptr<ASTNodeBlock>( block );
 	}

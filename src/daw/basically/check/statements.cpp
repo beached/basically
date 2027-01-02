@@ -431,27 +431,60 @@ namespace daw::basically::check::detail {
 	/// The value of a checked Boolean expression when it is a constant: TRUE
 	/// and FALSE, values known from types, comparisons of constants, and
 	/// NOT, AND, OR and XOR of them
-	std::optional<bool>
-	checker::constant_condition( ASTNodeExpression const &e ) {
+	std::optional<bool> checker::constant_condition( ASTNodeExpression const &e,
+	                                                 unsigned depth ) {
 		if( auto const *v = ast::dyn_cast<ASTNodeExpressionValueBoolean>( &e );
 		    v ) {
 			return v->value;
 		}
 		if( auto const *i = ast::dyn_cast<ASTNodeIdentifier>( &e ); i ) {
 			auto const *c = ast::dyn_cast<ASTNodeStatementConst>( i->declaration );
-			return c ? constant_condition( value_of( c ) ) : std::nullopt;
+			return c ? constant_condition( value_of( c ), depth ) : std::nullopt;
 		}
 		if( auto const *b = ast::dyn_cast<ASTNodeExpressionBracketed>( &e ); b ) {
-			return constant_condition( *b->expression );
+			return constant_condition( *b->expression, depth );
 		}
 		if( auto const *r = ast::dyn_cast<ASTNodeExpressionReflection>( &e );
 		    r and r->value ) {
-			return constant_condition( *r->value );
+			return constant_condition( *r->value, depth );
 		}
 		if( auto const *call = ast::dyn_cast<ASTNodeExpressionFunctionCall>( &e );
 		    call ) {
-			// std.target.has
-			return call->constant_result;
+			if( call->constant_result ) {
+				// std.target.has
+				return call->constant_result;
+			}
+			if( depth < 16 and call->target and not call->constructs and
+			    not call->constructed and not call->object_call and
+			    call->params.empty( ) and call->target->params.empty( ) and
+			    call->target->contracts.empty( ) and call->target->body and
+			    call->target->body->body.size( ) == 1 ) {
+				if( auto const *ret = ast::dyn_cast<ASTNodeStatementReturn>(
+				      call->target->body->body[0].get( ) );
+				    ret and ret->expression and ret->expression->checked_type ) {
+					return constant_condition( *ret->expression, depth + 1 );
+				}
+			}
+			return std::nullopt;
+		}
+		if( auto const *m = ast::dyn_cast<ASTNodeExpressionMethodCall>( &e ); m ) {
+			if( depth < 16 and m->target and m->params.empty( ) and
+			    m->target->params.empty( ) and m->target->contracts.empty( ) and
+			    m->target->body and m->target->body->body.size( ) == 1 ) {
+				auto const *obj =
+				  ast::dyn_cast<ASTNodeExpressionFunctionCall>( m->object.get( ) );
+				if( obj and obj->constructs and obj->params.empty( ) and
+				    ( not obj->target or
+				      ( obj->target->contracts.empty( ) and obj->target->body and
+				        obj->target->body->body.empty( ) ) ) ) {
+					if( auto const *ret = ast::dyn_cast<ASTNodeStatementReturn>(
+					      m->target->body->body[0].get( ) );
+					    ret and ret->expression and ret->expression->checked_type ) {
+						return constant_condition( *ret->expression, depth + 1 );
+					}
+				}
+			}
+			return std::nullopt;
 		}
 		if( auto const k = known_from_types( e ); k ) {
 			return k;
@@ -473,11 +506,11 @@ namespace daw::basically::check::detail {
 			if( op->identifier != "not" ) {
 				return std::nullopt;
 			}
-			auto const r = constant_condition( *op->right );
+			auto const r = constant_condition( *op->right, depth );
 			return r ? std::optional<bool>( not *r ) : std::nullopt;
 		}
-		auto const l = constant_condition( *op->left );
-		auto const r = constant_condition( *op->right );
+		auto const l = constant_condition( *op->left, depth );
+		auto const r = constant_condition( *op->right, depth );
 		auto const &name = op->identifier;
 		if( name == "and" or name == "and_nss" ) {
 			if( l == false or r == false ) {
@@ -1462,8 +1495,10 @@ namespace daw::basically::check::detail {
 		if( auto *p = ast::dyn_cast<ASTNodeBlock>( &n ); p ) {
 			ctx->scopes.emplace_back( );
 			ASTNode const *previous = nullptr;
-			// Which WHEN each statement that one put here came from
-			auto from_when = std::map<ASTNode const *, std::size_t>( );
+			// Which WHEN put each statement of the block here, or 0.  By position,
+			// as a statement can be replaced, and a new node can have the address of
+			// one that is gone
+			auto from_when = std::vector<std::size_t>( p->body.size( ), 0 );
 			auto when_count = std::size_t{ 0 };
 			// Where the statements start that follow a WHEN's RETURN, BREAK or
 			// CONTINUE.  They are checked, as after an IF, and then left out
@@ -1472,12 +1507,11 @@ namespace daw::basically::check::detail {
 				while(
 				  at < p->body.size( ) and
 				       ast::dyn_cast<ASTNodeStatementWhen>( p->body[at].get( ) ) ) {
-					auto const found = from_when.find( p->body[at].get( ) );
-					auto const id =
-					  found == from_when.end( ) ? ++when_count : found->second;
-					for( auto const *added : expand_when( *p, at ) ) {
-						from_when[added] = id;
-					}
+					auto const id = from_when[at] != 0 ? from_when[at] : ++when_count;
+					auto const added = expand_when( *p, at );
+					auto const first =
+					  from_when.begin( ) + static_cast<std::ptrdiff_t>( at );
+					from_when.insert( from_when.erase( first ), added, id );
 				}
 				if( at >= p->body.size( ) ) {
 					break;
@@ -1510,11 +1544,8 @@ namespace daw::basically::check::detail {
 				    ( ast::dyn_cast<ASTNodeStatementReturn>( previous ) or
 				      ast::dyn_cast<ASTNodeStatementBreak>( previous ) or
 				      ast::dyn_cast<ASTNodeStatementContinue>( previous ) ) ) {
-					auto const jump = from_when.find( previous );
-					auto const here_from = from_when.find( item.get( ) );
-					if( jump != from_when.end( ) and
-					    ( here_from == from_when.end( ) or
-					      here_from->second != jump->second ) ) {
+					auto const jump = from_when[at - 1];
+					if( jump != 0 and from_when[at] != jump ) {
 						if( not dead_from ) {
 							dead_from = at;
 						}

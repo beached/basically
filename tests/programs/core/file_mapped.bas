@@ -61,9 +61,9 @@ function Fails( path as String, with_code as Boolean )
 		var f = io.MappedFile( path )
 		_ = f
 		io.println( "never" )
-	catch( e as std.ErrorType )
+	catch( e as std.fs.FileSystemError )
 		if with_code then
-			io.println( "{} ({})", e.message( ), e.code )
+			io.println( "{} ({})", e.message( ), e.native_code )
 		else
 			io.println( e.message( ) )
 		endif

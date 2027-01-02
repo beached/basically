@@ -671,6 +671,9 @@ namespace daw::basically::compile {
 			auto const [cpu, features] = cpu_and_features( options );
 			auto target_options = llvm::TargetOptions( );
 			target_options.MCOptions.AsmVerbose = options.verbose_asm;
+			if( options.optimize != OptimizeLevel::O0 ) {
+				target_options.EnableIPRA = true;
+			}
 			auto machine = std::unique_ptr<llvm::TargetMachine>(
 			  target->createTargetMachine( triple,
 			                               cpu,

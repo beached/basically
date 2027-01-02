@@ -39,6 +39,9 @@ A policy says what later signals do: `std.signal.shutdown( std.signal.ShutdownPo
 | `terminate_on_repeat` | Any of its signals ends the process |
 | `cooperative` | Nothing more happens |
 
+* `shutdown( )` leaves ignored signals ignored, so when all of them are, no signal cancels the token
+* `token( )` gives the shutdown's own token. Cancelling it in code cancels everything that has it, gives no `reason( )` and does not count as a first signal
+
 Ending the process this way runs no destructors, and the exit status is 128 plus the signal's number.  Signals that come close together can count as one.
 
 `std.signal.shutdown( signals, policy )` chooses the signals.
@@ -81,6 +84,8 @@ endfunction
 * Each watcher of a signal gets its own notification
 * A signal that arrives again before it is taken counts once, and signals of different kinds have no order
 * When the token is cancelled and a signal is waiting, the cancellation is what `wait` gives, and the signal stays
+* A new watcher is not given signals that came before it. A signal that arrives while a subscription is made or ended can be lost
+* A time that is not positive does not wait. A list of signals must not be empty
 
 ## Waiting in a Task
 
@@ -135,3 +140,19 @@ endfunction
 * A signal that other code, such as a C library, has a handler for is left alone, and subscribing to it throws a `std.signal.SignalConflictError`.  `lli` is such code
 * `std.signal.send_self( signal )` sends a signal to this process.  It does not wait for it to arrive.  With no subscriber, the signal does what it did before, which can end the program
 * A signal does not interrupt a read or a C call that waits, and `SIGPIPE` is not changed
+* Subscribing to several signals takes all of them or none
+* `SIGKILL`, `SIGSTOP`, `SIGPIPE` and fault signals such as `SIGSEGV` cannot be subscribed to
+* A `std.signal.SignalError` means that the system refused to register or send
+* The child of a `fork` that does not call `exec` cannot use signals
+
+## How It Works
+
+No Basically code runs in a signal handler. The handler sets a bit, writes a byte to a pipe and restores `errno`. A dispatcher thread reads the pipe, gives the bits to each subscription, cancels tokens and wakes waiters. The first subscription makes the thread and the pipe, which last as long as the process, and a program that does not subscribe has neither. This was chosen over a thread that uses `sigwait`, which needs every thread to block the signals, including those that C libraries make.
+
+## Not Yet
+
+* Windows: `interrupt` and `console_break`. Registering or sending there throws `std.signal.SignalError`
+* Testing on macOS and ARM64
+* `wait_until( deadline )`, and taking all pending signals at once
+* Waiting for signals together with tasks, timers and channels
+* More signals, such as for child processes and alarms

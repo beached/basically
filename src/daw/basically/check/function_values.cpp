@@ -218,7 +218,7 @@ namespace daw::basically::check::detail {
 		auto *result = adapter.get( );
 		function_adapters.insert( result );
 		prog.instances.push_back( std::move( adapter ) );
-		callables.push_back( callable{ result->name, false, result } );
+		add_callable( callable{ result->name, false, result } );
 		prepare_signature( *result );
 		auto *const saved_ctx = ctx;
 		try {

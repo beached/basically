@@ -33,8 +33,12 @@ namespace std.platform.posix
 	' Maps the whole of a file, to read.  An empty file has no memory.  Gives 0,
 	' or the errno of what failed
 	unsafe function map_file( readonly path as CStringView, memory as Handle mutable, count as Int64 mutable ) as Int32
-		' O_RDONLY
-		var fd = open( path, 0 as Int32 )
+		' O_RDONLY and O_CLOEXEC
+		var flags = 524288 as Int32
+		if std.target.os = "macos" then
+			flags = 16777216 as Int32
+		endif
+		var fd = open( path, flags )
 		if fd < 0 as Int32 then
 			return __Errno( )
 		endif
@@ -73,6 +77,27 @@ namespace std.platform.posix
 		_ = munmap( memory, count as UInt64 )
 	endfunction
 
+	' For std.io.File.  open takes the mode as a variable argument, which Apple's
+	' AArch64 puts on the stack, after the six registers that are left
+	declare function open_mode lib "c" alias "open" ( path as CStringView, flags as Int32, mode as Int32 ) as Int32
+	declare function open_mode_apple_arm lib "c" alias "open" ( path as CStringView, flags as Int32, a as Int64, b as Int64, c as Int64, d as Int64, e as Int64, f as Int64, mode as Int64 ) as Int32
+	declare function read_units lib "c" alias "read" ( fd as Int32, units as Char8[] mutable, count as UInt64 ) as Int64
+	declare function write_units lib "c" alias "write" ( fd as Int32, units as Char8[], count as UInt64 ) as Int64
+	declare function isatty lib "c" ( fd as Int32 ) as Int32
+	declare function read_bytes lib "c" alias "read" ( fd as Int32, bytes as Byte[] mutable, count as UInt64 ) as Int64
+	declare function write_bytes lib "c" alias "write" ( fd as Int32, bytes as Byte[], count as UInt64 ) as Int64
+	declare function fsync lib "c" ( fd as Int32 ) as Int32
+
+	' Opens a file.  A new one can be read and written by all that the umask
+	' lets.  Gives -1 when it fails, with errno set
+	unsafe function open_file( readonly path as CStringView, flags as Int32 ) as Int32
+		when std.target.os = "macos" and std.target.arch = "aarch64" then
+			return open_mode_apple_arm( path, flags, 0, 0, 0, 0, 0, 0, 438 )
+		else
+			return open_mode( path, flags, 438 as Int32 )
+		endwhen
+	endfunction
+
 	' For the threads of std.task and std.signal
 	declare function pthread_mutex_init lib "c" ( mutex as Handle, attributes as Handle ) as Int32
 	declare function pthread_mutex_lock lib "c" ( mutex as Handle ) as Int32
@@ -107,11 +132,45 @@ endnamespace
 
 namespace std.platform.linux
 
+	' For std.io.File.  Where off_t can be 32 bits, these are the functions for
+	' files of any size
+	declare function open64 lib "c" ( path as CStringView, flags as Int32, mode as Int32 ) as Int32
+	declare function lseek lib "c" ( fd as Int32, offset as Int64, whence as Int32 ) as Int64
+	declare function lseek64 lib "c" ( fd as Int32, offset as Int64, whence as Int32 ) as Int64
+	declare function pread lib "c" ( fd as Int32, bytes as Byte[] mutable, count as UInt64, offset as Int64 ) as Int64
+	declare function pwrite lib "c" ( fd as Int32, bytes as Byte[], count as UInt64, offset as Int64 ) as Int64
+	declare function pread64 lib "c" ( fd as Int32, bytes as Byte[] mutable, count as UInt32, offset as Int64 ) as Int32
+	declare function pwrite64 lib "c" ( fd as Int32, bytes as Byte[], count as UInt32, offset as Int64 ) as Int32
+	declare function ftruncate lib "c" ( fd as Int32, size as Int64 ) as Int32
+	declare function ftruncate64 lib "c" ( fd as Int32, size as Int64 ) as Int32
+	declare function fdatasync lib "c" ( fd as Int32 ) as Int32
+
 	declare function errno_location lib "c" alias "__errno_location" ( ) as Handle
 	declare function clock_gettime64 lib "c" alias "__clock_gettime64" ( clock_id as Int32, ts as posix.Timespec mutable ) as Int32
 	declare function opendir lib "c" ( path as CStringView ) as Handle
 	declare function readdir lib "c" ( dir as Handle ) as Handle
 	declare function readdir64 lib "c" ( dir as Handle ) as Handle
+	declare function strlen lib "c" ( text as Handle ) as UInt64
+
+	' The bytes of the next entry's name and its d_type.  Gives false at the end
+	' and when reading fails, which errno tells apart when it was 0 before
+	unsafe function next_entry( dir as Handle, name as Byte[] mutable, kind as Int32 mutable ) as Boolean
+		var entry = __AddressHandle( 0 )
+		when std.target.arch = "arm" or std.target.arch = "armeb" or std.target.arch = "thumb" or std.target.arch = "thumbeb" or std.target.arch = "i386" or std.target.arch = "mips" or std.target.arch = "mipsel" or std.target.arch = "powerpc" or std.target.arch = "powerpcle" or std.target.arch = "sparc" then
+			entry = readdir64( dir )
+		else
+			entry = readdir( dir )
+		endwhen
+		if is_null( entry ) then
+			return false
+		endif
+		' d_type and d_name of struct dirent
+		var type_of = std.sys.view( Byte, std.sys.offset( entry, 18 ), 1 )
+		kind = type_of[0] as UInt8 as Int32
+		var units = std.sys.offset( entry, 19 )
+		std.copy_from_handle( units, strlen( units ) as Int64, name )
+		return true
+	endfunction
 
 	' The name of the next entry of an open directory, and whether there is one
 	unsafe function next_name( dir as Handle, name as String mutable ) as Boolean
@@ -165,6 +224,11 @@ namespace std.platform.macos
 	declare function readdir_arm lib "c" alias "readdir" ( dir as Handle ) as Handle
 	' On x86_64 the plain names are those of the old struct dirent
 	declare function opendir_x86 lib "c" alias "opendir$INODE64" ( path as CStringView ) as Handle
+	' off_t is always 64 bits
+	declare function lseek lib "c" ( fd as Int32, offset as Int64, whence as Int32 ) as Int64
+	declare function pread lib "c" ( fd as Int32, bytes as Byte[] mutable, count as UInt64, offset as Int64 ) as Int64
+	declare function pwrite lib "c" ( fd as Int32, bytes as Byte[], count as UInt64, offset as Int64 ) as Int64
+	declare function ftruncate lib "c" ( fd as Int32, size as Int64 ) as Int32
 	declare function readdir_x86 lib "c" alias "readdir$INODE64" ( dir as Handle ) as Handle
 
 	unsafe function opendir( path as CStringView ) as Handle
@@ -219,6 +283,18 @@ namespace std.platform.windows
 	declare function MapViewOfFile lib "kernel32" ( mapping as Handle, access as UInt32, offset_high as UInt32, offset_low as UInt32, count as UInt64 ) as Handle
 	declare function UnmapViewOfFile lib "kernel32" ( memory as Handle ) as Int32
 	declare function CloseHandle lib "kernel32" ( handle as Handle ) as Int32
+
+	' For std.io.File, the C runtime's descriptors
+	declare function open_mode lib "c" alias "_open" ( path as CStringView, flags as Int32, mode as Int32 ) as Int32
+	declare function read_units lib "c" alias "_read" ( fd as Int32, units as Char8[] mutable, count as UInt32 ) as Int32
+	declare function write_units lib "c" alias "_write" ( fd as Int32, units as Char8[], count as UInt32 ) as Int32
+	declare function close lib "c" alias "_close" ( fd as Int32 ) as Int32
+	declare function lseek lib "c" alias "_lseeki64" ( fd as Int32, offset as Int64, whence as Int32 ) as Int64
+	declare function isatty lib "c" alias "_isatty" ( fd as Int32 ) as Int32
+	declare function read_bytes lib "c" alias "_read" ( fd as Int32, bytes as Byte[] mutable, count as UInt32 ) as Int32
+	declare function write_bytes lib "c" alias "_write" ( fd as Int32, bytes as Byte[], count as UInt32 ) as Int32
+	declare function chsize lib "c" alias "_chsize_s" ( fd as Int32, size as Int64 ) as Int32
+	declare function commit lib "c" alias "_commit" ( fd as Int32 ) as Int32
 	declare function GetLastError lib "kernel32" ( ) as UInt32
 	declare function FormatMessageA lib "kernel32" ( flags as UInt32, source as Handle, code as UInt32, language as UInt32, units as Char8[] mutable, size as UInt32, arguments as Handle ) as UInt32
 

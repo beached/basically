@@ -193,13 +193,16 @@ namespace daw::basically::check::detail {
 		}
 	}
 	void checker::find_capture_sources( ) {
-		if( capture_sources.empty( ) ) {
-			for( auto const &[t, ci] : prog.classes ) {
-				for( auto const &c : ci.captures ) {
-					capture_sources[c.decl.get( )] = c.source.get( );
-				}
+		if( not capture_sources_dirty ) {
+			return;
+		}
+		capture_sources.clear( );
+		for( auto const &[t, ci] : prog.classes ) {
+			for( auto const &c : ci.captures ) {
+				capture_sources[c.decl.get( )] = c.source.get( );
 			}
 		}
+		capture_sources_dirty = false;
 	}
 	/// The variable an expression refers to.  One that a lambda captures is
 	/// the function's own variable, however many lambdas it goes through

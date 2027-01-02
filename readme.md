@@ -193,6 +193,7 @@ More complete programs (including parallel SIMD/FMA Mandelbrot renderers) live i
 * **[Core and Standard Library](doc/stdlib.md)** — [Prelude & core overview](doc/stdlib.md#core-and-standard-library), [Formatting](doc/stdlib.md#formatting), [Optional values](doc/stdlib.md#optional-values), [Boxes](doc/stdlib.md#boxes), [Bitsets](doc/stdlib.md#bitsets), [Hash maps & sets](doc/stdlib.md#hash-maps), [Number parsing & formatting](doc/stdlib.md#numbers-from-text), and [Files & I/O](doc/stdlib.md#files)
 * **[Time, Calendar, and Time Zones](doc/time.md)** — [Units of time & clocks](doc/time.md#time), [Calendar](doc/time.md#calendar), [Date & time patterns](doc/time.md#patterns-for-dates-and-times), and [Time zones](doc/time.md#time-zones)
 * **[Tasks and Concurrency](doc/tasks.md)** — [Tasks](doc/tasks.md#tasks), [Sendable classes](doc/tasks.md#sendable-classes), [Cancelling & time limits](doc/tasks.md#cancelling-and-time-limits), [Combining tasks](doc/tasks.md#combining-tasks), and [Parallel array work](doc/tasks.md#working-on-an-array)
+* **[Processes and Pipes](doc/processes.md)** — [Running a program](doc/processes.md#running-a-program), [Pipes](doc/processes.md#pipes), [Pipelines](doc/processes.md#pipelines), and [Typed messages](doc/processes.md#typed-messages)
 * **[Signals](doc/signals.md)** — [Stopping cleanly](doc/signals.md#stopping-cleanly), [Waiting for signals](doc/signals.md#waiting-for-signals), and [The signals](doc/signals.md#the-signals)
 
 ### Systems, FFI & Tooling

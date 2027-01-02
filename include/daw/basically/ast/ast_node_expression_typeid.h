@@ -99,6 +99,10 @@ namespace daw::basically::ast {
 		mutable std::uint16_t cached_info_bits = 0;
 		mutable std::uint16_t cached_info_lanes = 0;
 
+		/// Where one is used as a value, Stack( of Int64 ).limit, the CONST of
+		/// the class that it names, set by the checking pass
+		ASTNodeExpressionPtr constant{ };
+
 		explicit constexpr ASTNodeExpressionTypeName( daw::string_view ident,
 		                                              unsigned array_rank = 0 )
 		  : ASTNodeExpressionTypeId( NodeKind::TypeName )
@@ -122,6 +126,10 @@ namespace daw::basically::ast {
 		/// In pack_expansion.cpp, as a FOREACH over std.refl.members replaces
 		/// std.refl.typeof( m )
 		[[nodiscard]] daw::unique_ptr<ASTNode> clone( ) const override;
+
+		/// In generate_code/identifier.cpp.  Only one that names a CONST has code
+		[[nodiscard]] llvm::Value *
+		generate_code( compile::generate_code_state &state ) const override;
 
 		/// The name as written in source, e.g. Int32[,] or Int32[const 3, 4]
 		[[nodiscard]] std::string display_name( ) const {

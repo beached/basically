@@ -749,6 +749,12 @@ int main( int argc, char **argv ) {
 				return 0;
 			}
 		}
+		if( ( shared or static_lib ) and not program->isolated.empty( ) ) {
+			std::cerr << path
+			          << ": error: std.process.isolate starts this program again, "
+			             "which a shared or static library cannot do\n";
+			return 1;
+		}
 		if( not program->main and options.kind == OutputKind::Executable ) {
 			std::cerr << path
 			          << ": error: there is no Main, so this is a library.  Use "

@@ -555,7 +555,7 @@ namespace daw::basically::parser::detail {
 		if( prefix.empty( ) ) {
 			return;
 		}
-		if( auto *c = dynamic_cast<ast::ASTNodeStatementClass *>( &node ); c ) {
+		if( auto *c = ast::dyn_cast<ast::ASTNodeStatementClass>( &node ); c ) {
 			// Constructors, including those in a WHEN
 			auto const name_members =
 			  [&]( this auto const &self, ast::ASTNodeStatementClass &part ) -> void {
@@ -573,26 +573,26 @@ namespace daw::basically::parser::detail {
 			};
 			name_members( *c );
 			c->name = prefix + c->name;
-		} else if( auto *f = dynamic_cast<ast::ASTNodeStatementFunction *>( &node );
+		} else if( auto *f = ast::dyn_cast<ast::ASTNodeStatementFunction>( &node );
 		           f ) {
 			f->name = prefix + f->name;
-		} else if( auto *d = dynamic_cast<ast::ASTNodeStatementDeclare *>( &node );
+		} else if( auto *d = ast::dyn_cast<ast::ASTNodeStatementDeclare>( &node );
 		           d ) {
 			// The C function keeps its own name
 			if( d->source == ast::DeclareSource::Lib and d->c_name.empty( ) ) {
 				d->c_name = d->name;
 			}
 			d->name = prefix + d->name;
-		} else if( auto *k = dynamic_cast<ast::ASTNodeStatementConst *>( &node );
+		} else if( auto *k = ast::dyn_cast<ast::ASTNodeStatementConst>( &node );
 		           k ) {
 			k->name = prefix + k->name;
 			if( not k->owner.empty( ) ) {
 				k->owner = prefix + k->owner;
 			}
-		} else if( auto *a = dynamic_cast<ast::ASTNodeStatementAlias *>( &node );
+		} else if( auto *a = ast::dyn_cast<ast::ASTNodeStatementAlias>( &node );
 		           a ) {
 			a->identifier->identifier = prefix + a->identifier->identifier;
-		} else if( auto *e = dynamic_cast<ast::ASTNodeStatementEnum *>( &node );
+		} else if( auto *e = ast::dyn_cast<ast::ASTNodeStatementEnum>( &node );
 		           e ) {
 			e->name = prefix + e->name;
 		}

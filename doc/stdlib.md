@@ -15,10 +15,12 @@
   - [Hash Maps](#hash-maps)
   - [Algorithms](#algorithms)
   - [Big Integers](#big-integers)
+  - [Binary Serialization](#binary-serialization)
   - [Numbers from Text](#numbers-from-text)
   - [Numbers to Text and Decimal](#numbers-to-text-and-decimal)
   - [Benchmarks](#benchmarks)
 - [Files](#files)
+- [Paths](#paths)
   - [Sinks, Sources and Nullable Types](#sinks-sources-and-nullable-types)
 
 ---
@@ -407,6 +409,52 @@ endfunction
 
 Copies are separate numbers, and each one that is not zero is on the heap.  Its methods do not take constant time, so it is not for secrets such as private keys
 
+### Binary Serialization
+
+`import std.binary` turns a value into bytes and back, for the program that wrote them to read.
+
+```basic
+var bytes = std.binary.encode( document )
+var copy = std.binary.decode( Document, bytes )
+```
+
+* The bytes are in the machine's own order and do not name any types, so only the same build can read them. They are not a format for files that must last or for other programs
+* Numbers, `Boolean`, `Char8`, `Byte`, `CodePoint`, `String`, `enum`s, variants, one dimensional arrays, `Optional`, `std.Box`, `std.Tuple`, `std.HashMap` and `std.HashSet` are handled
+* So is a class that has no destructor, has only public members, and holds nothing that belongs to this program, such as a `Handle`, view, open file or `std.Function`, when it either declares no constructor, or has an `invariant` and a constructor that takes no arguments. Anything else is a compile error that names the member
+* An `invariant` is about `private` members, so such a class also needs `allow_private`, below. `decode` makes the object with the constructor that takes no arguments, puts the members in it and checks the invariant, so a rule that the other constructors check has to be in the invariant
+* `import std.binary_bigint`, `std.binary_bitset` or `std.binary_time` for `std.BigInt`, the bitsets, or durations and time points
+* Arrays of more than one dimension and calendar values cannot be encoded yet
+* Views, open files, pipe ends, child processes, channel ends, tasks, tokens, `std.Function`, `std.Any` and `layout union` classes are refused
+* Values have no identity, so there are no shared references or cycles: each part is written in order and read back the same way. A member is written without padding or addresses
+
+`customize std.Binary( of T )` changes how a class is handled:
+
+| In the block                     | Effect                                                |
+|----------------------------------|-------------------------------------------------------|
+| `const allow_private = true`     | `private` members are encoded too                     |
+| Member lines, such as `member x` | Those members are written, and given to a constructor |
+| `write` and `read` functions     | They replace the generic handling                     |
+| Nothing                          | The class cannot be encoded                           |
+
+```basic
+customize std.Binary( of Id )
+	function write( out as std.binary.Writer mutable, readonly value as Id )
+		var number = value.Number( )
+		out.write( number )
+	endfunction
+
+	function read( from as std.binary.Reader mutable ) as Id
+		return Id( from.read( Int64 ) )
+	endfunction
+endcustomize
+```
+
+A file descriptor kept as a plain number cannot be told from any other number, so do not encode one: it means nothing to the program that reads it.
+
+`decode` does not trust the bytes. It throws `std.binary.DecodeError` for bytes that are too few or too many, a value that its type does not have, or a class whose `invariant` does not hold. A constructor that it calls checks its own rules as it always does, so a failure there stops the program.
+
+`std.binary.Limits` bounds what is accepted, and is given as the third argument of `decode`: `max_bytes`, `max_length` for one array or `String`, `max_items` for the lengths added together, and `max_depth`.
+
 ### Numbers from Text
 `std.numeric.from_chars( text, value mutable, start = 0 ) as std.numeric.ParseResult` reads the number that starts at `start`, as C++'s `std::from_chars` does.  The type of `value`, any integer or floating point type, is the type of number that is read
 
@@ -555,26 +603,36 @@ next
 The CPU already fetches ahead of a plain walk through memory, so this helps only where it cannot keep up, such as a walk done in bursts between other work. Use it where a profile shows waiting for memory, and measure it, with more than one distance
 
 ### Files
-Files are written in the prelude on C's `FILE *`, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`.  A file is a `std.io.File` object, which closes it when it ends.  It holds a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
-| Function | Description |
-|----------|-------------|
-| `open_read( path )`, `open_write( path )`, `open_append( path )` | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none.  `std.io.File( )` makes a closed file, and `unsafe std.io.File( path, mode )` opens with a C `fopen` mode string |
-| `f.read_line( )` | The next line, without its `"\n"` or `"\r\n"`.  It is empty at the end, so `f.at_end( )` tells the end from an empty line |
-| `f.read_text( )`, `f.read_bytes( )` | The rest of the file |
-| `f.read_bytes( count )` | Up to `count` more bytes, fewer at the end |
-| `f.write( text )`, `f.write_line( text )`, `f.write_bytes( bytes )` | Write to the file |
-| `f.print( value )`, `f.println( value )`, `f.println( )` | Write the text of any value, as `std.io.print` and `std.io.println` do, but to the file |
-| `f.print( format, ... )`, `f.println( format, ... )` | Write `std.format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then |
-| `f.dump( sep, ...args )`, `f.dumpln( sep, ...args )` | Write the texts of `args` with `sep` between them, as `std.io.dump` and `std.io.dumpln` do |
-| `f.flush( )`, `f.close( )`, `f.is_open( )` | Write what is buffered now; close it before it ends |
-| `read_text( path )`, `read_bytes( path )` | The whole of a file |
-| `write_text( path, text )`, `write_bytes( path, bytes )`, `append_text( path, text )` | Replace or add to the whole of a file |
-| `file_exists( path )`, `delete_file( path )` | |
+Files are written in the prelude on the system's file descriptors, with buffers of their own, in the namespace `std.io`, e.g. `std.io.read_text( path )`, or `io.read_text( path )` after `alias io = std.io`. A file is a `std.io.File` object, which closes it when it ends. It keeps its descriptor in a `Handle`, so it can be moved, e.g. returned or passed `mutable`, but not copied
 
+| Function                                                                              | Description                                                                                                                                                                                                                                             |
+|---------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `open_read( path )`, `open_write( path )`, `open_append( path )`                      | Open a file to read from its start, to write it from empty, or to write at its end.  Writing makes the file if there is none.  `std.io.File( )` makes a closed file, and `unsafe std.io.File( path, mode )` opens with a mode string as C's `fopen` has |
+| `f.read_line( )`                                                                      | The next line, without its `"\n"` or `"\r\n"`.  It is empty at the end, so `f.at_end( )` tells the end from an empty line                                                                                                                               |
+| `f.read_text( )`, `f.read_bytes( )`                                                   | The rest of the file                                                                                                                                                                                                                                    |
+| `f.read_bytes( count )`                                                               | Up to `count` more bytes, fewer at the end                                                                                                                                                                                                              |
+| `f.write( text )`, `f.write_line( text )`, `f.write_bytes( bytes )`                   | Write to the file                                                                                                                                                                                                                                       |
+| `f.print( value )`, `f.println( value )`, `f.println( )`                              | Write the text of any value, as `std.io.print` and `std.io.println` do, but to the file                                                                                                                                                                 |
+| `f.print( format, ... )`, `f.println( format, ... )`                                  | Write `std.format( format, ... )` (see [Formatting](#formatting)).  A format known when compiling is checked then                                                                                                                                       |
+| `f.dump( sep, ...args )`, `f.dumpln( sep, ...args )`                                  | Write the texts of `args` with `sep` between them, as `std.io.dump` and `std.io.dumpln` do                                                                                                                                                              |
+| `f.flush( )`, `f.close( )`, `f.is_open( )`                                            | Write what is buffered now; close it before it ends                                                                                                                                                                                                     |
+| `f.read_some( bytes )`, `f.write_some( bytes )`                                       | One read into the start of `bytes`, or one write from it.  They give how many bytes that was, which can be fewer than all; a read gives 0 at the end.  `write` and `write_bytes` always write all                                                       |
+| `f.read_some_at( offset, bytes )`, `f.write_some_at( offset, bytes )`                 | The same at `offset` from the start, without changing the position.  A file opened to append cannot `write_some_at`                                                                                                                                     |
+| `f.position( )`, `f.seek( offset, origin )`                                           | Where the next read or write is, and move it.  `origin` is a `std.io.SeekOrigin`: `start`, `current` or `end`.  Both give the position                                                                                                                  |
+| `f.size( )`, `f.resize( size )`                                                       | How long the file is, and change that.  What it gains reads as 0s.  `resize` does not move the position                                                                                                                                                 |
+| `f.sync( )`, `f.sync_data( )`                                                         | Return when what was written is on the device.  `sync_data` leaves out what is not needed to read it back                                                                                                                                               |
+| `read_text( path )`, `read_bytes( path )`                                             | The whole of a file                                                                                                                                                                                                                                     |
+| `write_text( path, text )`, `write_bytes( path, bytes )`, `append_text( path, text )` | Replace or add to the whole of a file                                                                                                                                                                                                                   |
+| `file_exists( path )`, `delete_file( path )`                                          |                                                                                                                                                                                                                                                         |
+
+* A pipe and a terminal have no position, so `position`, `seek`, `size`, `resize` and the `_at` functions throw, with the kind `unsupported_operation`. On Windows the `_at` functions do too, for now
+* After `import std.fs`, these functions of `std.io` also take a [`std.fs.Path`](#paths), and `std.fs.open( path, options )` opens a file with more choices
 * Text is read as UTF-8.  Units that are not valid UTF-8 become U+FFFD, the replacement character.  Bytes are read and written exactly as they are, so use them when that matters
 * Files are opened in binary mode, so no line endings are changed.  `read_line` accepts both `"\n"` and `"\r\n"`; `write_line` writes `"\n"`
-* A failure, such as a file that does not exist or a full disk, throws an `std.ErrorType`. Its code is C's `errno` and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`. Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it
+* A failure, such as a file that does not exist or a full disk, throws a [`std.fs.FileSystemError`](errors.md#filesystemerror). Its `native_code` is C's `errno`, its `kind` says what sort of failure it was, and its message says what failed and why, e.g. `Cannot open notes.txt: No such file or directory`. Closing that fails in a `File`'s destructor stops the program, as a destructor cannot throw; call `close( )` to catch it. The file is closed even when `close( )` throws
+* What is written is kept in a buffer, and given to the system when the buffer is full, and by `flush( )`, `close( )`, the end of the `File` and a read of it. A terminal is given it at each new line. What a `File` still has buffered when the program ends without destroying it, such as one of a task that is still running when `Main` returns, is lost, so `flush( )` or `close( )` what must be kept. Rust's `BufWriter` is the same
+* A read gives what has arrived, so `read_line` on a pipe gives a line as soon as all of it is there
 
 ```basic
 function Main( ) as Int32
@@ -618,7 +676,7 @@ endfunction
 * `work` cannot close or change `f`.  What it keeps of the bytes is a copy, so nothing refers to the memory once it is given back (see [Raw Memory and Views](ffi-and-unsafe.md#raw-memory-and-views))
 * As with a `File`, it can be moved but not copied, and closes when it ends.  Reading one that is not open is a precondition violation
 * An empty file has no bytes.  What is not a file, such as a directory, a pipe or a device, cannot be mapped
-* A failure throws an `std.ErrorType`, as a `File`'s does, e.g. `Cannot map notes.txt: No such file or directory`
+* A failure throws a `std.fs.FileSystemError`, as a `File`'s does. On Windows its `native_code` is a Win32 error, e.g. `Cannot map notes.txt: No such file or directory`
 * The file must stay as it is while it is mapped, which nothing can check.  When another program changes it, the bytes change too, and when one makes it shorter, reading past its new end stops the program with a signal rather than an error.  Use `read_bytes` for a file that others write to
 
 #### Standard Output and Error
@@ -639,8 +697,149 @@ endfunction
 ```
 
 * Nothing is kept in a buffer, so what they write is in order with `std.io.print`, and `flush` does nothing.  Many small writes are slower than to a `File`
-* A failure, such as a full disk, throws an `std.ErrorType`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
+* A failure, such as a full disk, throws a `std.fs.FileSystemError`, as a `File`'s does.  `std.io.print`, `println`, `dump` and `dumpln` ignore it
 * They are constants of the class `std.io.StandardStream`, which can be copied.  They cannot be closed or read
+
+### Paths
+
+After `import std.fs`, a `std.fs.Path` is the name of a file as the system has it: bytes, which need not be text. Nothing a `Path` does looks at the file system. So far it follows the POSIX rules, where `/` separates names
+
+```basic
+import std.fs
+
+function Main( args as std.CString[] ) as Int32
+	var source = std.fs.Path( "/home/ann/project/main.bas" )
+	std.io.println( source.filename( ).to_string( ) )                   ' main.bas
+	std.io.println( source.parent( ).join( "lib" ).to_string( ) )       ' /home/ann/project/lib
+	std.io.println( source.with_extension( ".o" ).to_string( ) )        ' /home/ann/project/main.o
+	std.io.println( source.has_extension( ".bas" ) )        ' true
+	var program = std.fs.Path( args[0] )                    ' the bytes as they are
+	std.io.println( program.has_filename( ) )               ' true
+	return 0
+endfunction
+```
+
+A `Path` is made from a `String`, a `std.CString`, a `std.CStringView` or a `std.fs.PathName`. Where a function below takes a path, it takes any of these or a `Path`. To open any file named on the command line, take `args as std.CString[]`, as a `String` argument has U+FFFD in place of bytes that are not UTF-8.
+
+| Function                                                                                                         | Description                                                                                                                                              |
+|------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `p.empty( )`, `p.has_root( )`, `p.is_absolute( )`, `p.is_relative( )`, `p.has_filename( )`, `p.has_extension( )` | What the path has                                                                                                                                        |
+| `p.root( )`, `p.parent( )`, `p.filename( )`, `p.stem( )`, `p.extension( )`                                       | A part, as a new `Path`.  A path that ends with `/` has no filename.  The extension starts with its `.`, and a `.` that starts a name does not start one |
+| `p.components( )`                                                                                                | The root and each name, as `std.fs.PathComponent`s, with a `kind` (`root`, `current`, `parent` or `name`) and a `value`                                  |
+| `p.has_extension( ".bas" )`, `p.filename_equals( "main.bas" )`                                                   | Compare a part without making a `Path` of it                                                                                                             |
+| `p.starts_with( q )`, `p.ends_with( q )`                                                                         | Compare whole names: `/foo/barn` does not start with `/foo/bar`.  This is not whether a file is inside a directory                                       |
+| `p.join( q )`, `p.append_name( name )`                                                                           | `p`, a `/` when one is needed, and `q`, which cannot have a root                                                                                         |
+| `p.with_filename( name )`, `p.with_extension( ".o" )`, `p.without_extension( )`                                  | Change the end.  The extension given is `""` or starts with `.`                                                                                          |
+| `p.normalize_lexically( )`                                                                                       | Without `.` names, and without `..` and the name before it.  This can name another file when that name is a symbolic link                                |
+| `p.relative_to( base )`, `p.resolve_against( base )`                                                             | The path from `base` to `p`, and `p` as seen from `base`                                                                                                 |
+| `p.to_string( )`, `p.try_to_string( )`                                                                           | The path as text.  When it is not UTF-8, `to_string` throws and `try_to_string` gives nothing                                                            |
+| `p.to_display_string( )`                                                                                         | Text to show, with `\xNN` for bytes that are not text.  Do not make a path from it.  A `Path` has no `as String`, so print this or `to_string( )`        |
+| `=`, `<>`, `p.hash( )`                                                                                           | Paths are equal when their bytes are, so `a/b` is not `a//b`.  A `Path` can be a key of a [hash map](#hash-maps), and can be compared with a `String`    |
+
+* A `std.fs.PathName` is one name: not empty, not `.` or `..`, and without `/`
+
+`std.fs.open( path, options )` opens a file and gives a [`std.io.File`](#files). It takes the same kinds of path. A `std.fs.OpenOptions` has
+
+| Member        | Values, the first being what it is unless set                                                                                                  |
+|---------------|------------------------------------------------------------------------------------------------------------------------------------------------|
+| `access`      | `std.fs.FileAccess`: `read`, `write`, `read_write`                                                                                             |
+| `disposition` | `std.fs.FileDisposition`: `open_existing`, `create_new` (fails when there is one), `open_or_create`, `create_or_truncate`, `truncate_existing` |
+| `append`      | `false`.  With `true`, every write goes at the end                                                                                             |
+| `links`       | `std.fs.LinkPolicy`: `follow`, `no_follow` (fails when the last name is a symbolic link; not on Windows)                                       |
+
+```basic
+var options as std.fs.OpenOptions
+options.access = std.fs.FileAccess.write
+options.disposition = std.fs.FileDisposition.create_new
+var file = std.fs.open( "notes.txt", options )           ' throws when there is one
+```
+
+Making a file empty, or appending, needs more than `read` access; asking for it without is a precondition violation
+
+These ask what a file is. They take the same kinds of path, and are for Linux only for now: elsewhere they throw `unsupported_operation`
+
+| Function                                                           | What it gives                                                                                                                           |
+|--------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| `std.fs.get_info( path )`                                          | A `std.fs.FileInfo`.  Throws when there is nothing of that name                                                                         |
+| `std.fs.get_info( file )`                                          | The same of an open `std.io.File`, whatever has its name now.  What `write` still has buffered is not counted; `file.size( )` counts it |
+| `std.fs.try_get_info( path )`                                      | A `std.Optional` of it, empty when there is nothing of that name                                                                        |
+| `std.fs.exists( path )`, `is_file( path )`, `is_directory( path )` | `false` when there is nothing of that name.  What cannot be asked about, such as for lack of permission, throws                         |
+| `std.fs.is_symbolic_link( path )`                                  | Whether the name itself is a link                                                                                                       |
+| `std.fs.same_file( a, b )`                                         | Whether both name one file, such as through a link.  Both have to be there                                                              |
+
+* A symbolic link is followed, so a link to nothing does not exist.  `get_info` and `try_get_info` take `std.fs.LinkPolicy.no_follow` to ask about the link itself
+* A `FileInfo` is what the system said at one time. The file can have changed since, so to make, open or remove one, do that and catch the error, rather than asking first
+
+| Member                                              |                                                                                                                                  |
+|-----------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| `type`                                              | A `std.fs.FileType`: `regular_file`, `directory`, `symbolic_link`, `block_device`, `character_device`, `socket`, `pipe`, `other` |
+| `size`                                              | `Int64`, in bytes, of a regular file or a symbolic link                                                                          |
+| `identity`                                          | A `std.fs.FileIdentity`, which can be compared.  It can be given to another file once this one is gone                           |
+| `modified`, `accessed`, `created`, `status_changed` | `std.time.TimePoint`.  Import `std.time` to work with them                                                                       |
+| `hard_link_count`                                   | `Int64`                                                                                                                          |
+| `permissions`                                       | A `std.fs.FilePermissions`, whose `mode` has the POSIX permission bits                                                           |
+
+Each but `type` is a `std.Optional`, empty when the system did not give it, as `created` is on file systems that do not keep it
+
+`std.fs.entries( path )` gives the names in a directory, one at a time. Linux only for now
+
+```basic
+foreach entry in std.fs.entries( "src" )
+	std.io.println( entry.name( ).to_string( ) )
+next
+```
+
+* Each is a `std.fs.DirectoryEntry`.  `name( )` is a `std.fs.PathName`, the name without the directory's; `std.fs.Path( "src" ).join( entry.name( ) )` is its path.  `.` and `..` are left out
+* `type_hint( )` is a `std.Optional` of a `std.fs.FileType`, empty on file systems whose directories do not say. A symbolic link is a `symbolic_link`, whatever it names
+* The order is the system's, which is not sorted. Names that are made or removed while it is read may or may not be given
+* It is a `std.fs.DirectoryRange`, which can only be moved and can be read once. It holds the directory open until the last name is read or it ends, so leaving the loop early closes it too. It has `has_more( )`, `pull( )` and `close( )`; after `close( )` the others are a precondition violation
+* Opening or reading a directory that fails throws, and once reading has failed each `has_more( )` throws again
+
+These make, remove and rename. They take the same kinds of path, and are for Linux only for now
+
+| Function                                                                            | What it does                                                                                          |
+|-------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `std.fs.create_directory( path )`                                                   | Makes one directory, in one that is there.  Fails when the name is taken                              |
+| `std.fs.remove_file( path )`                                                        | Removes a file, or a symbolic link and not what it names.  Not a directory                            |
+| `std.fs.remove_directory( path )`                                                   | Removes a directory that has nothing in it                                                            |
+| `std.fs.remove_file_if_exists( path )`, `std.fs.remove_directory_if_exists( path )` | The same, giving `false` when there is nothing of that name.  Anything else that fails still throws   |
+| `std.fs.rename( source, destination )`                                              | Gives another name, which must not be taken                                                           |
+| `std.fs.replace( source, destination )`                                             | The same, writing over what has the name: a file with a file, and an empty directory with a directory |
+| `std.fs.current_directory( )`                                                       | The `std.fs.Path` that paths without a root are from                                                  |
+
+* Each is one call of the system, which does all of it or none, and does not ask first. So use them in place of `exists` followed by the operation, as the answer can be old by then
+* `rename` and `replace` only work within one file system, and throw with the kind `cross_device` between two
+* Where a file system cannot promise that `rename` writes over nothing, it throws `unsupported_operation`
+* On a network file system, an error does not always mean that nothing happened, so do not repeat one without looking
+* `std.io.delete_file` also removes an empty directory, which `std.fs.remove_file` does not
+
+More of them, each of which is one call of the system:
+
+| Function                                      | What it does                                                                                                 |
+|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------|
+| `std.fs.create_directory_if_missing( path )`  | Makes a directory unless there is one, and gives whether it made it                                          |
+| `std.fs.set_current_directory( path )`        | Changes the current directory, of the whole process, so every task sees it                                   |
+| `std.fs.resolve_existing( path )`             | The path with a root and without links, `.` or `..`.  All of it has to be there                              |
+| `std.fs.create_symbolic_link( target, link )` | Makes `link`, whose text is `target`, which need not name anything                                           |
+| `std.fs.create_hard_link( existing, link )`   | Gives a file another name, on the same file system                                                           |
+| `std.fs.read_link( path )`                    | What a symbolic link says, as it is                                                                          |
+| `std.fs.absolute( path )`                     | `path` with a root, from the current directory when it has none.  It looks nothing up, and `.` and `..` stay |
+
+These are many calls of the system, so one that fails can leave part of it done:
+
+| Function                                  | What it does                                                                                                                                                                                                                 |
+|-------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `std.fs.create_directories( path )`       | Makes the directory, and those above it that are not there                                                                                                                                                                   |
+| `std.fs.remove_tree( path )`              | Removes `path`, and everything in it when it is a directory.  Symbolic links are removed and never followed, even one put in place of a directory while it runs.  A path that ends in `.` or `..`, and the root, are refused |
+| `std.fs.copy_file( source, destination )` | Copies a file's bytes and permissions.  A link is followed                                                                                                                                                                   |
+| `std.fs.copy_tree( source, destination )` | Copies a directory and everything in it.  The links in it are copied as links, and other things than files and directories are refused.  The destination cannot be inside the source                                         |
+| `std.fs.move( source, destination )`      | `rename`, and between file systems a copy and then a removal of `source`                                                                                                                                                     |
+
+* None writes over what is there.  `copy_file` and `copy_tree` take a `std.fs.CopyOptions` as a third argument, whose `overwrite` makes them do so. A file is then written under another name and renamed, so it is the old one or the new one.  `copy_tree` does not write through a symbolic link that is inside the destination
+* A failed `copy_file` leaves nothing behind. A failed `copy_tree` leaves what it copied. A failed `move` between file systems can leave both
+* Times, owners and hard links are not kept by a copy, and a sparse file is filled in
+
+* A 0 byte, a root where there cannot be one, and the like throw a [`std.fs.FileSystemError`](errors.md#filesystemerror) with `operation` `parse`
 
 ### Sinks, Sources and Nullable Types
 

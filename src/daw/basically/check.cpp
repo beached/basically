@@ -82,15 +82,27 @@ namespace daw::basically::check::detail {
 		for( auto &item : root.body ) {
 			ASTNode *node = item.get( );
 			if( auto *f = ast::dyn_cast<ASTNodeStatementFunctionUser>( node ); f ) {
-				callables.push_back( callable{ f->name, false, f } );
+				add_callable( callable{ f->name, false, f } );
 			} else if( auto *o = ast::dyn_cast<ASTNodeStatementOperator>( node );
 			           o ) {
 				auto *op_fn =
 				  ast::dyn_cast<ASTNodeStatementFunctionUser>( o->m_func.get( ) );
 				fail_if( not op_fn, "Unexpected operator definition" );
-				callables.push_back( callable{ op_fn->name, true, op_fn } );
-			} else if( auto *d = ast::dyn_cast<ASTNodeStatementDeclare>( node ); d ) {
-				callables.push_back( callable{ d->name, false, make_declared( *d ) } );
+				add_callable( callable{ op_fn->name, true, op_fn } );
+			} else if( auto *d = ast::dyn_cast<ASTNodeStatementDeclare>( node );
+			           d and d->is_variable ) {
+				// Named as a CONST is, and not something that can be called
+				auto const here = impl::location_scope( d->line, d->file );
+				d->checked_type = resolve_type( *d->result_type );
+				fail_if(
+				  not( is_numeric( d->checked_type ) or is_boolean( d->checked_type ) or
+					     is_handle( d->checked_type ) ),
+				  std::format( "declare var {}: a number, Boolean or Handle, not a {}",
+					             d->name,
+					             type_name( d->checked_type ) ) );
+				declare( d->name, d );
+			} else if( d ) {
+				add_callable( callable{ d->name, false, make_declared( *d ) } );
 			} else if( ast::dyn_cast<ASTNodeStatementAlias>( node ) or
 			           ast::dyn_cast<ASTNodeStatementConst>( node ) or
 			           ast::dyn_cast<ASTNodeStatementEnum>( node ) or
@@ -225,6 +237,24 @@ namespace daw::basically::check::detail {
 		}
 		check_all_invariants( );
 		analyse_throws( );
+		// The functions for the errors of isolated entries are made once what
+		// they throw is known, and then checked as the rest were
+		while( add_isolated_errors( ) ) {
+			finish_class_instances( );
+			fill_function_values( );
+			for( auto &[t, ci] : prog.classes ) {
+				(void)compute_needs_destroy( ci );
+			}
+			evaluate_pending( std::exchange( pending_constants, { } ) );
+			for( auto &[t, ci] : prog.classes ) {
+				(void)compute_copyable( ci );
+			}
+			check_all_invariants( );
+			analyse_throws( );
+		}
+		fail_if( not prog.isolated.empty( ) and not prog.main,
+		         "std.process.isolate starts this program again, so it needs a "
+		         "Main" );
 		analyse_changes( );
 		check_function_targets( );
 		restrict_lambda_copies( );

@@ -29,6 +29,18 @@ Writing the server in Basically, with these compiler changes, is the proposal.  
 | Run the compiler and capture its output | No process API.  C `posix_spawn` and pipes through `declare`, POSIX only |
 | Positions | LSP counts UTF-16 units by default, the compiler counts bytes.  Convert, or negotiate `positionEncoding` of `utf-8` if the client has it |
 
+### Registering Handlers
+
+Decided 2027-01-01. The JSON-RPC server takes callables, so that state can be captured:
+
+```basic
+server.register( "add", function( l as Int64, r as Int64 ) l + r )
+```
+
+* The library reads the signature with `std.refl.overloads`, which takes a callable type (built)
+* The callable has exactly one signature, with every parameter typed. More than one, or an untyped parameter, is a compile error. To pick one of several, wrap it in a lambda with types
+* Not checked yet: that a lambda that changes what it captures can be stored, as it cannot be copied
+
 ## Compiler changes
 
 * **Check mode:** diagnostics as JSON, with no code generation, able to read unsaved editor text

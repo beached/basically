@@ -1400,6 +1400,9 @@ namespace daw::basically::check::detail {
 		auto &ci = prog.classes.at( t );
 		ci.is_lambda = true;
 		ci.captures = std::move( captures );
+		if( not ci.captures.empty( ) ) {
+			capture_sources_dirty = true;
+		}
 		ci.constants = std::move( constants );
 		collect_class( ci );
 		for( auto *f : class_functions( ci ) ) {
@@ -1501,10 +1504,13 @@ namespace daw::basically::check::detail {
 	}
 	/// Whether a FUNCTION, or a DECLAREd one, has the name
 	bool checker::is_function_name( std::string_view name ) const {
+		auto const it = callables_by_name.find( name );
+		if( it == callables_by_name.end( ) ) {
+			return false;
+		}
 		return std::any_of(
-		  callables.begin( ), callables.end( ), [&]( callable const &c ) {
-			  return not c.is_operator and c.name == name and
-			         not is_hidden( *c.function );
+		  it->second.begin( ), it->second.end( ), [&]( callable const &c ) {
+			  return not c.is_operator and not is_hidden( *c.function );
 		  } );
 	}
 	/// object( args ) as the method call object.()( args ), which takes the

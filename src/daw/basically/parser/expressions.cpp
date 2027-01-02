@@ -246,6 +246,7 @@ namespace daw::basically::parser::detail {
 		                              { "is_valid", 1, false },
 		                              { "is_class", 1, true },
 		                              { "is_union", 1, true },
+		                              { "has_invariant", 1, true },
 		                              { "is_variant", 1, true },
 		                              { "alternatives", 1, true },
 		                              { "alternative_count", 1, true },
@@ -294,9 +295,9 @@ namespace daw::basically::parser::detail {
 		    "is_customized, customized_type, "
 		    "underlying_type, annotations, has_annotation, annotation, "
 			             "elementtype, rank, extent, is_fixed_array, bits, sizeof, "
-			             "alignof, is_class, is_union, "
-			             "is_variant, alternatives, alternative_count, has_payload, "
-			             "is_alternative, payload, make_alternative, "
+		    "alignof, is_class, is_union, has_invariant, "
+		    "is_variant, alternatives, alternative_count, has_payload, "
+		    "is_alternative, payload, make_alternative, "
 			             "is_enum, is_instantiation_of, is_readonly, is_private, "
 		    "is_copyable, is_sendable, constructors, "
 		    "all_constructors, overloads, parameters, parameter_count, "
@@ -770,7 +771,7 @@ namespace daw::basically::parser::detail {
 				auto expr = parse_expression<LexTypes::Comma, LexTypes::RightBracket>(
 				  lex_parts, state );
 				if( auto const *id =
-				      dynamic_cast<ast::ASTNodeIdentifier const *>( expr.get( ) );
+				      ast::dyn_cast<ast::ASTNodeIdentifier>( expr.get( ) );
 				    id ) {
 					args.push_back( daw::make_unique<ast::ASTNodeExpressionPackForward>(
 					  id->identifier_name ) );
@@ -929,6 +930,15 @@ namespace daw::basically::parser::detail {
 			    name != stack_trace_function and
 			    lex_parts[0].type == LexTypes::LeftBracket ) {
 				auto const query = name.substr( reflection_prefix.size( ) );
+				if( query == "check_class_invariants" ) {
+					// A call of a function of the prelude, as it runs the class's
+					// checks
+					auto call = daw::make_unique<ast::ASTNodeExpressionFunctionCall>(
+					  "__check_class_invariants",
+					  parse_call_arguments( lex_parts, state ) );
+					state.register_function_call( *call );
+					return call;
+				}
 				auto result = parse_reflection( lex_parts, state, query );
 				if( ( query == "typeof" or query == "elementtype" or
 				      query == "underlying_type" or query == "result_type" or
@@ -1307,14 +1317,13 @@ namespace daw::basically::parser::detail {
 	}
 	/// The places that can be assigned to
 	[[nodiscard]] bool is_assignable( ast::ASTNodeExpression const *expr ) {
-		return dynamic_cast<ast::ASTNodeIdentifier const *>( expr ) or
-		       dynamic_cast<ast::ASTNodeExpressionIndex const *>( expr ) or
-		       dynamic_cast<ast::ASTNodeExpressionMemberAccess const *>( expr ) or
+		return ast::isa<ast::ASTNodeIdentifier>( expr ) or
+		       ast::isa<ast::ASTNodeExpressionIndex>( expr ) or
+		       ast::isa<ast::ASTNodeExpressionMemberAccess>( expr ) or
 		       // std.refl.member( value, m ), which a FOREACH over std.refl.members
 		       // makes a member
 		       [&] {
-			auto const *r =
-			  dynamic_cast<ast::ASTNodeExpressionReflection const *>( expr );
+			auto const *r = ast::dyn_cast<ast::ASTNodeExpressionReflection>( expr );
 			return r and ( r->query == "member" or r->query == "payload" );
 		}
 		( );

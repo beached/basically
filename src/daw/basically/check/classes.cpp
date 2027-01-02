@@ -30,15 +30,13 @@ namespace daw::basically::check::detail {
 		}
 		impl::do_error( message );
 	}
-	void checker::fail_if( bool condition, std::string const &message ) const {
-		if( condition ) {
-			fail( message );
-		}
-	}
 	bool checker::is_operator( ASTNodeStatementFunctionUser const &f ) const {
-		for( auto const &c : callables ) {
-			if( c.function == &f ) {
-				return c.is_operator;
+		if( auto const it = callables_by_name.find( f.name );
+		    it != callables_by_name.end( ) ) {
+			for( auto const &c : it->second ) {
+				if( c.function == &f ) {
+					return c.is_operator;
+				}
 			}
 		}
 		return false;
@@ -85,9 +83,12 @@ namespace daw::basically::check::detail {
 		return result;
 	}
 	class_info *checker::class_of( TypePtr t ) {
-		if( auto it = prog.classes.find( t ); it != prog.classes.end( ) ) {
-			ensure_signed( it->second );
-			return &it->second;
+		if( not t or t->rank != 0 or t->number or not t->extents.empty( ) ) {
+			return nullptr;
+		}
+		if( auto it = class_by_type.find( t ); it != class_by_type.end( ) ) {
+			ensure_signed( *it->second );
+			return it->second;
 		}
 		return nullptr;
 	}
@@ -450,6 +451,9 @@ namespace daw::basically::check::detail {
 		auto &ci = prog.classes[t];
 		ci.decl = &decl;
 		ci.type = t;
+		class_by_type[t] = &ci;
+		class_by_name[t->identifier] = t;
+		class_by_decl[&decl] = &ci;
 		class_instance_of[full] = class_instances.size( );
 		class_instances.push_back(
 		  class_instance{ t, depth, impl::error_location, false } );
@@ -804,6 +808,9 @@ namespace daw::basically::check::detail {
 		member_states.erase( &ci );
 		copyable_states.erase( &ci );
 		signature_states.erase( &ci );
+		class_by_type.erase( t );
+		class_by_name.erase( t->identifier );
+		class_by_decl.erase( ci.decl );
 		prog.classes.erase( t );
 		class_instance_of.erase( name );
 		prog.types.drop_by_identifier( name, dropped_types );
@@ -824,10 +831,8 @@ namespace daw::basically::check::detail {
 		       done( ci.copy_constructor );
 	}
 	class_info &checker::class_of( ASTNodeStatementClass const *decl ) {
-		for( auto &[t, ci] : prog.classes ) {
-			if( ci.decl == decl ) {
-				return ci;
-			}
+		if( auto it = class_by_decl.find( decl ); it != class_by_decl.end( ) ) {
+			return *it->second;
 		}
 		impl::do_error( "Unexpected class" );
 	}
@@ -1271,6 +1276,9 @@ namespace daw::basically::check::detail {
 		auto &ci = prog.classes[t];
 		ci.decl = &c;
 		ci.type = t;
+		class_by_type[t] = &ci;
+		class_by_name[t->identifier] = t;
+		class_by_decl[&c] = &ci;
 		if( c.name == "std.Char8View" and ast::is_system( c.file ) ) {
 			ci.is_view = true;
 			ci.is_contiguous_view = true;
@@ -1328,7 +1336,9 @@ namespace daw::basically::check::detail {
 			fail_if( not names.insert( v.name ).second,
 			         std::format( "enum {}: {} is declared twice", e.name, v.name ) );
 		}
-		prog.enums.push_back( prog.types.get_enum( e ) );
+		auto const enum_t = prog.types.get_enum( e );
+		prog.enums.push_back( enum_t );
+		enum_by_name[enum_t->identifier] = enum_t;
 	}
 	/// The number an ENUM's value is given with =: integer literals and
 	/// CONSTs, and +, -, *, /, %, <<, >>, &, |, ^ and ! of them.  Empty when
@@ -1864,6 +1874,10 @@ namespace daw::basically::check::detail {
 			      ast::dyn_cast<ASTNodeStatementLoopForEach>( id->declaration );
 			    fe and fe->group_is_variable ) {
 				return lvalue_root( *fe->group );
+			}
+			// A lib variable is only read
+			if( ast::dyn_cast<ASTNodeStatementDeclare>( id->declaration ) ) {
+				return nullptr;
 			}
 			return id->declaration;
 		}

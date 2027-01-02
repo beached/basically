@@ -7,6 +7,7 @@
 - [Errors](#errors)
   - [Rules](#rules)
   - [ErrorType](#errortype)
+  - [FileSystemError](#filesystemerror)
   - [Stack Traces](#stack-traces)
   - [Implementation](#implementation)
 
@@ -81,7 +82,7 @@ When an error is thrown, in order:
   * Throwing an `Any`, e.g. `throw e`, is the same as throwing the original value with its original type
 * `throw` with no value inside a `catch` rethrows the caught value
 * The error propagates up the stack until it is caught.  Destructors are run as it leaves each scope
-* An error that escapes `Main` prints the name of its type, and the result of its `message()` function if it has one, to standard error, e.g. `Error: std.ErrorType: Cannot open notes.txt: No such file or directory`. A [stack trace](#stack-traces) follows if the type has one. The program exits with code 1, after the destructors have run
+* An error that escapes `Main` prints the name of its type, and the result of its `message()` function if it has one, to standard error, e.g. `Error: std.fs.FileSystemError: Cannot open notes.txt: No such file or directory`. A [stack trace](#stack-traces) follows if the type has one. The program exits with code 1, after the destructors have run
 * A `finally` runs however its `try` is left: at its end, by an error, or by `return`, `break` or `continue`.  The objects of the `try` are destroyed before it runs.  It cannot itself throw, `return`, or `break` or `continue` out of it, as it also runs while an error leaves
 * What runs while an error leaves, or what the compiler calls on its own, cannot throw: destructors and copy constructors.  An error in them must be caught inside them.  So far the same goes for default constructors and the values of member variables, which arrays and classes use to make objects
 * A constructor that throws has not made its object: its destructor does not run, but its member variables are destroyed
@@ -99,7 +100,7 @@ When an error is thrown, in order:
 
 ### ErrorType
 
-`std.ErrorType` is a class in the prelude for simple errors. It is not special to the language. The prelude's file functions throw it
+`std.ErrorType` is a class in the prelude for simple errors. It is not special to the language
 
 ```basic
 class std.ErrorType
@@ -126,6 +127,34 @@ class std.ErrorType
 		return text
 	endfunction
 endclass
+```
+
+### FileSystemError
+
+The prelude's file functions throw `std.fs.FileSystemError`. It is not an `std.ErrorType`, so a `catch` for that does not catch it.
+
+| Member          | What it is                                                                                                                                                                                                                                                                                          |
+|-----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `kind`          | A `std.fs.FileSystemErrorKind`, the same on every system, such as `not_found`, `permission_denied` or `no_space`.  `io_error` is any failure that has no kind of its own                                                                                                                            |
+| `operation`     | A `std.fs.FileSystemOperation`: `open`, `close`, `read`, `write`, `map`, `remove`, `parse` (a [path](stdlib.md#paths)), `seek`, `resize`, `sync`, `get_info`, `list`, `create`, `rename`, `replace`, `current_directory`, `set_current_directory`, `link`, `read_link`, `resolve`, `copy` or `move` |
+| `source`        | The path as text to show, which need not be the exact path.  `standard output` or `standard error` for those                                                                                                                                                                                        |
+| `destination`   | Empty.  It is for operations with two paths                                                                                                                                                                                                                                                         |
+| `native_code`   | The system's number for the failure                                                                                                                                                                                                                                                                 |
+| `native_domain` | What `native_code` is a number of: `errno`, `win32` or `ntstatus`                                                                                                                                                                                                                                   |
+| `message( )`    | What failed and why                                                                                                                                                                                                                                                                                 |
+
+```basic
+function Main( ) as Int32
+	try
+		std.io.println( std.io.read_text( "settings.txt" ) )
+	catch( e as std.fs.FileSystemError )
+		if e.kind <> std.fs.FileSystemErrorKind.not_found then
+			throw
+		endif
+		std.io.println( "no settings" )
+	endtry
+	return 0
+endfunction
 ```
 
 ### Stack Traces

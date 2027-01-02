@@ -201,7 +201,8 @@ expect_in( custom_copy.ll "call fastcc void @\"Tracked.$copy\"" )
 # Cold returning helpers use preserve_mostcc on x86-64/AArch64; main stays C ABI;
 # allocator declarations carry alloc-family/allockind/allocsize attributes
 expect_in( custom_copy.ll "define internal preserve_mostcc ptr @\"Char8[].$grow\"" )
-expect_in( custom_copy.ll "define internal preserve_mostcc void @basically.violation" )
+# What reports a violation never returns, so it saves its callers nothing
+expect_in( custom_copy.ll "define internal fastcc void @basically.violation" )
 expect_in( custom_copy.ll "define i32 @main(" )
 expect_in( custom_copy.ll "declare noalias ptr @malloc(i64)" )
 expect_in( custom_copy.ll "declare void @free(ptr allocptr)" )

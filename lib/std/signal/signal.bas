@@ -6,25 +6,11 @@ import std.task_runtime
 import std.time
 
 namespace std.platform.posix
-	declare function pipe lib "c" ( ends as Int32[const 2] mutable ) as Int32
-	declare function write lib "c" ( fd as Int32, bytes as Byte[const 1] mutable, count as UInt64 ) as Int64
-	declare function fcntl lib "c" ( fd as Int32, command as Int32, argument as Int32 ) as Int32
-	' On arm64 macOS a variadic argument goes on the stack, where the ninth
-	' parameter does
-	declare function fcntl_apple_arm lib "c" alias "fcntl" ( fd as Int32, command as Int32, a as Int64, b as Int64, c as Int64, d as Int64, e as Int64, f as Int64, argument as Int64 ) as Int32
 	' The handler stays installed, and system calls that it stops are restarted
 	declare function signal lib "c" ( number as Int32, handler as cfunction( number as Int32 ) ) as Handle
 	declare function sigaction lib "c" ( number as Int32, action as Handle, previous as Handle ) as Int32
 	declare function kill lib "c" ( pid as Int32, number as Int32 ) as Int32
 	declare function exit_now lib "c" alias "_exit" ( status as Int32 )
-
-	unsafe function set_descriptor_option( fd as Int32, command as Int32, value as Int32 ) as Boolean
-		when std.target.os = "macos" and std.target.arch = "aarch64" then
-			return fcntl_apple_arm( fd, command, 0, 0, 0, 0, 0, 0, value as Int64 ) = 0 as Int32
-		else
-			return fcntl( fd, command, value ) = 0 as Int32
-		endwhen
-	endfunction
 endnamespace
 
 ' The signals that have arrived, a bit for each, which the handler sets.  The

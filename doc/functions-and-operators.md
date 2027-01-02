@@ -163,7 +163,7 @@ class Range
 endclass
 ```
 
-* The `var` members that the condition uses, also through the functions that it calls, must be `private`.  The class's other `var` members can be `public`, and changing one from outside the class is not checked
+* The `var` members that the condition uses, also through the functions that it calls, must be `private`. The class is checked only when it gives an object back, so a write from outside to a `public` member could break the condition with no check after it. The class's other `var` members can be `public`
 * A constructor checks it when it returns.  One that throws is not checked, as the object is never made
 * A destructor does not check it, when it is entered or left, at any `-O` level.  It can leave the invariant false, as no code outside can see the object afterwards
 * A public method that changes the object checks it when a call from outside the class is left, whether it returns or an error leaves it, after its `finally` blocks and destructors have run.  Making a `MutableView` of a member counts as changing the object
@@ -171,6 +171,26 @@ endclass
 * A call that a method makes on its own object, such as `set_low( value )` above, is inside the class: nothing is checked or assumed.  A call on another object, also of the same class, is from outside
 * Code outside the class assumes it: after a constructor or a method that changes the object returns, and on entry to a public method that is called from outside.  Calls inside the class assume nothing
 * With `-O0`, `--check-std-post` or `-fhardened`, entry from outside checks the invariant and does not assume it, so that an object broken in a way that was not checked, such as by `unsafe` code, stops the program
+
+##### What is Not Checked
+
+Writing a member through [reflection](compile-time-and-generics.md), with `std.refl.member` on an item from `std.refl.all_members`, is not checked, also when the member is `private` and the code is outside the class. Code that does so has to keep the invariant, or ask with `std.refl.check_class_invariants` before the object is used. Otherwise a later call from outside stops the program where entry is checked, and elsewhere the optimizer assumes what is not true, so the program can do anything.  [`std.binary.decode`](stdlib.md#binary-serialization) fills objects this way and checks them before giving them back.
+
+##### Asking Whether it Holds
+`std.refl.check_class_invariants( value )` asks whether an object's invariant holds, without stopping the program. It runs the clauses in order, up to the first that does not hold, and gives an `Optional( of std.refl.InvariantFailure )`
+
+```basic
+var failure = std.refl.check_class_invariants( range )
+if failure.has_value( ) then
+	var why = failure.value( )
+	std.io.println( "clause {}: {}", why.position, why.message.value_or( why.check ) )
+endif
+```
+
+* It has nothing when every clause holds, which includes a value whose type has no invariant
+* `position` is the clause's number, counting from 0, `check` is its condition as written, and `message` is its message with the values filled in, when it has one
+* Any code can call it. Only the object's own clauses are run, not those of its members
+* A clause that stops the program by itself, such as by indexing past the end of an array, still does
 
 ### Packs
 * `...name` as the last parameter is a pack: the rest of a call's arguments, which can be none

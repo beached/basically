@@ -597,9 +597,23 @@ namespace std.json.maps
 		function parse( of R )( T as Type const, reader as R mutable ) as T
 			var result as T
 			reader.begin_array( )
-			while reader.has_element( )
-				result.append( element.parse( std.refl.elementtype( T ), reader ) )
-			wend
+			when std.refl.is_fixed_array( T ) then
+				var count = 0
+				while reader.has_element( )
+					if count >= result.size( ) then
+						throw reader.error( std.json.ParseReason.wrong_size, "An array has too many elements for " + std.refl.typename( T ) )
+					endif
+					result[count] = element.parse( std.refl.elementtype( T ), reader )
+					count = count + 1
+				wend
+				if count < result.size( ) then
+					throw reader.error( std.json.ParseReason.wrong_size, "An array has too few elements for " + std.refl.typename( T ) )
+				endif
+			else
+				while reader.has_element( )
+					result.append( element.parse( std.refl.elementtype( T ), reader ) )
+				wend
+			endwhen
 			return result
 		endfunction
 	endclass

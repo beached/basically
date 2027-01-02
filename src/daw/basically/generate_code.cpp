@@ -12,6 +12,7 @@
 #include "daw/basically/compile/certain_violation.h"
 #include "daw/basically/compile/generate_code_state.h"
 
+#include <llvm/ADT/DenseSet.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
@@ -125,7 +126,7 @@ namespace daw::basically::compile {
 			                         args_t->identifier == "std.CString" and
 			                         args_t->rank == 1;
 			auto const units_t = state.prog->types.find( "Char8", 1 );
-			auto *main_function = state.functions.at( &main );
+			auto *main_function = state.get_function( main );
 
 			state.error_slot = nullptr;
 			state.try_targets.clear( );
@@ -216,6 +217,9 @@ namespace daw::basically::compile {
 			b.SetInsertPoint( llvm::BasicBlock::Create( ctx, "entry", fn ) );
 			// main is at the line of Main, so that a debugger stops there
 			state.debug_begin_entry( fn, main.line );
+			if( auto const *start = state.prog->isolated_start; start ) {
+				b.CreateCall( state.get_function( *start ), { argc, argv } );
+			}
 			auto *args = takes_args
 			               ? state.create_local( state.llvm_type( args_t ), "args" )
 			               : nullptr;
@@ -281,8 +285,8 @@ namespace daw::basically::compile {
 		void generate_reachable( generate_code_state &state,
 		                         std::vector<std::string> const &roots,
 		                         GenerateBody const &generate_body ) {
-			auto made = std::set<ast::ASTNodeStatementFunctionUser const *>( );
-			auto seen = std::set<llvm::Value const *>( );
+			auto made = llvm::DenseSet<ast::ASTNodeStatementFunctionUser const *>( );
+			auto seen = llvm::DenseSet<llvm::Value const *>( );
 			auto pending = std::vector<llvm::Value *>( );
 			for( auto const &root : roots ) {
 				pending.push_back( state.module->getFunction( root ) );
@@ -331,7 +335,7 @@ namespace daw::basically::compile {
 		void remove_unused_functions( llvm::Module &module,
 		                              std::vector<std::string> const &roots = {
 		                                "main" } ) {
-			auto used = std::set<llvm::Function *>( );
+			auto used = llvm::DenseSet<llvm::Function *>( );
 			auto pending = std::vector<llvm::Function *>( );
 			for( auto const &root : roots ) {
 				pending.push_back( module.getFunction( root ) );
@@ -1054,7 +1058,7 @@ namespace daw::basically::compile {
 		if( auto const it = functions.find( &f ); it != functions.end( ) ) {
 			return it->second;
 		}
-		if( evaluating ) {
+		if( lazy_codegen ) {
 			return declare_function( f );
 		}
 		return functions.at( &f );
@@ -1065,7 +1069,7 @@ namespace daw::basically::compile {
 		if( auto const it = method_bodies.find( &f ); it != method_bodies.end( ) ) {
 			return it->second;
 		}
-		if( evaluating ) {
+		if( lazy_codegen ) {
 			(void)declare_function( f );
 			return method_bodies.at( &f );
 		}
@@ -1091,6 +1095,8 @@ namespace daw::basically::compile {
 		state.source_paths = options.source_paths;
 		state.no_inline = options.no_inline;
 		state.evaluating = not options.evaluate.empty( );
+		state.lazy_codegen = state.evaluating or prog.main != nullptr or
+		                     not prog.exported_functions.empty( );
 		if( not state.evaluating ) {
 			for( auto const *f : prog.functions ) {
 				for( auto const &p : f->params ) {
@@ -1101,11 +1107,19 @@ namespace daw::basically::compile {
 				state.called_directly.insert(
 				  ast::dyn_cast<ast::ASTNodeStatementFunctionUser>( f->foreign_free ) );
 			}
+			for( auto const &entry : prog.isolated ) {
+				state.called_directly.insert( entry.adapter );
+				for( auto const &error : entry.errors ) {
+					state.called_directly.insert( error.send );
+				}
+			}
+			state.called_directly.insert( prog.isolated_start );
 			for( auto const &[t, ci] : prog.classes ) {
 				state.called_directly.insert( ci.copy_constructor );
 				state.called_directly.insert( ci.destructor );
 			}
-		} else {
+		}
+		if( state.lazy_codegen ) {
 			state.known_prog_functions.reserve( prog.functions.size( ) );
 			for( auto const *f : prog.functions ) {
 				state.known_prog_functions.insert( f );
@@ -1120,7 +1134,7 @@ namespace daw::basically::compile {
 		if( options.debug or options.debug_locations ) {
 			state.debug_begin( options.source_paths, not options.debug );
 		}
-		if( not state.evaluating ) {
+		if( not state.lazy_codegen ) {
 			// Declare every function first, so that calls can come before
 			// definitions and functions can be recursive
 			for( auto const *f : prog.functions ) {
@@ -1169,6 +1183,16 @@ namespace daw::basically::compile {
 			if( prog.unanalysed ) {
 				return { };
 			}
+		} else if( state.lazy_codegen ) {
+			if( prog.main ) {
+				generate_c_main( state, *prog.main );
+				roots.push_back( "main" );
+			}
+			for( auto const *f : prog.exported_functions ) {
+				ast::generate_export_wrapper( state, *f );
+				roots.push_back( f->export_name );
+			}
+			generate_reachable( state, roots, generate_body );
 		} else {
 			for( auto const *f : prog.functions ) {
 				generate_body( f );
@@ -1204,14 +1228,6 @@ namespace daw::basically::compile {
 			state.instrument_evaluation( );
 			remove_unused_functions( *state.module, roots );
 		} else if( prog.main or not prog.exported_functions.empty( ) ) {
-			if( prog.main ) {
-				generate_c_main( state, *prog.main );
-				roots.push_back( "main" );
-			}
-			for( auto const *f : prog.exported_functions ) {
-				ast::generate_export_wrapper( state, *f );
-				roots.push_back( f->export_name );
-			}
 			remove_unused_functions( *state.module, roots );
 			for( auto const &[fn, why] : state.unsupported ) {
 				if( std::any_of( state.module->begin( ),
